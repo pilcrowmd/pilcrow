@@ -24,12 +24,11 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
 - The very last line of the file says **End of the General pack**. If you can read it, nothing
   was lost on the way.
 
-**Known gaps in version 1.1.4** – we know about these, no need to report them:
+**Known gaps in version 1.1.5** – we know about these, no need to report them:
 
 - A web address written without angle brackets (`https://…`) is not a link; `<https://…>` is.
 - Task boxes cannot be ticked in reading mode (by design: reading mode never changes your file).
 - Gantt charts (Mermaid) are drawn very small.
-- An HTML `<table>` runs its cells together on one line.
 - A new note made with New file and not yet saved has no kept copy: if the app is closed before
   its first save, the text is lost.
 - A link in a note that is not inside a folder you added does nothing, with no message.
@@ -42,6 +41,8 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
   managers and sync apps do that, a raw write from a computer does not.
 - If another app replaces the file with a new copy instead of changing it, PilcrowMD says the file
   was deleted.
+- A single list item over 8,000 characters breaks its line early, at the cut.
+- A table or a code block inside a very long quote stays whole, even when the quote is cut.
 
 Found something not on this list? Please open an issue at
 <https://github.com/pilcrowmd/pilcrow/issues> and say which pack and which section.

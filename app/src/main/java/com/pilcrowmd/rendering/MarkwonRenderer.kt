@@ -380,6 +380,8 @@ internal fun buildPilcrowMarkwon(
         .usePlugin(OrderedListRebindPlugin())
         // M-232: a `1)` list draws `1)`, not `1.`. After CorePlugin, whose list factory it replaces.
         .usePlugin(OrderedListDelimiterPlugin())
+        // S8-A106: the rest of a list item cut across blocks has the indent and no second marker.
+        .usePlugin(ListContinuationPlugin())
         // M-164: heading sizes H1–H6 relative to the body size.
         .usePlugin(HeadingScalePlugin())
         // M-191: after CorePlugin, whose heading span factory it replaces.
@@ -470,7 +472,8 @@ internal fun buildPilcrowMarkwon(
         .apply { if (printPictures != null) usePlugin(PrintPicturePlugin(printPictures)) }
         // Limited HTML (<br>, <sub>, <sup> and the like). `<details>` is NOT handled here: this plugin
         // would only strip its tags. The reader draws it as a collapsible section (M-161, DetailsState).
-        .usePlugin(htmlPlugin())
+        // M-226: wrapped so a `<table>` block paints its caption and rows on lines of their own.
+        .usePlugin(HtmlTablePlugin(htmlPlugin()))
         .build()
 }
 

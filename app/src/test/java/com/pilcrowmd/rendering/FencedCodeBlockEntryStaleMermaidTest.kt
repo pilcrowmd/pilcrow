@@ -150,7 +150,7 @@ class FencedCodeBlockEntryStaleMermaidTest {
     }
 
     private fun highlights(view: TextView): Int = (view.text as? android.text.Spanned)
-        ?.getSpans(0, view.text.length, android.text.style.BackgroundColorSpan::class.java)?.size ?: 0
+        ?.getSpans(0, view.text.length, TextBoxSpan::class.java)?.size ?: 0
 
     // ---- (b) and (c): what an answer shows ----
 

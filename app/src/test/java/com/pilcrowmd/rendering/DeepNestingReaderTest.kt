@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -107,7 +106,7 @@ class DeepNestingReaderTest {
     }
 
     private fun highlights(view: View): Int = when (view) {
-        is TextView -> (view.text as? Spanned)?.getSpans(0, view.text.length, BackgroundColorSpan::class.java)
+        is TextView -> (view.text as? Spanned)?.getSpans(0, view.text.length, TextBoxSpan::class.java)
             ?.size ?: 0
         is ViewGroup -> (0 until view.childCount).sumOf { highlights(view.getChildAt(it)) }
         else -> 0

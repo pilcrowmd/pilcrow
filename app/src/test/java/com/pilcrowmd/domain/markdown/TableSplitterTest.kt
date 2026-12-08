@@ -10,7 +10,9 @@ import org.commonmark.ext.gfm.tables.TableBody
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Document
+import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
@@ -186,7 +188,14 @@ class TableSplitterTest {
 
         listOf(inQuote, inList).forEach { md ->
             val document = parser.parseDocument(md)!!
-            assertEquals("one top-level block", 1, blocksOf(document).size)
+            // S8-A106/A107: a list item or quote over the block budget is cut between its children, so
+            // the list may be two list pieces; a table has no clean cut inside a container, so it stays
+            // one whole table in one piece, never a TablePiece.
+            assertTrue(
+                "only the quote or list pieces at the top",
+                blocksOf(document).all { it is BlockQuote || it is ListBlock },
+            )
+            if (md === inQuote) assertEquals("one top-level block", 1, blocksOf(document).size)
             assertFalse("nothing was cut anywhere", containsPiece(document))
         }
     }

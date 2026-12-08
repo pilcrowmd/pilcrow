@@ -3,7 +3,9 @@
 
 package com.pilcrowmd.domain.usecase
 
+import com.pilcrowmd.domain.markdown.BlockQuoteContinuation
 import com.pilcrowmd.domain.markdown.CalloutBlock
+import com.pilcrowmd.domain.markdown.CalloutContinuation
 import com.pilcrowmd.domain.markdown.CellEllipsis
 import com.pilcrowmd.domain.markdown.CodeBlockPiece
 import com.pilcrowmd.domain.markdown.Details
@@ -12,6 +14,7 @@ import com.pilcrowmd.domain.markdown.EmojiShortcodeMatch
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
 import com.pilcrowmd.domain.markdown.FootnoteReference
 import com.pilcrowmd.domain.markdown.InlineMathDelimiters
+import com.pilcrowmd.domain.markdown.ListContinuationItem
 import com.pilcrowmd.domain.markdown.MERMAID_LANGUAGE
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.markdown.SourceAlignment
@@ -23,6 +26,7 @@ import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TableRow
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
@@ -31,6 +35,7 @@ import org.commonmark.node.HtmlInline
 import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
+import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
@@ -223,7 +228,13 @@ class SearchMarkdownUseCase(
                 } else {
                     val continues = continues(previousNode, node)
                     scanChunk(node, blockIndex, Occurrence(), previous.takeIf { continues })
-                        .takeIf { node is Paragraph || node is CodeBlockPiece }
+                        .takeIf {
+                            node is Paragraph ||
+                                node is CodeBlockPiece ||
+                                node is ListBlock ||
+                                node is BlockQuote ||
+                                node is CalloutBlock
+                        }
                 }
                 previousNode = node
             }
@@ -371,6 +382,7 @@ class SearchMarkdownUseCase(
                 // M-251: the title is its own when it has one, and nothing else on the header line is
                 // painted (fold sign, `!!!` type and quotes, `:::` type), so the cursor skips the whole
                 // line: a body that repeats the title must not be placed inside it.
+                is CalloutContinuation -> appendChildren(node, sb, offsets)
                 is CalloutBlock -> {
                     appendAnchored(node.paintedTitle(words) + "\n", node.marker, sb, offsets)
                     cursor = lineEnd(content, cursor)
@@ -759,10 +771,19 @@ private fun forEachCellInRow(row: TableRow, action: (TableCell) -> Unit) {
 private fun isDrawnAsPicture(block: FencedCodeBlock, topLevel: Boolean): Boolean =
     block !is CodeBlockPiece && topLevel && fenceLanguage(block.info) == MERMAID_LANGUAGE
 
-/** Whether search block [node] may go on with the text of [before]: two paragraphs, or two pieces of one code block. */
+/**
+ * Whether search block [node] may go on with the text of [before]: two paragraphs, two pieces of one code
+ * block, the rest of a list item or of a quote or callout cut by the splitter. A cut mid-word makes the join
+ * real; at a word or block boundary the chunks' source offsets are not adjacent and nothing is joined.
+ */
 private fun continues(before: Node?, node: Node): Boolean = when (node) {
     is Paragraph -> before is Paragraph
     is CodeBlockPiece -> before is CodeBlockPiece && before.group === node.group
+    // S8-A106: the rest of a list item cut across blocks; a real next item never starts a continuation.
+    is ListBlock -> before is ListBlock && node.firstChild is ListContinuationItem
+    // S8-A107: the rest of a cut quote or callout.
+    is CalloutContinuation -> before is CalloutBlock
+    is BlockQuoteContinuation -> before is BlockQuote
     else -> false
 }
 

@@ -176,7 +176,7 @@ class MarkdownViewModelCaretRevealTest {
         // caret's block is the only CPU work a switch queues (the held-task counts below rely on it).
         awaitValue(true, "reader model prepared") { vm.readerModel.value != null }
         vm.switchTo(ViewMode.EDITOR)
-        vm.updateEditorCursor(markdown.indexOf(marker))
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, markdown.indexOf(marker))
         return vm
     }
 
@@ -208,7 +208,7 @@ class MarkdownViewModelCaretRevealTest {
         vm.onCaretRevealHandled(first.seq)
 
         vm.switchTo(ViewMode.EDITOR)
-        vm.updateEditorCursor(markdown.indexOf("Text."))
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, markdown.indexOf("Text."))
         vm.switchTo(ViewMode.READER)
         val second = vm.awaitReveal()
 
@@ -271,7 +271,7 @@ class MarkdownViewModelCaretRevealTest {
         // The mode flips only after the landing is worked out, so a held computation leaves it on EDITOR.
         vm.setMode(ViewMode.READER) // computation 1, caret on block 3, held
         awaitValue(1, "computation 1 in flight") { cpu.held.size }
-        vm.updateEditorCursor(markdown.indexOf("Text."))
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, markdown.indexOf("Text."))
         vm.setMode(ViewMode.READER) // supersedes 1; computation 2, caret on block 1, held
         awaitValue(2, "computation 2 in flight") { cpu.held.size }
 

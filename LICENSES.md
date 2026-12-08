@@ -174,7 +174,7 @@ No vendored Kotlin/Java source was found – `app/src/main/java/**` is first-par
 
 | Dependency (group:artifact) | Version | SPDX | Tier |
 |------------------------------|---------|------|------|
-| ru.noties:jlatexmath-android | 0.2.0 | GPL-2.0-only | STRONG COPYLEFT |
+| ru.noties:jlatexmath-android | 0.2.0 | GPL-2.0-only *(POM declaration; upstream ships GPLv2-**with**-Classpath-Exception – see §2)* | STRONG COPYLEFT *(linking permitted by the Classpath Exception)* |
 | io.github.rosemoe:editor | 0.24.5 | LGPL-2.1-only | WEAK COPYLEFT |
 | io.github.rosemoe:language-textmate | 0.24.5 | LGPL-2.1-only | WEAK COPYLEFT |
 | org.eclipse.jdt:org.eclipse.jdt.annotation | 2.4.100 | EPL-2.0 | WEAK COPYLEFT |

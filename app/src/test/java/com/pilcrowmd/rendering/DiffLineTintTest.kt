@@ -11,7 +11,6 @@ import android.graphics.Rect
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
@@ -205,9 +204,63 @@ class DiffLineTintTest {
         holder.itemView.layout(0, 0, holder.itemView.measuredWidth, holder.itemView.measuredHeight)
 
         val text = holder.codeView.text as Spanned
-        val highlights = text.getSpans(0, text.length, BackgroundColorSpan::class.java)
+        val highlights = text.getSpans(0, text.length, TextBoxSpan::class.java)
         assertEquals("the search highlight must have run", 1, highlights.size)
         assertPaintedOn(holder.codeView, DarkColorScheme.codeSyntax)
+    }
+
+    /**
+     * The code colours can arrive after the search: [paintRuns] adds the diff line's tint late, and a tint
+     * added after the search's painter would cover the hit. The bind runs first (search applied), then the
+     * runs are painted by hand, as the async tokenizer does.
+     */
+    @Test
+    fun `a search hit on a diff line stays visible when the code colours arrive after the search`() {
+        val markwon = buildPilcrowMarkwon(context, DarkColorScheme)
+        val hitColor = 0xFFFF8800.toInt()
+        val search = SearchHighlight(
+            query = "added",
+            focusedPosition = 0,
+            // The block's bind may or may not call its hit the focused one; both colours are the one under test.
+            otherColor = hitColor,
+            focusedColor = hitColor,
+        )
+        val entry = FencedCodeBlockEntry(context, colorScheme = DarkColorScheme, searchHighlight = search)
+        val holder = entry.createHolder(LayoutInflater.from(context), FrameLayout(context))
+        val block = markwon.parse(diffBlock).firstChild as FencedCodeBlock
+        entry.bindHolder(markwon, holder, block)
+
+        val literal = block.literal
+        val offset = checkNotNull(codeOffset(holder.codeView.text, literal)) { "the code is not in the text" }
+        val from = literal.indexOf("+val added")
+        val runs = listOf(CodeRun(from, from + "+val added".length, CodeRole.INSERTED))
+        paintRuns(holder.codeView, offset, runs, DarkColorScheme.codeSyntax, DarkColorScheme.editorText.toArgb())
+
+        val width = View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+        holder.itemView.measure(width, View.MeasureSpec.UNSPECIFIED)
+        holder.itemView.layout(0, 0, holder.itemView.measuredWidth, holder.itemView.measuredHeight)
+
+        val view = holder.codeView
+        val text = view.text as Spanned
+        val tints = text.getSpans(0, text.length, DiffLineBackgroundSpan::class.java).size
+        assertTrue("fixture: the late run added a second tint span, got $tints", tints >= 2)
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val layout = view.layout
+        val line = layout.getLineForOffset(text.indexOf("added"))
+        val rows = (layout.getLineTop(line) + view.totalPaddingTop) until
+            (layout.getLineBottom(line) + view.totalPaddingTop)
+        var hits = 0
+        for (y in rows) for (x in 0 until bitmap.width) if (bitmap.getPixel(x, y) == hitColor) hits++
+        assertTrue("the hit colour must be painted on line $line, got $hits pixels", hits > MIN_HIT_PIXELS)
+        assertEquals(
+            "the tint must still show at the line's edge",
+            DarkColorScheme.codeSyntax.insertedLineBg!!.toArgb(),
+            bitmap.getPixel(
+                view.width - view.paddingRight - 2,
+                (layout.getLineTop(line) + layout.getLineBottom(line)) / 2,
+            ),
+        )
     }
 
     /** The PDF's route: the print Markwon through [PdfContentLayoutBuilder], which binds the same entry. */
@@ -235,5 +288,6 @@ class DiffLineTintTest {
         const val TOP = 10
         const val BASELINE = 25
         const val BOTTOM = 30
+        const val MIN_HIT_PIXELS = 20
     }
 }

@@ -490,6 +490,7 @@ internal fun paintRuns(view: TextView, offset: Int, runs: List<CodeRun>, syntax:
     // Markwon sets the text as a Spannable, and SearchHighlighter keeps it one (measured); anything
     // else is left plain rather than set again.
     val target = view.text as? Spannable ?: return
+    var tinted = false
     runs.forEach { run ->
         val start = offset + run.start
         val end = offset + run.end
@@ -499,8 +500,11 @@ internal fun paintRuns(view: TextView, offset: Int, runs: List<CodeRun>, syntax:
         target.setSpan(ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         run.role.lineBackgroundIn(syntax)?.let {
             target.setSpan(DiffLineBackgroundSpan(it.toArgb()), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            tinted = true
         }
     }
+    // A tint that lands after the search highlight would cover its boxes.
+    if (tinted) TextBoxPainterSpan.cover(target)
 }
 
 /**

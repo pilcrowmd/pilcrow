@@ -149,8 +149,10 @@ class ParagraphSplitterTest {
     }
 
     @Test
-    fun `a 1000 child paragraph inside a list item is untouched`() {
-        val paragraph = paragraphOf(alternating(1000))
+    fun `a 400 child paragraph inside a list item is untouched`() {
+        // About 200 painted spans (every other child is an emphasis): the list is within the
+        // budget, so ListSplitter leaves it and its paragraph alone.
+        val paragraph = paragraphOf(alternating(400))
         val item = ListItem().also { it.appendChild(paragraph) }
         val list = BulletList().also { it.appendChild(item) }
         val document = documentOf(list)
@@ -160,7 +162,7 @@ class ParagraphSplitterTest {
         assertSame(list, document.firstChild)
         assertSame(paragraph, item.firstChild)
         assertSame(paragraph, item.lastChild)
-        assertEquals(1000, childrenOf(paragraph).size)
+        assertEquals(400, childrenOf(paragraph).size)
     }
 
     private fun assertTravelsWhole(kids: List<Node>) {

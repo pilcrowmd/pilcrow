@@ -41,6 +41,7 @@
     <ID>TooGenericExceptionCaught:MarkwonRenderer.kt$MarkwonRenderer$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MarkwonRenderer.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TableBlockEntry.kt$TableBlockEntry$e: Exception</ID>
+    <ID>TooManyFunctions:DocumentSlot.kt$DocumentSlot</ID>
     <ID>TooManyFunctions:LocalFileRepository.kt$LocalFileRepository : FileRepository</ID>
     <ID>TooManyFunctions:LocalStorageManager.kt$LocalStorageManager : StorageManager</ID>
     <ID>TooManyFunctions:MarkdownViewModel.kt$MarkdownViewModel : ViewModel</ID>

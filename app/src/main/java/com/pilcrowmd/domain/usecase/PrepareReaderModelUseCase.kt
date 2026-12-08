@@ -88,6 +88,7 @@ class PrepareReaderModelUseCase(
             inlineSource = ::calloutTitleSource,
             splitLongCodeBlocks = true,
             splitLongTables = true,
+            seams = seams,
         )
         // Everything that walks the tree runs before [detach] unlinks its blocks.
         val details = Details.sections(document)

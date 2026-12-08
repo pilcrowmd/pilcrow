@@ -25,8 +25,10 @@ import com.pilcrowmd.ui.theme.PilcrowTypography
 import com.pilcrowmd.ui.theme.PreviewLineHeightMultiplier
 import io.noties.markwon.Markwon
 import io.noties.markwon.recycler.MarkwonAdapter
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 
@@ -39,7 +41,7 @@ import org.commonmark.node.Paragraph
  * Markwon's heading/emphasis spans scale relative to this base size, so headings stay
  * proportional. Color comes only from the token layer (Safeguard 4).
  */
-@Suppress("LongParameterList") // The reader's settings, forwarded from the adapter builder.
+@Suppress("LongParameterList", "TooManyFunctions") // The reader's settings; one entry for every prose block.
 class ProseBlockEntry(
     private val context: Context,
     /** What a `<details>` without a `<summary>` paints. */
@@ -109,18 +111,17 @@ class ProseBlockEntry(
         )
         // M-328: a piece of a split paragraph drops font padding at its top seam; every other bind
         // restores it, since a recycled holder may have shown a piece.
-        holder.textView.includeFontPadding = !(node is Paragraph && continuesPrevious(node))
+        holder.textView.includeFontPadding = !(
+            (node is Paragraph || node is ListBlock || node is BlockQuote || node is CalloutBlock) &&
+                continuesPrevious(node)
+            )
         val density = context.resources.displayMetrics.density
-        val (top, bottom) = when (node) {
-            is Paragraph -> paragraphPadding(holder.textView, node, (PARAGRAPH_VERTICAL_PADDING_DP * density).toInt())
-            is Heading -> (HEADING_TOP_PADDING_DP * density).toInt() to (HEADING_BOTTOM_PADDING_DP * density).toInt()
-            else -> (PROSE_VERTICAL_PADDING_DP * density).toInt() to (PROSE_VERTICAL_PADDING_DP * density).toInt()
-        }
+        val (top, bottom) = blockPadding(holder.textView, node, density)
         // M-161: a callout draws its box and a `<details>` header takes a tap; a recycled holder must
         // shed both, so every bind starts from the plain block and adds only what this node needs.
         val callout = node as? CalloutBlock
         val detailsHeader = (node as? HtmlBlock)?.let { Details.parseHeader(it.literal, words.detailsSummary) }
-        applyChrome(holder, callout, detailsHeader, top, bottom)
+        applyChrome(markwon, holder, node, callout, detailsHeader, top, bottom)
         try {
             // Reset shared-holder state: a recycled holder may carry the fallback's secondaryText
             // color from a previous failed bind — restore primaryText on every healthy bind.
@@ -169,7 +170,7 @@ class ProseBlockEntry(
         return if (natural > 0f) PilcrowTypography.HEADING_LINE_HEIGHT / natural else 1f
     }
 
-    private fun continuesPrevious(node: Paragraph) = seams?.seams?.continuesPrevious(node) == true
+    private fun continuesPrevious(node: Node) = seams?.seams?.continuesPrevious(node) == true
 
     /**
      * M-328 (docs/proposals/m328-reader-big-content.md): a paragraph's top and bottom padding in px.
@@ -177,7 +178,7 @@ class ProseBlockEntry(
      * drops the gap at its seam, with the same arithmetic as a plain-text chunk (see
      * [PlainTextBlockEntry] and [seamBottomPadding], the M-365 seam), so the cut reads as a line break.
      */
-    private fun paragraphPadding(tv: TextView, node: Paragraph, gap: Int): Pair<Int, Int> {
+    private fun paragraphPadding(tv: TextView, node: Node, gap: Int): Pair<Int, Int> {
         val continuesPrevious = continuesPrevious(node)
         val continuesNext = seams?.seams?.continuesNext(node) == true
         val seamBottom =
@@ -185,9 +186,35 @@ class ProseBlockEntry(
         return (if (continuesPrevious) 0 else gap) to seamBottom + (if (continuesNext) 0 else gap)
     }
 
+    /** The block's top and bottom padding in px, by kind. */
+    private fun blockPadding(tv: TextView, node: Node, density: Float): Pair<Int, Int> = when (node) {
+        is Paragraph -> paragraphPadding(tv, node, (PARAGRAPH_VERTICAL_PADDING_DP * density).toInt())
+        // S8-A106: a piece of a cut list drops the block gap at its seam, like a split paragraph.
+        is ListBlock -> paragraphPadding(tv, node, (PROSE_VERTICAL_PADDING_DP * density).toInt())
+        // S8-A107: a piece of a cut quote or callout drops the block gap at its seam too.
+        is BlockQuote, is CalloutBlock ->
+            paragraphPadding(tv, node, (PROSE_VERTICAL_PADDING_DP * density).toInt())
+                .let { (top, bottom) -> top + paragraphBreakGap(tv, node) to bottom }
+        is Heading -> (HEADING_TOP_PADDING_DP * density).toInt() to (HEADING_BOTTOM_PADDING_DP * density).toInt()
+        else -> (PROSE_VERTICAL_PADDING_DP * density).toInt() to (PROSE_VERTICAL_PADDING_DP * density).toInt()
+    }
+
+    /** S8-A107: a seam that is a paragraph break in the quote keeps its blank line. */
+    private fun paragraphBreakGap(tv: TextView, node: Node): Int =
+        if (seams?.seams?.separated(node) == true) blankLine(tv) else 0
+
+    private fun blankLine(tv: TextView): Int {
+        val fm = tv.paint.fontMetricsInt
+        val height = fm.descent - fm.ascent
+        return height + (height * (tv.lineSpacingMultiplier - 1f) + ROUND_HALF_UP).toInt()
+    }
+
     /** M-161: the plain block's padding, or a callout's box, or a `<details>` header's inset. */
+    @Suppress("LongParameterList") // one bind's chrome: the block, its kind and its two paddings
     private fun applyChrome(
+        markwon: Markwon,
         holder: Holder,
+        node: Node,
         callout: CalloutBlock?,
         detailsHeader: com.pilcrowmd.domain.markdown.DetailsHeader?,
         top: Int,
@@ -204,6 +231,8 @@ class ProseBlockEntry(
                     holder.pageMargin,
                     top,
                     bottom,
+                    joinedAbove = continuesPrevious(callout),
+                    joinedBelow = seams?.seams?.continuesNext(callout) == true,
                 )
             detailsHeader != null -> {
                 val inner = (DETAILS_HEADER_INNER_DP * density).toInt()
@@ -216,6 +245,17 @@ class ProseBlockEntry(
                 )
             }
             else -> holder.textView.setPaddingRelative(holder.pageMargin, top, holder.pageMargin, bottom)
+        }
+        // S8-A107: a quote's bar is a text span, drawn only inside the lines, so the padding at a seam would
+        // cut it; draw the bar through that padding.
+        if (node is BlockQuote && (continuesPrevious(node) || seams?.seams?.continuesNext(node) == true)) {
+            holder.textView.background = QuoteSeamBar(
+                theme = markwon.configuration().theme(),
+                view = holder.textView,
+                start = holder.pageMargin,
+                top = if (continuesPrevious(node)) top else 0,
+                bottom = if (seams?.seams?.continuesNext(node) == true) bottom else 0,
+            )
         }
     }
 
@@ -252,6 +292,9 @@ class ProseBlockEntry(
         // (adapter_default_prose.xml default) so their spacing is unaffected.
         const val PARAGRAPH_VERTICAL_PADDING_DP = 6f
         const val PROSE_VERTICAL_PADDING_DP = 8f
+
+        // StaticLayout rounds its extra line spacing half up; mirrored for the seam's blank line.
+        private const val ROUND_HALF_UP = 0.5f
 
         // M-164: headings sit further from the text above than from the text they
         // introduce. With a paragraph's 6dp either side: 30dp above a heading, 18dp below it.

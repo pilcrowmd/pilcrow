@@ -6,7 +6,6 @@ package com.pilcrowmd.rendering
 import android.content.Context
 import android.os.Looper
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
@@ -314,7 +313,7 @@ class LongCodeBlockColourTest {
         val colour = 0xFF123456.toInt()
         val built = gated(SearchHighlight(query = "f350", otherColor = colour, focusedColor = colour))
         val holder = built.adapter.bind(built.piece(3))
-        fun searchSpans(text: Spanned) = text.getSpans(0, text.length, BackgroundColorSpan::class.java).filter {
+        fun searchSpans(text: Spanned) = text.getSpans(0, text.length, TextBoxSpan::class.java).filter {
             it.backgroundColor ==
                 colour
         }
@@ -326,7 +325,7 @@ class LongCodeBlockColourTest {
         val at = text.indexOf("f350")
         assertTrue(
             "the search highlight survives, over the match",
-            text.getSpans(at, at + 1, BackgroundColorSpan::class.java).any { it.backgroundColor == colour },
+            text.getSpans(at, at + 1, TextBoxSpan::class.java).any { it.backgroundColor == colour },
         )
         assertEquals("and the colours are there as well", 100, keywordSpans(text).size)
     }

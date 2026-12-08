@@ -8,6 +8,7 @@ import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.node.Code
 import org.commonmark.node.Emphasis
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -29,7 +30,7 @@ internal class InlineCut(private val inlineSource: (Node) -> String? = { null })
      * children, so [node] is only to be dropped from the tree once this has returned copies.
      */
     fun cutToSize(node: Node): List<Node> {
-        if (chars(node) <= MAX_BLOCK_CHARS) return listOf(node)
+        if (chars(node) <= MAX_BLOCK_CHARS && weight(node) <= ParagraphSplitter.MAX_BLOCK_SPANS) return listOf(node)
         return when (node) {
             is Text -> pieces(node.literal).map { Text(it) }
             is Code -> pieces(node.literal).map { Code(it) }
@@ -41,20 +42,29 @@ internal class InlineCut(private val inlineSource: (Node) -> String? = { null })
         }
     }
 
-    /** [nodes] in runs of at most [MAX_BLOCK_CHARS] characters, each run at least one node. */
+    /**
+     * [nodes] in runs of at most [MAX_BLOCK_CHARS] characters and fewer than
+     * [ParagraphSplitter.MAX_BLOCK_SPANS] spans (the copy that wraps a run is one of them), each run at
+     * least one node.
+     */
     private fun runsOf(nodes: List<Node>): List<List<Node>> {
         val runs = ArrayList<List<Node>>()
         var run = ArrayList<Node>()
         var chars = 0
+        var spans = 0
         for (node in nodes) {
-            val weight = chars(node)
-            if (run.isNotEmpty() && chars + weight > MAX_BLOCK_CHARS) {
+            val nodeChars = chars(node)
+            val nodeSpans = weight(node)
+            val over = chars + nodeChars > MAX_BLOCK_CHARS || spans + nodeSpans >= ParagraphSplitter.MAX_BLOCK_SPANS
+            if (run.isNotEmpty() && over) {
                 runs += run
                 run = ArrayList()
                 chars = 0
+                spans = 0
             }
             run += node
-            chars += weight
+            chars += nodeChars
+            spans += nodeSpans
         }
         if (run.isNotEmpty()) runs += run
         return runs
@@ -92,6 +102,37 @@ internal class InlineCut(private val inlineSource: (Node) -> String? = { null })
         is HtmlInline -> node.literal.length
         else -> sourceLength(node) ?: generateSequence(node.firstChild) { it.next }.sumOf { chars(it) }
     }
+
+    /**
+     * How many spans [node] and everything inside it put on a TextView, at every level (S8-A106): an
+     * emphasis, a code span, a link, a strikethrough, a highlight, an image or an inline HTML tag
+     * is one each. A direct-children count misses one emphasis child that holds a thousand inner
+     * spans. Text and line breaks paint no span, and a node [inlineSource] knows (a formula, an
+     * emoji) counts none: search's tree sees its source as plain text, and both trees must cut at
+     * the same places (S8-A62), so only kinds both trees have are counted.
+     */
+    fun weight(node: Node): Int {
+        if (sourceLength(node) != null) return 0
+        var total = if (node.paintsSpan()) 1 else 0
+        var child = node.firstChild
+        while (child != null) {
+            total += weight(child)
+            child = child.next
+        }
+        return total
+    }
+
+    /** The spans [node] paints itself, none of those inside it. */
+    fun ownWeight(node: Node): Int = if (sourceLength(node) == null && node.paintsSpan()) 1 else 0
+
+    private fun Node.paintsSpan() = this is Emphasis ||
+        this is StrongEmphasis ||
+        this is Strikethrough ||
+        this is Highlight ||
+        this is Code ||
+        this is Link ||
+        this is Image ||
+        this is HtmlInline
 
     /** The length of [node]'s source when [inlineSource] knows it (a formula, an emoji); else null. */
     fun sourceLength(node: Node): Int? = inlineSource(node)?.length

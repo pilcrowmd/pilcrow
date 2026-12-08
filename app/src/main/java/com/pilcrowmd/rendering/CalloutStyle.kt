@@ -67,28 +67,48 @@ internal object CalloutStyle {
      * Give [view] the callout box in [color]: page margins kept outside it, the text inset inside
      * it. [top] and [bottom] are the block's usual vertical padding, which the box sits within.
      */
-    fun applyBox(view: TextView, color: Color, pageMarginPx: Int, top: Int, bottom: Int) {
+    @Suppress("LongParameterList") // the box's colour, margins and the two seams of a cut callout
+    fun applyBox(
+        view: TextView,
+        color: Color,
+        pageMarginPx: Int,
+        top: Int,
+        bottom: Int,
+        joinedAbove: Boolean = false,
+        joinedBelow: Boolean = false,
+    ) {
         val context = view.context
         val radius = dp(context, CORNER_DP).toFloat()
+        // S8-A107: at the seam of a cut callout the box has square corners and no inner padding, so the
+        // pieces read as one box.
+        val topR = if (joinedAbove) 0f else radius
+        val bottomR = if (joinedBelow) 0f else radius
         val tint = GradientDrawable().apply {
-            cornerRadius = radius
+            cornerRadii = floatArrayOf(topR, topR, topR, topR, bottomR, bottomR, bottomR, bottomR)
             setColor(color.copy(alpha = CALLOUT_TINT_ALPHA).toArgb())
         }
         val bar = GradientDrawable().apply {
-            cornerRadii = floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+            cornerRadii = floatArrayOf(topR, topR, 0f, 0f, 0f, 0f, bottomR, bottomR)
             setColor(color.toArgb())
         }
         val box = LayerDrawable(arrayOf<Drawable>(tint, bar)).apply {
             setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
             setLayerWidth(1, dp(context, BAR_DP))
         }
-        view.background = InsetDrawable(box, pageMarginPx, top, pageMarginPx, bottom)
+        // At a seam the box runs to the edge of the view, so the seam padding is inside it.
+        view.background = InsetDrawable(
+            box,
+            pageMarginPx,
+            if (joinedAbove) 0 else top,
+            pageMarginPx,
+            if (joinedBelow) 0 else bottom,
+        )
         val inner = dp(context, INNER_DP)
         view.setPaddingRelative(
             pageMarginPx + dp(context, BAR_DP) + inner,
-            top + inner,
+            top + if (joinedAbove) 0 else inner,
             pageMarginPx + inner,
-            bottom + inner,
+            bottom + if (joinedBelow) 0 else inner,
         )
     }
 

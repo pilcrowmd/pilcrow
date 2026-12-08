@@ -77,9 +77,10 @@ internal data class Publication(
  *   there is no parameter through which one could arrive.
  * - [setRendering] changes the render mode or TOC of one document, never identity.
  * - [mode], [previewScroll], [editorScroll] and [editorCursor] are VIEW state: the user moves them
- *   freely, so they are plain writable flows. They carry no identity; a publish resets them in the
- *   same step as the document it belongs to (the caret to where that file's caret was, if it was
- *   open earlier in this session).
+ *   freely. They carry no identity; a publish resets them in the same step as the document it
+ *   belongs to (the caret to where that file's caret was, if it was open earlier in this session).
+ *   The screen moves the caret through [updateEditorCursor], which takes the document the caret was
+ *   moved in and drops a move from any other, for the same reason as [updateContent].
  *
  * **Adjudication is monotonic:** a publish succeeds only if its claim is newer than the last one
  * that published. It does NOT ask whether a newer claim merely exists, so an operation that claims
@@ -293,5 +294,19 @@ internal class DocumentSlot {
         plainToggleAvailable?.let { _plainToggleAvailable.value = it }
         renderMode?.let { _renderMode.value = it }
         headings?.let { _headings.value = it }
+    }
+
+    /**
+     * The caret moved to [offset] in document [expected]. No-op if another document is on screen by
+     * now: in the frame after a load publishes, the previous document's editor still reports its
+     * caret, and the editor composed for the new document would restore that offset. True when the
+     * caret really moved.
+     */
+    @Synchronized
+    fun updateEditorCursor(expected: DocumentId, offset: Int): Boolean {
+        if (_document.value?.id != expected) return false
+        val moved = editorCursor.value != offset
+        editorCursor.value = offset
+        return moved
     }
 }

@@ -1,0 +1,6 @@
+- Los colores de resaltado y de búsqueda ahora se ajustan al texto.
+- Las listas, citas y avisos muy largos se abren sin congelarse.
+- Las tablas HTML se muestran como filas.
+- Corregido: la posición del cursor de un documento podía guardarse en el siguiente.
+- Corregido: un deslizamiento rápido ya no abre el enlace donde termina el dedo.
+- Textos de Ajustes en italiano más claros; Acerca de muestra el mes en el idioma de la app.

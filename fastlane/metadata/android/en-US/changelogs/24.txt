@@ -1,0 +1,6 @@
+- Highlight and search colors now fit the text.
+- Very long lists, quotes and callouts open without freezing.
+- HTML tables are shown as rows.
+- Fixed: the cursor position of one document could be saved into the next.
+- Fixed: a fast swipe no longer opens a link the finger ends on.
+- Clearer Italian Settings wording; About shows the month in the app language.

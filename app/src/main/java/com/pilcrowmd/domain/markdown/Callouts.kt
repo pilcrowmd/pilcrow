@@ -28,10 +28,17 @@ enum class CalloutKind {
  * gone. [marker] is the header's opening token as written (`[!note]`, `!!!`, `:::`), so search can
  * anchor the painted title on it. [title] is the header's own title, as plain text, or null.
  */
-class CalloutBlock(val kind: CalloutKind, val marker: String, val title: String? = null) : CustomBlock() {
+open class CalloutBlock(val kind: CalloutKind, val marker: String, val title: String? = null) : CustomBlock() {
     /** What the callout paints on its first line: its own [title], else the kind's title in [words]. */
     fun paintedTitle(words: ReaderWords): String = title ?: words.calloutTitle(kind)
 }
+
+/**
+ * The rest of a callout that [QuoteSplitter] cut (S8-A107): no title, no marker; the reader draws the
+ * box joined to the piece before. A [CalloutBlock] to every walker; only the renderer and search look
+ * at the subclass.
+ */
+class CalloutContinuation(kind: CalloutKind) : CalloutBlock(kind, "")
 
 /**
  * Turns GitHub alerts (`> [!NOTE]` …) into [CalloutBlock]s. **M-161.**
@@ -58,18 +65,28 @@ object Callouts {
      * renderer's maths, so a title holding one keeps it as written; null for any other node. The
      * search parser has no such nodes, so it passes nothing.
      */
-    fun transform(document: Node, inlineSource: (Node) -> String? = { null }): Node {
+    fun transform(document: Node, inlineSource: (Node) -> String? = { null }, seams: ParagraphSeams? = null): Node {
         var node = document.firstChild
         while (node != null) {
             val next = node.next
-            if (node is BlockQuote) convert(node, inlineSource)
+            // A piece of a cut callout follows its callout; one of a plain quote stays a quote.
+            val before = node.previous
+            if (node is BlockQuoteContinuation && before is CalloutBlock) {
+                val rest = CalloutContinuation(before.kind).also { moveChildren(node, it) }
+                node.insertBefore(rest)
+                node.unlink()
+                // The title line is no block of the callout: nothing but the title above it, no blank line.
+                seams?.replace(node, rest, keepSeparated = before.firstChild != null)
+            } else if (node is BlockQuote && node !is BlockQuoteContinuation) {
+                convert(node, inlineSource)?.let { seams?.replace(node, it) }
+            }
             node = next
         }
         return document
     }
 
-    private fun convert(quote: BlockQuote, inlineSource: (Node) -> String?) {
-        val paragraph = quote.firstChild as? Paragraph ?: return
+    private fun convert(quote: BlockQuote, inlineSource: (Node) -> String?): CalloutBlock? {
+        val paragraph = quote.firstChild as? Paragraph ?: return null
         // The first line, as inline nodes. The marker can arrive as several Text nodes (`[`, `!NOTE`,
         // `]`) depending on the inline parser, and a title may hold emphasis or code, so the line is
         // read as plain text up to the first line break.
@@ -80,10 +97,10 @@ object Callouts {
             child = child.next
         }
         val (marker, type, title) =
-            MARKER.matchEntire(lineNodes.joinToString("") { plainText(it, inlineSource) })?.destructured ?: return
+            MARKER.matchEntire(lineNodes.joinToString("") { plainText(it, inlineSource) })?.destructured ?: return null
         // The marker itself must be literal text: `` `[!NOTE]` `` in a code span is not one.
         val leadingText = lineNodes.takeWhile { it is Text }.joinToString("") { (it as Text).literal }
-        if (!leadingText.startsWith(marker)) return
+        if (!leadingText.startsWith(marker)) return null
         val kind = CalloutKind.valueOf(type.uppercase())
 
         lineNodes.forEach { it.unlink() }
@@ -92,14 +109,19 @@ object Callouts {
 
         val trimmed = title.trimEnd { it in REGEX_BLANKS }
         val callout = CalloutBlock(kind, marker, trimmed.takeIf { it.isNotEmpty() })
-        var content = quote.firstChild
-        while (content != null) {
-            val next = content.next
-            callout.appendChild(content)
-            content = next
-        }
+        moveChildren(quote, callout)
         quote.insertBefore(callout)
         quote.unlink()
+        return callout
+    }
+
+    private fun moveChildren(from: Node, to: Node) {
+        var content = from.firstChild
+        while (content != null) {
+            val next = content.next
+            to.appendChild(content)
+            content = next
+        }
     }
 
     /**

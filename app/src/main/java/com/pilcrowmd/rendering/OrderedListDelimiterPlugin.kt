@@ -54,7 +54,7 @@ internal class OrderedListDelimiterPlugin : AbstractMarkwonPlugin() {
         }
     }
 
-    private companion object {
+    internal companion object {
         val DELIMITER: Prop<Char> = Prop.of("pilcrow-ordered-list-delimiter")
     }
 }

@@ -5,7 +5,6 @@ package com.pilcrowmd.rendering
 
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.widget.TextView
 
 /**
@@ -13,7 +12,7 @@ import android.widget.TextView
  * block type renders it — prose, table cells, code, or yaml (the old logic lived only in
  * ProseBlockEntry, so matches inside a table/code block were navigated-to but never painted).
  *
- * Layers [BackgroundColorSpan]s over the already-rendered Spanned (Markwon's own spans are
+ * Layers [TextBoxSpan]s over the already-rendered Spanned (Markwon's own spans are
  * preserved). The focused block's focused occurrence is drawn in `focusedColor`; every other match —
  * including siblings sharing the block — uses `otherColor`, so next/prev visibly moves the focus
  * even when several matches share one block. Colors come from the token layer (Safeguard 4).
@@ -47,12 +46,14 @@ object SearchHighlighter {
                     highlight.otherColor
                 }
                 spannable.setSpan(
-                    BackgroundColorSpan(color),
+                    TextBoxSpan(color),
                     idx,
                     idx + query.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
+            // After every other span, so a hit in code is drawn over the code block's own fill.
+            if (offsets.isNotEmpty()) TextBoxPainterSpan.cover(spannable)
             tv.text = spannable
             offsets.size
         } catch (_: Exception) {

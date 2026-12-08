@@ -6,7 +6,6 @@ package com.pilcrowmd.rendering
 import android.content.Context
 import android.graphics.Bitmap
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
@@ -144,7 +143,7 @@ class ReaderCodeHighlightStaleTest {
         val at = text.indexOf("echo")
         assertTrue(
             "search highlight",
-            text.getSpans(at, at + 1, BackgroundColorSpan::class.java).any { it.backgroundColor == colour },
+            text.getSpans(at, at + 1, TextBoxSpan::class.java).any { it.backgroundColor == colour },
         )
     }
 

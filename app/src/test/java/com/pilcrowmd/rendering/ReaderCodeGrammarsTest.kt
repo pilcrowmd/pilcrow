@@ -5,7 +5,6 @@ package com.pilcrowmd.rendering
 
 import android.content.Context
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.view.LayoutInflater
 import android.widget.FrameLayout
@@ -149,7 +148,7 @@ class ReaderCodeGrammarsTest {
         assertEquals("token colour", DarkColorScheme.codeSyntax.string.toArgb(), colourAt(text, "hello"))
         assertTrue(
             "search highlight",
-            text.getSpans(at, at + 1, BackgroundColorSpan::class.java).any { it.backgroundColor == SEARCH_COLOUR },
+            text.getSpans(at, at + 1, TextBoxSpan::class.java).any { it.backgroundColor == SEARCH_COLOUR },
         )
     }
 

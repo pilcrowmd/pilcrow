@@ -8,12 +8,16 @@ import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
 import com.pilcrowmd.domain.markdown.AdmonitionBlockParserFactory
 import com.pilcrowmd.domain.markdown.AdmonitionFences
+import com.pilcrowmd.domain.markdown.BlockQuoteContinuation
 import com.pilcrowmd.domain.markdown.CalloutBlock
+import com.pilcrowmd.domain.markdown.CalloutContinuation
 import com.pilcrowmd.domain.markdown.CalloutKind
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.ReaderWords
 import io.noties.markwon.AbstractMarkwonPlugin
+import io.noties.markwon.MarkwonSpansFactory
 import io.noties.markwon.MarkwonVisitor
+import io.noties.markwon.core.spans.BlockQuoteSpan
 import io.noties.markwon.ext.latex.JLatexMathNode
 import org.commonmark.node.Node
 import org.commonmark.parser.Parser
@@ -46,6 +50,12 @@ class CalloutPlugin(private val words: ReaderWords) : AbstractMarkwonPlugin() {
         builder.customBlockParserFactory(AdmonitionBlockParserFactory { fences.get()!! })
     }
 
+    override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
+        builder.setFactory(BlockQuoteContinuation::class.java) { configuration, _ ->
+            BlockQuoteSpan(configuration.theme())
+        }
+    }
+
     override fun configureVisitor(builder: MarkwonVisitor.Builder) {
         builder.on(CalloutBlock::class.java) { visitor, node ->
             visitor.blockStart(node)
@@ -56,6 +66,21 @@ class CalloutPlugin(private val words: ReaderWords) : AbstractMarkwonPlugin() {
                 visitor.ensureNewLine()
                 visitor.visitChildren(node)
             }
+            visitor.blockEnd(node)
+        }
+        // S8-A107: the rest of a cut quote is drawn as a quote. CorePlugin registers its visitor and its
+        // span by the exact class, so a subclass needs its own, the same as CorePlugin's.
+        builder.on(BlockQuoteContinuation::class.java) { visitor, node ->
+            visitor.blockStart(node)
+            val length = visitor.length()
+            visitor.visitChildren(node)
+            visitor.setSpansForNodeOptional(node, length)
+            visitor.blockEnd(node)
+        }
+        // S8-A107: the rest of a cut callout paints its content only, no title.
+        builder.on(CalloutContinuation::class.java) { visitor, node ->
+            visitor.blockStart(node)
+            visitor.visitChildren(node)
             visitor.blockEnd(node)
         }
     }

@@ -18,6 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.pilcrowmd.R
 
 /**
  * M-157: long-press selects text inside ONE reader block, with the platform's handles and copy menu.
@@ -61,13 +62,34 @@ private object NoClickWithoutListener : AccessibilityDelegateCompat() {
 }
 
 /**
- * True when [event] ends a plain tap: no selection showing, and released before a long-press would
- * have fired. Anything else belongs to the selection, so neither a link nor a footnote may act on it.
+ * True when [event] ends a plain tap: no selection showing, released before a long-press would have
+ * fired, and lifted within a touch slop of where it went down. Anything else belongs to the selection
+ * or is a swipe, so neither a link nor a footnote may act on it.
  * The duration check is what stops a long-press that selected nothing (on blank space, say) from
  * opening the link under the finger when it lifts.
  */
-internal fun TextView.isPlainTap(event: MotionEvent): Boolean =
-    !hasSelection() && event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+internal fun TextView.isPlainTap(event: MotionEvent): Boolean = !hasSelection() &&
+    event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+    !movedPastSlop(event)
+
+/**
+ * Where this block's current gesture went down, so an ACTION_UP can tell a tap from a swipe. A fast
+ * swipe can reach a block as DOWN then UP with no MOVE past the list's slop between, so the list never
+ * takes it over and the UP lands here, quick and with no selection: it passed the other checks and
+ * opened whatever link sat under the finger at the END of the swipe (S8-A110). Kept on the view, not
+ * the shared movement method, because split touches send each block its own DOWN; keyed by downTime,
+ * so a lone UP, with no DOWN on record, still taps.
+ */
+private class DownPoint(val downTime: Long, val rawX: Float, val rawY: Float)
+
+private fun TextView.movedPastSlop(up: MotionEvent): Boolean {
+    val down = getTag(R.id.reader_down_point) as? DownPoint ?: return false
+    if (down.downTime != up.downTime) return false
+    val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    val dx = up.rawX - down.rawX
+    val dy = up.rawY - down.rawY
+    return dx * dx + dy * dy > slop * slop
+}
 
 /**
  * The selection movement `setTextIsSelectable` installs, plus a tap on a [ClickableSpan] (links,
@@ -76,17 +98,27 @@ internal fun TextView.isPlainTap(event: MotionEvent): Boolean =
  * The span is found the way the platform's LinkMovementMethod finds it, so what counts as a hit on a
  * link is unchanged. Two differences, both deliberate: a press does not select the link (that would
  * fight a real selection), and only a [isPlainTap] fires it, so a long-press on a link selects it and
- * does not open it. It acts on ACTION_UP alone, so a lone UP still taps, as the footnote tests send it.
+ * does not open it. It acts on ACTION_UP alone, so a lone UP still taps, as the footnote tests send it;
+ * an UP that ended more than a touch slop from its own DOWN is a swipe and never taps.
  *
  * A second finger on this block is a pinch starting, not a selection: see [endBlockSelection].
  */
 object ReaderMovementMethod : ArrowKeyMovementMethod() {
     override fun onTouchEvent(widget: TextView, buffer: Spannable, event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-            endBlockSelection(widget)
-            return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN ->
+                widget.setTag(R.id.reader_down_point, DownPoint(event.downTime, event.rawX, event.rawY))
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                widget.setTag(R.id.reader_down_point, null)
+                endBlockSelection(widget)
+                return true
+            }
         }
-        if (event.actionMasked == MotionEvent.ACTION_UP && widget.isPlainTap(event)) {
+        val plainTap = event.actionMasked == MotionEvent.ACTION_UP && widget.isPlainTap(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            widget.setTag(R.id.reader_down_point, null)
+        }
+        if (plainTap) {
             val span = clickableSpanUnder(widget, buffer, event)
             if (span != null) {
                 span.onClick(widget)

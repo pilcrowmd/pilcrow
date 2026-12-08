@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pilcrowmd.ui.screen.MainScreen
@@ -99,7 +100,7 @@ class MainActivity : AppCompatActivity() {
     /** True if [intent] launched the app to open a specific file (ACTION_VIEW data / ACTION_SEND stream). */
     private fun isFileOpenIntent(intent: Intent?): Boolean = when (intent?.action) {
         Intent.ACTION_VIEW -> intent.data != null
-        Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) != null
+        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) != null
         else -> false
     }
 
@@ -118,7 +119,8 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntentFile(intent: Intent) {
         val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data // File manager "Open with"
-            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) // Share sheet
+            // Share sheet
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             else -> null
         }
 

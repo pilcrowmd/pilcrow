@@ -49,6 +49,7 @@ class CellEllipsis internal constructor() : Text("…")
  * million characters froze the reader for good. Capping the reader's copy rather than the drawn view
  * keeps search counting exactly what is drawn, as for the column cap.
  */
+@Suppress("TooManyFunctions") // the row, column and cell caps share one set of limits
 object TableSplitter {
     /** Body rows a piece may hold. */
     const val PIECE_ROWS = 200
@@ -58,6 +59,9 @@ object TableSplitter {
 
     /** Columns drawn of a table that has to be cut; the ones past it are not (see the class doc). */
     const val MAX_COLUMNS = 200
+
+    /** Painted spans ([InlineCut.weight]) a cell may keep; the rest is cut with a "…" (S8-A107). */
+    const val MAX_CELL_SPANS = 1_500
 
     /** Characters of text one cell draws; the rest is shown as "…", as [MAX_COLUMNS] is for columns. */
     const val MAX_CELL_CHARS = 10_000
@@ -124,14 +128,15 @@ object TableSplitter {
      */
     private fun capCellText(cell: Node, inline: InlineCut) {
         val (cut, left) = textOverCap(cell, inline) ?: return
+        // left < 0: the span cap fell on this node, which goes whole.
         var node: Node = cut
         while (node !== cell) {
             while (node.next != null) node.next.unlink()
             node = node.parent
         }
         when (cut) {
-            is Text -> cut.literal = kept(cut.literal, left)
-            is Code -> cut.literal = kept(cut.literal, left)
+            is Text -> if (left < 0) cut.unlink() else cut.literal = kept(cut.literal, left)
+            is Code -> if (left < 0) cut.unlink() else cut.literal = kept(cut.literal, left)
             else -> cut.unlink()
         }
         cell.appendChild(CellEllipsis())
@@ -141,9 +146,12 @@ object TableSplitter {
      * The first Text, Code, formula or emoji node of [cell] the cap falls in, and how many of its chars
      * still fit. A formula or emoji counts as its source, as in [InlineCut.chars].
      */
+    @Suppress("CyclomaticComplexMethod") // one walk decides the character cap and the span cap together
     private fun textOverCap(cell: Node, inline: InlineCut): Pair<Node, Int>? {
         var left = MAX_CELL_CHARS
+        var spansLeft = MAX_CELL_SPANS
         var over: Node? = null
+        var spanCut = false
         fun walk(node: Node) {
             var child = node.firstChild
             while (child != null && over == null) {
@@ -151,16 +159,35 @@ object TableSplitter {
                     is Text, is Code -> inline.chars(child)
                     else -> inline.sourceLength(child)
                 }
+                val spans = inline.weight(child)
                 when {
-                    length == null -> walk(child)
+                    // The span cap falls inside this child: look inside, or drop a leaf.
+                    spans > spansLeft &&
+                        child.firstChild != null &&
+                        length == null &&
+                        inline.ownWeight(child) <= spansLeft -> {
+                        spansLeft -= inline.ownWeight(child)
+                        walk(child)
+                    }
+                    spans > spansLeft -> {
+                        over = child
+                        spanCut = true
+                    }
+                    length == null -> {
+                        spansLeft -= inline.ownWeight(child)
+                        walk(child)
+                    }
                     length > left -> over = child
-                    else -> left -= length
+                    else -> {
+                        left -= length
+                        spansLeft -= spans
+                    }
                 }
                 child = child.next
             }
         }
         walk(cell)
-        return over?.let { it to left }
+        return over?.let { it to if (spanCut) -1 else left }
     }
 
     private fun kept(literal: String, chars: Int): String =

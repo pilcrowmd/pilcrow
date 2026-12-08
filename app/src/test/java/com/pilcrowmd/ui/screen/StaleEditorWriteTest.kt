@@ -214,7 +214,71 @@ class StaleEditorWriteTest {
         assertEquals("the editor must show exactly B", bDisk, editor.text.toString())
     }
 
+    /**
+     * The same window, for the caret: a selection change on A's editor after B is published must not
+     * become B's remembered cursor. If it did, the editor recomposed for B would restore A's offset.
+     */
+    @Test
+    fun aCursorMoveArrivingBeforeTheSwapRecomposesDoesNotLandOnTheNewDocument() {
+        val vm = viewModel()
+        val renderer = warmedMarkwonRenderer(compose.activity)
+        val prompts = prompts()
+        compose.setContent {
+            MaterialTheme {
+                MainScreen(
+                    viewModel = vm,
+                    prompts = prompts,
+                    context = compose.activity,
+                    renderer = renderer,
+                    mermaidRenderer = NullMermaidRenderer,
+                )
+            }
+        }
+        vm.loadFile(aUri)
+        awaitTrue("A never finished loading") {
+            vm.currentDocument.value?.uri == aUri && vm.fileLoadState.value == FileLoadState.Success
+        }
+        vm.setMode(ViewMode.EDITOR)
+        compose.waitForIdle()
+        val editor = findEditor(compose.activity.window.decorView)
+        assertNotNull("the editor never composed", editor)
+        assertEquals("precondition: the editor shows A", aDisk, editor!!.text.toString())
+
+        // Prove the path is live: a caret move on A's own document reaches the ViewModel. Without
+        // this, a broken subscription would leave B's cursor at 0 and pass for the wrong reason.
+        editor.setSelection(0, LIVE_OFFSET)
+        compose.waitForIdle()
+        assertEquals("precondition: A's caret move reaches the ViewModel", LIVE_OFFSET, vm.editorCursor.value)
+
+        // Hold the frame: B publishes, but the screen does not recompose onto it yet.
+        compose.mainClock.autoAdvance = false
+        vm.loadFile(bUri)
+        awaitTrue("B never finished loading") {
+            vm.currentDocument.value?.uri == bUri && vm.fileLoadState.value == FileLoadState.Success
+        }
+        assertEquals(
+            "barrier: the view must still show A, or the window this test needs is shut",
+            aDisk,
+            editor.text.toString(),
+        )
+        assertEquals("precondition: B opens with its caret at 0", 0, vm.editorCursor.value)
+
+        // A caret move in that window, raised by A's editor through its real subscription.
+        editor.setSelection(0, STALE_OFFSET)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("A's caret move was written to B", 0, vm.editorCursor.value)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertEquals("B is still the open document", bUri, vm.currentDocument.value!!.uri)
+        assertEquals("the editor must show exactly B", bDisk, editor.text.toString())
+        assertEquals("B's caret must still be where B opened it", 0, vm.editorCursor.value)
+    }
+
     private companion object {
+        const val LIVE_OFFSET = 3
+        const val STALE_OFFSET = 7
         const val AWAIT_TIMEOUT_MS = 5_000L
         const val POLL_MS = 10L
     }

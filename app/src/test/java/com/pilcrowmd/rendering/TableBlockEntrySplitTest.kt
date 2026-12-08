@@ -5,7 +5,6 @@ package com.pilcrowmd.rendering
 
 import android.content.Context
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -129,7 +128,7 @@ class TableBlockEntrySplitTest {
         val holders = bindTables(table(TableSplitter.PIECE_ROWS * 2), highlight)
 
         fun headerMatches(holder: TableBlockEntry.Holder) = rowsOf(holder).first().sumOf { cell ->
-            (cell.text as? Spanned)?.getSpans(0, cell.text.length, BackgroundColorSpan::class.java)?.size ?: 0
+            (cell.text as? Spanned)?.getSpans(0, cell.text.length, TextBoxSpan::class.java)?.size ?: 0
         }
         assertEquals("control: the first piece paints its header's match", 1, headerMatches(holders[0]))
         assertEquals("the repeated header paints none", 0, headerMatches(holders[1]))

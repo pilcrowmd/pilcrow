@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.TextView
@@ -31,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
  * The reader's boxed footnote marker (M-76), at the span itself.
  *
  * A replacement span is handed a paint WITHOUT the character styles over its range, so the colour
- * and the search highlight have to be read back from the text by the span. These tests draw onto a
+ * has to be read back from the text by the span. These tests draw onto a
  * canvas that records what it was asked to paint, so each guarantee is checked as a painted colour,
  * not as "the span exists".
  */
@@ -40,17 +39,11 @@ import org.robolectric.annotation.GraphicsMode
 class FootnoteMarkerSpanTest {
 
     private val marker = DarkColorScheme.footnoteMarker.toArgb()
-    private val highlight = DarkColorScheme.searchHighlightFocused.toArgb()
 
-    /** Records the colour of every rectangle, rounded rectangle and text run drawn. */
+    /** Records the colour of every rounded rectangle and text run drawn. */
     private class RecordingCanvas : Canvas(Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)) {
-        val rects = mutableListOf<Int>()
         val roundRects = mutableListOf<Int>()
         val texts = mutableListOf<Int>()
-
-        override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
-            rects += paint.color
-        }
 
         override fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) {
             roundRects += paint.color
@@ -79,14 +72,6 @@ class FootnoteMarkerSpanTest {
         val canvas = draw(markedText())
         assertEquals("the digits", listOf(marker), canvas.texts)
         assertEquals("the box", listOf(ColorUtils.setAlphaComponent(marker, 56)), canvas.roundRects)
-    }
-
-    @Test
-    fun `a search match on the digits is still painted under the box`() {
-        val text = markedText()
-        text.setSpan(BackgroundColorSpan(highlight), 3, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        assertEquals(listOf(highlight), draw(text).rects)
-        assertTrue("Guard: no match, no highlight", draw(markedText()).rects.isEmpty())
     }
 
     /**

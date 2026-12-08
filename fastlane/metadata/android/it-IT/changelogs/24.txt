@@ -1,0 +1,6 @@
+- I colori dell'evidenziazione e della ricerca ora si adattano al testo.
+- Elenchi, citazioni e avvisi molto lunghi si aprono senza bloccarsi.
+- Le tabelle HTML sono mostrate come righe.
+- Corretto: la posizione del cursore di un documento poteva essere salvata nel successivo.
+- Corretto: uno scorrimento veloce non apre più il link su cui si ferma il dito.
+- Testi di Impostazioni in italiano più chiari; Informazioni mostra il mese nella lingua dell'app.

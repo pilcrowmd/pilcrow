@@ -4,9 +4,12 @@
 package com.pilcrowmd.domain.markdown
 
 import com.pilcrowmd.domain.markdown.LongLineCut.MAX_BLOCK_CHARS
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.BulletList
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.Text
@@ -19,26 +22,42 @@ import java.util.IdentityHashMap
  * cut reads as a line break, not a paragraph break. Keyed by node identity: a block that is not a
  * piece answers false to both, so a document with no split paragraph needs nothing from this.
  */
-class ParagraphSeams internal constructor(continuesPrevious: Collection<Node>, continuesNext: Collection<Node>) {
-    private val continuesPrevious: Set<Node> = identitySet(continuesPrevious)
-    private val continuesNext: Set<Node> = identitySet(continuesNext)
+class ParagraphSeams internal constructor(
+    continuesPrevious: Collection<Node>,
+    continuesNext: Collection<Node>,
+    separated: Collection<Node> = emptyList(),
+) {
+    private val separated: MutableSet<Node> = identitySet(separated)
+
+    private val continuesPrevious: MutableSet<Node> = identitySet(continuesPrevious)
+    private val continuesNext: MutableSet<Node> = identitySet(continuesNext)
 
     fun continuesPrevious(block: Node): Boolean = block in continuesPrevious
 
     fun continuesNext(block: Node): Boolean = block in continuesNext
 
+    /** Whether [block] starts after a break between two blocks of its quote (S8-A107): the seam keeps that gap. */
+    fun separated(block: Node): Boolean = block in separated
+
+    /** [Callouts.transform] swapped [old] for [replacement]: the seams of the one are the other's. */
+    internal fun replace(old: Node, replacement: Node, keepSeparated: Boolean = true) {
+        if (continuesPrevious.remove(old)) continuesPrevious += replacement
+        if (continuesNext.remove(old)) continuesNext += replacement
+        if (separated.remove(old) && keepSeparated) separated += replacement
+    }
+
     companion object {
         val NONE = ParagraphSeams(emptyList(), emptyList())
 
-        private fun identitySet(nodes: Collection<Node>): Set<Node> =
+        private fun identitySet(nodes: Collection<Node>): MutableSet<Node> =
             Collections.newSetFromMap(IdentityHashMap<Node, Boolean>()).also { it.addAll(nodes) }
     }
 }
 
 /**
  * How much of a paragraph's children one piece of [ParagraphSplitter] may take: at most
- * [ParagraphSplitter.MAX_INLINE_CHILDREN] children and [MAX_BLOCK_CHARS] characters, a carried word
- * counting as one child in front.
+ * [ParagraphSplitter.MAX_INLINE_CHILDREN] children, [MAX_BLOCK_CHARS] characters and
+ * [ParagraphSplitter.MAX_BLOCK_SPANS] spans, a carried word counting as one child in front.
  */
 private class PieceBudget(private val children: List<Node>, inline: InlineCut) {
     // charsBefore[i]: the characters of children 0 until i.
@@ -46,11 +65,19 @@ private class PieceBudget(private val children: List<Node>, inline: InlineCut) {
         children.forEachIndexed { i, child -> sums[i + 1] = sums[i] + inline.chars(child) }
     }
 
+    // spansBefore[i]: the spans of children 0 until i, each with everything inside it (S8-A106).
+    private val spansBefore = IntArray(children.size + 1).also { sums ->
+        children.forEachIndexed { i, child -> sums[i + 1] = sums[i] + inline.weight(child) }
+    }
+
     /** Whether the piece of children [start] until [end], with [carried] in front, fits. */
     fun fits(start: Int, end: Int, carried: Text?): Boolean {
         val count = (if (carried == null) 0 else 1) + end - start
         val chars = (carried?.literal?.length ?: 0) + charsBefore[end] - charsBefore[start]
-        return count <= ParagraphSplitter.MAX_INLINE_CHILDREN && chars <= MAX_BLOCK_CHARS
+        val spans = spansBefore[end] - spansBefore[start]
+        return count <= ParagraphSplitter.MAX_INLINE_CHILDREN &&
+            chars <= MAX_BLOCK_CHARS &&
+            spans <= ParagraphSplitter.MAX_BLOCK_SPANS
     }
 
     /**
@@ -91,25 +118,48 @@ private class PieceBudget(private val children: List<Node>, inline: InlineCut) {
  * Nothing here throws on a tree commonmark built. Ordinary prose never comes near either limit: 150
  * inline children is about 75 formatted words, and 8,000 characters is a page and a half of text.
  */
+@Suppress("TooManyFunctions") // the cut and its tag helpers share one set of limits; one object keeps them together
 object ParagraphSplitter {
     /** Direct inline children a top-level paragraph may keep as one reader block. */
     const val MAX_INLINE_CHILDREN = 150
 
     /**
-     * Cut every oversized top-level paragraph of [document] in place and say where the seams are.
+     * Inline spans, at every nesting level, one reader block may hold (S8-A106). Measured on the
+     * emulator (S8-A105): 1.4k spans bind in 65 ms, 2.8k in 200 ms, 5.6k in 780 ms; cost grows faster
+     * than the span count, so the budget is the last size that stays cheap.
+     */
+    const val MAX_BLOCK_SPANS = 1_000
+
+    /**
+     * Cut every oversized top-level paragraph and list of [document] in place and say where the seams
+     * are (a list by [ListSplitter]).
      * [inlineSource]: see [InlineCut]; the reader passes its maths and emoji source.
      */
     fun split(document: Node, inlineSource: (Node) -> String? = { null }): ParagraphSeams {
         val inline = InlineCut(inlineSource)
         val continuesPrevious = ArrayList<Node>()
         val continuesNext = ArrayList<Node>()
+        val separated = ArrayList<Node>()
         var block = document.firstChild
         while (block != null) {
             val next = block.next
-            if (block is Paragraph) splitParagraph(block, inline, continuesPrevious, continuesNext)
+            when (block) {
+                is Paragraph -> splitParagraph(block, inline, continuesPrevious, continuesNext)
+                is BulletList, is OrderedList ->
+                    markSeams(ListSplitter.split(block, inline), continuesPrevious, continuesNext)
+                is BlockQuote, is CalloutBlock ->
+                    markSeams(QuoteSplitter.split(block, inline, separated), continuesPrevious, continuesNext)
+            }
             block = next
         }
-        return ParagraphSeams(continuesPrevious, continuesNext)
+        return ParagraphSeams(continuesPrevious, continuesNext, separated)
+    }
+
+    private fun markSeams(pieces: List<Node>, continuesPrevious: MutableList<Node>, continuesNext: MutableList<Node>) {
+        pieces.forEachIndexed { index, piece ->
+            if (index > 0) continuesPrevious += piece
+            if (index < pieces.lastIndex) continuesNext += piece
+        }
     }
 
     private fun splitParagraph(
@@ -118,11 +168,27 @@ object ParagraphSplitter {
         continuesPrevious: MutableList<Node>,
         continuesNext: MutableList<Node>,
     ) {
+        val pieces = cutParagraph(paragraph, inline)
+        pieces.forEachIndexed { index, piece ->
+            if (index > 0) continuesPrevious += piece
+            if (index < pieces.lastIndex) continuesNext += piece
+        }
+    }
+
+    /**
+     * [paragraph] cut in place into pieces that sit where it sat, and the pieces in order; just
+     * [paragraph] when it is within the budget. [ListSplitter] cuts a list item's paragraph the same way.
+     */
+    internal fun cutParagraph(paragraph: Paragraph, inline: InlineCut): List<Paragraph> {
         var children = childrenOf(paragraph)
         val chars = children.sumOf { inline.chars(it) }
-        if (children.size <= MAX_INLINE_CHILDREN && chars <= MAX_BLOCK_CHARS) return
-        // A child too long on its own is cut into children of its own kind first (S8-A61).
-        if (children.any { inline.chars(it) > MAX_BLOCK_CHARS }) {
+        val spans = children.sumOf { inline.weight(it) }
+        if (children.size <= MAX_INLINE_CHILDREN && chars <= MAX_BLOCK_CHARS && spans <= MAX_BLOCK_SPANS) {
+            return listOf(paragraph)
+        }
+        // A child too long on its own, in characters or in spans inside it, is cut into children of
+        // its own kind first (S8-A61, S8-A106).
+        if (children.any { inline.chars(it) > MAX_BLOCK_CHARS || inline.weight(it) > MAX_BLOCK_SPANS }) {
             children.forEach { child ->
                 val cut = inline.cutToSize(child)
                 if (cut.size != 1 || cut[0] !== child) replace(child, cut)
@@ -134,15 +200,15 @@ object ParagraphSplitter {
         // Planned above, applied from here on: appendChild moves each child out of the paragraph.
         textCuts.forEach { (text, head) -> text.literal = head }
         var anchor: Node = paragraph
-        groups.forEachIndexed { index, group ->
-            val piece = Paragraph()
-            group.forEach { piece.appendChild(it) }
-            anchor.insertAfter(piece)
-            anchor = piece
-            if (index > 0) continuesPrevious += piece
-            if (index < groups.lastIndex) continuesNext += piece
+        val pieces = groups.map { group ->
+            Paragraph().also { piece ->
+                group.forEach { piece.appendChild(it) }
+                anchor.insertAfter(piece)
+                anchor = piece
+            }
         }
         paragraph.unlink()
+        return pieces
     }
 
     /**

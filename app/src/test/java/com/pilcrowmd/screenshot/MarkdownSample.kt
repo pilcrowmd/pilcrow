@@ -319,5 +319,50 @@ class MarkdownSampleProvider : PreviewParameterProvider<MarkdownSample> {
                 After the sections.
             """.trimIndent(),
         ),
+        // S8-A106: a list over the block budget is drawn as several blocks. Six items of 100 one-letter
+        // bold-italic words are 1,200 spans, so the budget cuts after the fifth; the seam must not show.
+        MarkdownSample(
+            name = "cut_bullet_list",
+            markdown = cutListMarkdown { i, words -> "- Item ${i + 1}: $words" },
+        ),
+        MarkdownSample(
+            name = "cut_ordered_list",
+            markdown = cutListMarkdown { i, words -> "${i + 1}. Item ${i + 1}: $words" },
+        ),
+        // S8-A107: a quote and a callout over the block budget are drawn as several blocks. A bold-italic
+        // word is two spans, so six paragraphs of 170 words are 2,040 spans: two paragraphs to a block,
+        // three blocks, two seams that must not show (the bar and the box run on, the gap is the paragraph gap).
+        MarkdownSample(
+            name = "cut_quote",
+            markdown = "A quote that is drawn as three blocks:\n\n" + cutQuoteBody(""),
+        ),
+        MarkdownSample(
+            name = "cut_callout",
+            markdown = "A callout that is drawn as three blocks:\n\n" + cutQuoteBody("[!NOTE]\n"),
+        ),
+        // S8-A107: a loose list is drawn as a tight one (one line break between items); a cut falls at an
+        // item boundary and must show no gap of its own. Six items of 170 bold-italic words: three blocks.
+        MarkdownSample(
+            name = "cut_loose_list",
+            markdown = "A loose list that is drawn as three blocks:\n\n" + (0 until 6).joinToString("\n\n") { i ->
+                "- Item ${i + 1}: " + cutWords(i, 170)
+            } + "\n\nAfter the list.",
+        ),
     )
 }
+
+private val CUT_LIST_WORDS = listOf("a", "b", "c", "d", "e", "f", "g", "h")
+
+/** [item] for each of six items of 100 bold-italic words: over the 1,000-span block budget in all. */
+private fun cutListMarkdown(item: (Int, String) -> String): String =
+    "A list that is drawn as two blocks:\n\n" + (0 until 6).joinToString("\n") { i ->
+        item(i, (0 until 100).joinToString(" ") { "***${CUT_LIST_WORDS[(i + it) % CUT_LIST_WORDS.size]}***" })
+    } + "\n\nAfter the list."
+
+private fun cutWords(offset: Int, count: Int) =
+    (0 until count).joinToString(" ") { "***${CUT_LIST_WORDS[(offset + it) % CUT_LIST_WORDS.size]}***" }
+
+/** A quote of six paragraphs of 170 bold-italic words, [header] first: 1,020 spans, over the budget. */
+private fun cutQuoteBody(header: String): String =
+    (header + (0 until 6).joinToString("\n\n") { i -> "Paragraph ${i + 1}: " + cutWords(i, 170) })
+        .lines().joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }

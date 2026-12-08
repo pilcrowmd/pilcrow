@@ -190,6 +190,35 @@ class BlockSelectionTest {
     }
 
     @Test
+    fun `a quick swipe that ends on a link does not open it`() {
+        val tv = reader(linkDoc).text(0)
+        val (x, y) = spanCentre<URLSpan>(tv)
+        val slop = ViewConfiguration.get(tv.context).scaledTouchSlop
+        val down = SystemClock.uptimeMillis()
+        // DOWN then UP with no MOVE between, as a fast swipe can arrive: the list never takes it over.
+        send(tv, MotionEvent.ACTION_DOWN, down, x - 3 * slop, y)
+        send(tv, MotionEvent.ACTION_UP, down, x, y)
+        idle()
+        assertNull("a swipe is not a tap; it must never open the link it ends on", startedUrl())
+        // Past the double-tap window, or the tap below reads as the second half of a double-tap.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout() + 100L))
+        tap(tv, x, y)
+        assertEquals("a plain tap after the swipe still opens the link", "https://example.com", startedUrl())
+    }
+
+    @Test
+    fun `a tap that drifts less than a touch slop still opens the link`() {
+        val tv = reader(linkDoc).text(0)
+        val (x, y) = spanCentre<URLSpan>(tv)
+        val slop = ViewConfiguration.get(tv.context).scaledTouchSlop
+        val down = SystemClock.uptimeMillis()
+        send(tv, MotionEvent.ACTION_DOWN, down, x - slop / 2f, y)
+        send(tv, MotionEvent.ACTION_UP, down, x, y)
+        idle()
+        assertEquals("a finger's jitter is still a tap", "https://example.com", startedUrl())
+    }
+
+    @Test
     fun `a long-press on a link does not open it`() {
         val tv = reader(linkDoc).text(0)
         val (x, y) = spanCentre<URLSpan>(tv)
@@ -261,6 +290,18 @@ class BlockSelectionTest {
         val (x, y) = spanCentre<URLSpan>(tv)
         heldRelease(tv, x, y)
         assertNull(startedUrl())
+    }
+
+    @Test
+    fun `a quick swipe that ends near a marker does not open the note`() {
+        val r = reader(noteDoc)
+        val (x, y) = nearMarker(r.text(0))
+        val slop = ViewConfiguration.get(r.text(0).context).scaledTouchSlop
+        val down = SystemClock.uptimeMillis()
+        send(r.text(0), MotionEvent.ACTION_DOWN, down, x, y + 3 * slop)
+        send(r.text(0), MotionEvent.ACTION_UP, down, x, y)
+        idle()
+        assertTrue("a swipe is not a tap; the near-miss reach must not open the note", r.opened.isEmpty())
     }
 
     @Test

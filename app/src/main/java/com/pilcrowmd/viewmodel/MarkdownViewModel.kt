@@ -1369,10 +1369,12 @@ constructor(
         viewModelScope.launch { slot.editorScroll.value = position }
     }
 
-    /** Remember the editor caret offset so a mode toggle restores it (not reset to 0). */
-    fun updateEditorCursor(offset: Int) {
-        if (offset != slot.editorCursor.value) editorMovedSinceSwitch = true
-        slot.editorCursor.value = offset
+    /**
+     * Remember the editor caret offset so a mode toggle restores it (not reset to 0). Dropped if
+     * [expected], the document the caret was moved in, is no longer the current one.
+     */
+    fun updateEditorCursor(expected: DocumentId, offset: Int) {
+        if (slot.updateEditorCursor(expected, offset)) editorMovedSinceSwitch = true
     }
 
     // The search in flight, cancelled by a newer query and by [closeSearch], so a scan that was

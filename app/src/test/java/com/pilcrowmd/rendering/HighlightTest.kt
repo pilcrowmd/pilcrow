@@ -5,7 +5,6 @@ package com.pilcrowmd.rendering
 
 import android.content.Context
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.text.style.StyleSpan
 import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
@@ -43,7 +42,7 @@ class HighlightTest {
 
     /** The text ranges carrying the highlight colour, as strings. */
     private fun highlighted(text: Spanned, scheme: PilcrowColorScheme): List<String> =
-        text.getSpans(0, text.length, BackgroundColorSpan::class.java)
+        text.getSpans(0, text.length, TextBoxSpan::class.java)
             .filter { it.backgroundColor == scheme.highlight.toArgb() }
             .map { text.substring(text.getSpanStart(it), text.getSpanEnd(it)) }
 
@@ -120,7 +119,7 @@ class HighlightTest {
         assertEquals(1, SearchHighlighter.highlight(view, search, blockIsFocused = true, occurrenceBase = 0))
         val painted = view.text as Spanned
         val start = painted.toString().indexOf("me")
-        val over = painted.getSpans(start, start + 2, BackgroundColorSpan::class.java).map { it.backgroundColor }
+        val over = painted.getSpans(start, start + 2, TextBoxSpan::class.java).map { it.backgroundColor }
         assertEquals("the search span is applied last, so it paints over", 0x55667788, over.last())
         assertTrue(over.contains(DarkColorScheme.highlight.toArgb()))
     }

@@ -158,6 +158,9 @@ class SearchReaderBlocksDifferentialTest {
     private val cachedCorpus: List<Pair<String, String>> by lazy {
         val samples = MarkdownSampleProvider().values
             .filter { it.renderMode == com.pilcrowmd.domain.model.RenderMode.MARKDOWN }
+            // S8-A107: the frozen oracle paints a title on the rest of a cut callout, which the reader does not
+            // (a phantom match); LongQuoteCutTest covers the callout cut instead.
+            .filter { it.name != "cut_callout" }
             .map { "sample:${it.name}" to it.markdown }
         val packs = File("../docs/test-packs").walkTopDown().filter { it.isFile && it.extension == "md" }
             .sortedBy { it.path }

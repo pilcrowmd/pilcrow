@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.os.Build
 import android.text.Spanned
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
 import androidx.core.graphics.ColorUtils
@@ -40,11 +39,10 @@ private const val SEMI_BOLD = 600
  * builds this span only for the reader's Markwon instances.
  *
  * The digits stay the underlying characters, so search's model of the marker (exactly the ordinal)
- * still holds. Two things a replacement span would otherwise lose are read back from the text here:
- * - the COLOUR. `TextLine` applies only metric-affecting spans to a replacement's paint, so the
- *   `ForegroundColorSpan` that `tintFootnoteMarkers` puts over the marker never reaches it.
- * - the SEARCH HIGHLIGHT. A `BackgroundColorSpan` is not drawn under a replacement either, so a
- *   match on the digits would be invisible. It is drawn here, behind the box.
+ * still holds. The COLOUR a replacement span would otherwise lose is read back from the text here:
+ * `TextLine` applies only metric-affecting spans to a replacement's paint, so the
+ * `ForegroundColorSpan` that `tintFootnoteMarkers` puts over the marker never reaches it. A search
+ * match on the digits needs nothing here: [TextBoxPainterSpan] paints its box under the line's text.
  *
  * [getSize] reports the SURROUNDING text's font metrics, as a replacement span must (a line holding
  * only the marker would otherwise have no height), and never the box's: the box must never make its
@@ -82,11 +80,6 @@ class FootnoteMarkerSpan(private val density: Float) : ReplacementSpan() {
     ) {
         val width = getSize(paint, text, start, end, null)
         val spanned = text as? Spanned
-        // Any overlap counts: a one-digit query lights a two-digit marker too, rather than vanishing.
-        spanned?.getSpans(start, end, BackgroundColorSpan::class.java)?.lastOrNull()?.let {
-            fill.color = it.backgroundColor
-            canvas.drawRect(x, top.toFloat(), x + width, bottom.toFloat(), fill)
-        }
         val textPaint = digitsPaint(paint)
         textPaint.color = spanned?.spanOver<ForegroundColorSpan>(start, end)?.foregroundColor ?: paint.color
         val baseline = y - RAISE_EM * textPaint.textSize

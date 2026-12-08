@@ -32,16 +32,18 @@ object ReaderDocument {
      * [inlineSource]: see [Callouts.transform]; the renderer passes its maths source. The paragraph and
      * table splits measure such a node by it too ([InlineCut]), so they cut where search's tree cuts.
      */
+    @Suppress("LongParameterList") // one switch per split, plus the seams the reader keeps
     fun transform(
         document: Node,
         splitLongParagraphs: Boolean = true,
         inlineSource: (Node) -> String? = { null },
         splitLongCodeBlocks: Boolean = splitLongParagraphs,
         splitLongTables: Boolean = splitLongParagraphs,
+        seams: ParagraphSeams? = null,
     ): Node {
         if (splitLongParagraphs) ParagraphSplitter.split(document, inlineSource)
         if (splitLongCodeBlocks) CodeBlockSplitter.split(document)
         if (splitLongTables) TableSplitter.split(document, inlineSource)
-        return Callouts.transform(Footnotes.transform(document), inlineSource)
+        return Callouts.transform(Footnotes.transform(document), inlineSource, seams)
     }
 }

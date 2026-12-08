@@ -59,4 +59,6 @@
       RecyclerView, so the span in a block's text reaches the screen without a global callback.
     -->
     <item name="footnote_tap_handler" type="id" />
+    <!-- S8-A110: where a reader block's current touch went down, so a swipe is never read as a tap. -->
+    <item name="reader_down_point" type="id" />
 </resources>

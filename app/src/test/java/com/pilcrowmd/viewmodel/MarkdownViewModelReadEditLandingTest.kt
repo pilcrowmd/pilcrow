@@ -236,7 +236,7 @@ class MarkdownViewModelReadEditLandingTest {
         vm.openInReader(uriA)
         vm.updateReaderMiddle(20, 0f, 2000)
         vm.switchTo(ViewMode.EDITOR)
-        vm.updateEditorCursor(markdown.indexOf("Paragraph 30 second line") + 3)
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, markdown.indexOf("Paragraph 30 second line") + 3)
 
         vm.setMode(ViewMode.READER)
 
@@ -263,7 +263,7 @@ class MarkdownViewModelReadEditLandingTest {
         val vm = vm()
         vm.openInReader(uriA)
         vm.switchTo(ViewMode.EDITOR)
-        vm.updateEditorCursor(123)
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, 123)
         vm.loadAndAwait(uriB)
         assertEquals("another file starts at 0", 0, vm.editorCursor.value)
 
@@ -279,7 +279,7 @@ class MarkdownViewModelReadEditLandingTest {
         val vm = vm()
         vm.openInReader(uriA)
         vm.switchTo(ViewMode.EDITOR)
-        vm.updateEditorCursor(123)
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, 123)
         vm.switchTo(ViewMode.READER)
         vm.onReaderMoved() // the flag is up when the file is replaced, so only the reopening can lower it
         vm.loadAndAwait(uriB)

@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -127,6 +128,7 @@ import com.pilcrowmd.viewmodel.ViewMode
 import com.pilcrowmd.viewmodel.WelcomePromptsViewModel
 import com.pilcrowmd.viewmodel.openFileLine
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Main screen: toolbar + conditional preview/editor + welcome screen.
@@ -202,8 +204,11 @@ fun MainScreen(
     val isPlayInstall = prompts.isPlayInstall.collectAsStateWithLifecycle()
     val ratingCardVisible = prompts.ratingCardVisible.collectAsStateWithLifecycle()
     val updateNoteVisible = prompts.updateNoteVisible.collectAsStateWithLifecycle()
-    // M-174: About shows the version with its release month. Both inputs are fixed for the process.
-    val aboutVersion = remember(appInfo) { versionLabel(appInfo.versionName, appInfo.releasePrepMillis) }
+    // M-174: About shows the version with its release month, named in the app language (S8-A104).
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
+    val aboutVersion = remember(appInfo, locale) {
+        versionLabel(appInfo.versionName, appInfo.releasePrepMillis, locale)
+    }
 
     // Search state
     val searchQuery = viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -1210,8 +1215,8 @@ fun MainScreen(
                                     // the undo stack. A different document has a different id and still
                                     // gets a freshly seeded editor.
                                     key(currentDocument.value!!.id) {
-                                        // The document this editor was composed for. Its edits carry
-                                        // this id, so an edit still arriving after another document
+                                        // The document this editor was composed for. Its edits and caret
+                                        // moves carry this id, so one still arriving after another document
                                         // was published is dropped, not written into it.
                                         val editedDocument = currentDocument.value!!.id
                                         // TalkBack names the editor after the open file (M-265).
@@ -1238,7 +1243,7 @@ fun MainScreen(
                                             initialCursor = editorCursor.value,
                                             documentId = editedDocument,
                                             onCursorChange = { offset ->
-                                                viewModel.updateEditorCursor(offset)
+                                                viewModel.updateEditorCursor(editedDocument, offset)
                                             },
                                             codeEditorInstance = soraCodeEditor,
                                             onUndo = { soraCodeEditor.undo() },

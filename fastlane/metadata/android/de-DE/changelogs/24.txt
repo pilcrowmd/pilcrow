@@ -1,0 +1,6 @@
+- Hervorhebungs- und Suchfarben passen jetzt zum Text.
+- Sehr lange Listen, Zitate und Hinweisboxen öffnen sich ohne Einfrieren.
+- HTML-Tabellen werden als Zeilen angezeigt.
+- Behoben: Die Cursorposition eines Dokuments konnte im nächsten gespeichert werden.
+- Behoben: Ein schnelles Wischen öffnet keinen Link mehr, auf dem der Finger endet.
+- Klarere italienische Einstellungstexte; „Über“ zeigt den Monat in der App-Sprache.

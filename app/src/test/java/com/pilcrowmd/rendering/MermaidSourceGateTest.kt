@@ -7,7 +7,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Looper
 import android.text.Spanned
-import android.text.style.BackgroundColorSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
@@ -131,7 +130,7 @@ class MermaidSourceGateTest {
             val text = holder.codeView.text as Spanned
             assertTrue(
                 "piece $index has no search highlight",
-                text.getSpans(0, text.length, BackgroundColorSpan::class.java).any { it.backgroundColor == colour },
+                text.getSpans(0, text.length, TextBoxSpan::class.java).any { it.backgroundColor == colour },
             )
         }
     }

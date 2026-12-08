@@ -1,0 +1,6 @@
+- Les couleurs de surlignage et de recherche s'ajustent au texte.
+- Les très longues listes, citations et encadrés s'ouvrent sans se figer.
+- Les tableaux HTML s'affichent en lignes.
+- Corrigé : la position du curseur d'un document pouvait être enregistrée dans le suivant.
+- Corrigé : un balayage rapide n'ouvre plus le lien sur lequel le doigt s'arrête.
+- Paramètres en italien plus clairs ; À propos affiche le mois dans la langue de l'appli.

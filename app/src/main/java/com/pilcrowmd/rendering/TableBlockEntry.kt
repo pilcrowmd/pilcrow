@@ -150,7 +150,7 @@ class TableBlockEntry(
      * Highlight search matches in every cell. Walking row-major (header row, then body rows
      * top-to-bottom, cells left-to-right) matches the source order the search use case counts
      * occurrences in, so the threaded occurrence base lands the focused colour on the right cell
-     * when several matches share this table block. BackgroundColorSpans don't change metrics,
+     * when several matches share this table block. TextBoxSpans don't change metrics,
      * so this runs before the measure pass.
      */
     private fun highlightSearchMatches(rows: List<RowCells>, blockPosition: Int) {
