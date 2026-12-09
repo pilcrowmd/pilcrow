@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.di.AppInfo
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
@@ -26,10 +27,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -63,7 +68,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * every save.
  *
  * **"Kill" is a second ViewModel over the same draft folder and the same fake file.** The first one
- * is simply left behind; its state is gone, only what it wrote to the draft folder is left.
+ * is cancelled and its queued draft writes waited out ([kill]); only what it wrote to the draft folder
+ * is left.
  *
  * **Clock.** Main is a test dispatcher on a scheduler of its own that only moves when a test moves it,
  * so the 1.5 s debounce NEVER fires by itself here: a draft that exists was written by `flushDraft()`
@@ -257,9 +263,15 @@ class MarkdownViewModelDraftRecoveryTest {
      * draft. Waits for the draft file to appear. `flushDraft()` is repeated until it does because the
      * keeper holds the file while it checks whether a draft is already stored (a no-op, by design),
      * and nothing is published when that check finds none.
+     *
+     * Then the process is killed ([killAfter], [kill]), as the tests that call this one model: its scope
+     * is cancelled and every draft write it still had queued is waited out. Left alive, it kept writing:
+     * the repeated flushes queue more writes than the one the poll saw land. Its draft store numbers its
+     * calls apart from the second process's, so one of those landing after the second process removed
+     * the draft put it back (on a slow CI runner, the orphan Discard test).
      */
-    private suspend fun keepDraft(target: Uri, text: String): MarkdownViewModel {
-        val vm = newVm()
+    private suspend fun keepDraft(target: Uri, text: String, killAfter: Boolean = true): MarkdownViewModel {
+        val (vm, writes) = firstProcess()
         vm.loadFile(target)
         vm.awaitOpen(target)
         vm.type(text)
@@ -268,7 +280,20 @@ class MarkdownViewModelDraftRecoveryTest {
             vm.flushDraft()
             draftFiles().size > before
         }
+        if (killAfter) kill(vm, writes)
         return vm
+    }
+
+    /** A first process whose detached draft writes run in a scope this test can wait out ([kill]). */
+    private fun firstProcess(storage: LocalStorageManager = newStorage()): Pair<MarkdownViewModel, CoroutineScope> {
+        val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        return newVm(drafts = LocalDraftRepository(draftDir, scope = writes), storage = storage) to writes
+    }
+
+    /** The kill: nothing of [vm] runs on, and every draft write it had queued has landed. */
+    private suspend fun kill(vm: MarkdownViewModel, writes: CoroutineScope) {
+        vm.viewModelScope.coroutineContext.job.cancelAndJoin()
+        writes.coroutineContext.job.children.toList().joinAll()
     }
 
     /** The second process: opens [target] and waits for the offer, which starts out null. */
@@ -322,7 +347,7 @@ class MarkdownViewModelDraftRecoveryTest {
         // What really happens after a kill: nobody taps the file, the startup restore opens it.
         files.texts[uri] = "original\n"
         val storage = newStorage()
-        val first = newVm(storage = storage)
+        val (first, writes) = firstProcess(storage)
         first.loadFile(uri)
         first.awaitOpen()
         first.type("original\ntyped\n")
@@ -332,6 +357,7 @@ class MarkdownViewModelDraftRecoveryTest {
         }
         // The last-file pointer is written after the load, so wait for it.
         withTimeout(5_000) { storage.lastFileUri.first { it == uri } }
+        kill(first, writes)
 
         val second = newVm(storage = storage)
         val offer = second.recoveryOffer.first { it != null }!!
@@ -625,7 +651,7 @@ class MarkdownViewModelDraftRecoveryTest {
     @Test
     fun `a save that fails keeps the draft, and the save that works removes it`() = inRealTime {
         files.texts[uri] = "original\n"
-        val vm = keepDraft(uri, "original\ntyped\n")
+        val vm = keepDraft(uri, "original\ntyped\n", killAfter = false)
         files.saveFails = true
 
         vm.saveFile()

@@ -68,6 +68,13 @@ class MarkdownViewModelChangedOutsideTest {
         val stats = ConcurrentHashMap<Uri, DocumentStats>()
         val statsAsked = AtomicInteger()
 
+        /**
+         * Answers the check has taken in. Counted on the caller's side (the main looper), in the step that
+         * keeps the answer, so once it moves the answer is kept, not only read ([statsAsked] moves first,
+         * and a cancelled check's read moves it too).
+         */
+        val statsAnswered = AtomicInteger()
+
         /** What a save in place does to the stats: Drive's new size at once, its old date. */
         var onSave: (Uri, String) -> Unit = { uri, text ->
             stats[uri] = stats.getValue(uri).copy(size = text.length.toLong())
@@ -77,7 +84,9 @@ class MarkdownViewModelChangedOutsideTest {
         @Volatile var offline = false
 
         /** What the provider says: the values, gone when it has none, nothing when [offline]. */
-        suspend fun answerOf(uri: Uri): StatsAnswer = withContext(Dispatchers.IO) {
+        suspend fun answerOf(uri: Uri): StatsAnswer = read(uri).also { statsAnswered.incrementAndGet() }
+
+        private suspend fun read(uri: Uri): StatsAnswer = withContext(Dispatchers.IO) {
             val now = stats[uri]
             val answer = when {
                 offline -> StatsAnswer.Unknown
@@ -221,6 +230,10 @@ class MarkdownViewModelChangedOutsideTest {
         vm.opened(note)
         changeOnAnotherDevice()
         awaitValue(true, "reloaded once") { vm.updatedOutside.value }
+        // The reloaded text gets a new check. Change the file only once that check has its baseline:
+        // before it, a slow runner takes the baseline from the second version and never sees it change.
+        val answered = provider.statsAnswered.get()
+        awaitValue(true, "the new check has its baseline") { provider.statsAnswered.get() > answered }
 
         provider.contents[note] = "and again\n"
         provider.stats[note] = DocumentStats(lastModified = 3_000L, size = 10L)
@@ -486,7 +499,11 @@ class MarkdownViewModelChangedOutsideTest {
     @Test
     fun `going to the background ends the checks`() {
         val vm = vm()
+        val answered = provider.statsAnswered.get()
         vm.opened(note)
+        // Stop only once the baseline is kept: stopped between the read and the keeping, the check has
+        // none, so it starts afresh on the way back, from the changed values (a slow runner, S8-A119).
+        awaitValue(true, "the check keeps its baseline") { provider.statsAnswered.get() > answered }
 
         vm.stopChangeCheck()
         val asked = provider.statsAsked.get()
