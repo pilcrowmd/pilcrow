@@ -189,6 +189,10 @@ class MarkdownViewModelAllowEditingTest {
         vm.updateContent(vm.currentDocument.value!!.id, "a\nb changed\n")
         vm.allowEditing(picked)
         vm.awaitEditOutcome()
+        // EditAllowed is emitted INSIDE allowEditing's write claim, from the IO thread its last
+        // storage call resumed on; the claim is released only after. A save started in between is
+        // refused by withWriteClaim and emits nothing, so wait for the claim to go (S8-A117).
+        vm.writeInFlight.first { !it }
         vm.resetSaveState()
 
         vm.saveFile()
