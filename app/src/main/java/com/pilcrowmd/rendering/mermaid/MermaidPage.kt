@@ -32,6 +32,12 @@ internal object MermaidPage {
     /** The tallest picture drawn, in pixels; a taller diagram is scaled down to fit. */
     const val MAX_HEIGHT_PX = 4096
 
+    /** A zoomed picture's pixel budget (S8-A121): 16 Mpx, 64 MB as ARGB, never more whatever the diagram. */
+    const val MAX_PIXELS = 16_777_216
+
+    /** A zoomed picture's longest side, within what every GPU can draw as one bitmap. */
+    const val MAX_SIDE_PX = 8192
+
     /** Nothing loads but the one script; pictures only from `data:` and `blob:`. */
     private const val CONTENT_SECURITY_POLICY =
         "default-src 'none'; script-src https://appassets.androidplatform.net 'unsafe-inline'; " +
@@ -75,10 +81,12 @@ function pilcrowBase64(text) {
   return btoa(binary);
 }
 
-// SVG text to a transparent PNG exactly `width` pixels wide. The diagram is never upscaled past the
-// screen density: scale = min(density, width / natural width), reduced further so the height stays
-// within the cap, and the drawing is centred horizontally.
-function pilcrowRasterise(svgText, width, density) {
+// SVG text to a transparent PNG `width` x `zoom` pixels wide. The diagram is never upscaled past the
+// screen density times `zoom`: scale = zoom x min(density, width / natural width), reduced further so
+// the height stays within the cap (also times `zoom`), and the drawing is centred horizontally. A
+// zoomed picture (S8-A121, the full-screen viewer) is shrunk as a whole to stay within $MAX_PIXELS
+// pixels and $MAX_SIDE_PX px a side; at zoom 1 neither limit can bite.
+function pilcrowRasterise(svgText, width, density, zoom) {
   return new Promise(function (resolve, reject) {
     // An inert document: nothing in it loads or runs while the SVG is inspected.
     var inert = document.implementation.createHTMLDocument('');
@@ -87,10 +95,16 @@ function pilcrowRasterise(svgText, width, density) {
     if (!svg) { reject(new Error('no svg')); return; }
     var box = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
     if (box.length !== 4 || !(box[2] > 0) || !(box[3] > 0)) { reject(new Error('no viewBox')); return; }
-    var scale = Math.min(density > 0 ? density : 1, width / box[2]);
-    if (box[3] * scale > $MAX_HEIGHT_PX) scale = $MAX_HEIGHT_PX / box[3];
-    var dw = Math.max(1, Math.round(box[2] * scale));
-    var dh = Math.max(1, Math.round(box[3] * scale));
+    var k = zoom > 1 ? zoom : 1;
+    var scale = k * Math.min(density > 0 ? density : 1, width / box[2]);
+    if (box[3] * scale > $MAX_HEIGHT_PX * k) scale = $MAX_HEIGHT_PX * k / box[3];
+    var cw = Math.round(width * k);
+    var fit = Math.min(1, Math.sqrt($MAX_PIXELS / (cw * box[3] * scale)), $MAX_SIDE_PX / cw, $MAX_SIDE_PX / (box[3] * scale));
+    if (fit < 1) { scale *= fit; cw = Math.max(1, Math.floor(cw * fit)); }
+    width = cw;
+    var dw = Math.max(1, Math.min(width, Math.round(box[2] * scale)));
+    // Floor when the budget bit, like the width: rounding up could push width x height past $MAX_PIXELS.
+    var dh = Math.max(1, fit < 1 ? Math.floor(box[3] * scale) : Math.round(box[3] * scale));
     var x = Math.floor((width - dw) / 2);
     svg.removeAttribute('style');
     svg.setAttribute('width', String(dw));
@@ -153,7 +167,7 @@ window.pilcrowRender = function (id, source, cfg) {
       });
       await mermaid.parse(source);
       var out = await mermaid.render(svgId, source);
-      var picture = await pilcrowRasterise(out.svg, cfg.width, cfg.density);
+      var picture = await pilcrowRasterise(out.svg, cfg.width, cfg.density, cfg.zoom);
       settle({ state: 'ok', png: picture.png, w: picture.w, h: picture.h });
     } catch (e) {
       settle({ state: 'error', msg: String((e && e.message) || e).slice(0, 200) });

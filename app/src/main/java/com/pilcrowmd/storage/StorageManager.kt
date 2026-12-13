@@ -194,9 +194,27 @@ interface StorageManager {
     val themeMode: Flow<ThemeMode>
 
     /**
-     * Persist the selected theme mode.
+     * Persist the selected theme mode as a fixed theme: Follow system is turned off in the same write.
      */
     suspend fun setThemeMode(mode: ThemeMode)
+
+    /** S8-A116: whether the theme follows the system's light/dark setting. Default: false (no change). */
+    val followSystemTheme: Flow<Boolean>
+
+    /** Persist the Follow system setting. */
+    suspend fun setFollowSystemTheme(enabled: Boolean)
+
+    /** S8-A116: the theme used at night while following the system: Dark (default) or AMOLED. */
+    val nightTheme: Flow<ThemeMode>
+
+    /** Persist the night theme; only Dark or AMOLED. */
+    suspend fun setNightTheme(mode: ThemeMode)
+
+    /** S8-A120 (#20): at the root, Back must be pressed twice to exit. Default: true (no change). */
+    val confirmExit: Flow<Boolean>
+
+    /** Persist the Confirm before exit setting. */
+    suspend fun setConfirmExit(enabled: Boolean)
 
     /**
      * M-93: folders whose "show this note's pictures" banner the user answered with "Not now", by

@@ -127,7 +127,7 @@
     <string name="welcome_recent_header">Останні</string>
     <string name="welcome_recent_clear">Очистити</string>
     <string name="welcome_recent_remove_description">Вилучити з останніх</string>
-    <string name="welcome_recent_unavailable">%1$s · недоступний</string>
+    <string name="welcome_recent_unavailable">%1$s · потрібно відкрити знову</string>
     <string name="update_note_dismiss_description">Закрити примітку про оновлення</string>
     <string name="update_note_text">Цій версії понад 2 місяці. Новіша версія з виправленнями, імовірно, доступна там, де ви встановили застосунок.</string>
     <plurals name="banner_note_pictures_in_folder">
@@ -203,6 +203,8 @@
     <string name="settings_theme_dark">Темна</string>
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_light">Світла</string>
+    <string name="settings_theme_follow_system">Як у системі</string>
+    <string name="settings_theme_at_night">Тема вночі</string>
     <string name="settings_smaller_text">Менший текст</string>
     <string name="settings_larger_text">Більший текст</string>
     <string name="settings_percent">%1$d%%</string>
@@ -329,4 +331,7 @@
     <string name="note_link_not_found">Нотатку не знайдено: %1$s</string>
     <string name="footnote_marker">Виноска %1$s</string>
     <string name="footnote_sheet_close">Закрити</string>
+    <string name="settings_section_general">Загальні</string>
+    <string name="settings_confirm_exit">Підтверджувати вихід</string>
+    <string name="settings_confirm_exit_summary">На початковому екрані натисніть «Назад» двічі, щоб вийти з застосунку</string>
 </resources>

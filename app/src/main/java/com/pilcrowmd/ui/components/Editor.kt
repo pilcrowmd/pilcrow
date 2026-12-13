@@ -6,6 +6,7 @@ package com.pilcrowmd.ui.components
 import android.content.Context
 import android.util.Log
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
 import com.pilcrowmd.R
@@ -155,6 +157,21 @@ fun MarkdownEditor(
             receipts += editor.continueListsOnEnter()
         }
         onDispose { receipts.forEach { it.unsubscribe() } }
+    }
+
+    // GitHub #41: the editor leaves the screen (Edit -> Reader, or the file is closed) but the
+    // hoisted instance lives on, so the keyboard it asked for would stay up. Its own effect above
+    // is keyed on codeEditor, which also disposes once on mount (null -> editor), so the hide has
+    // its own effect that ends only when this composable does. Hide against the host view's
+    // window: by now the editor is detached, so its own token is null and Sora's hideSoftInput()
+    // would do nothing.
+    val hostView = LocalView.current
+    DisposableEffect(hostView) {
+        onDispose {
+            val token = hostView.windowToken ?: return@onDispose
+            val imm = hostView.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(token, 0)
+        }
     }
 
     val c = mdColors()

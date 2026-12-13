@@ -36,12 +36,19 @@ fun utcMidnightMillis(isoDate: String): Long? = runCatching {
 /**
  * The version as Settings → About shows it, e.g. `1.0.11 · October 2026` (M-174). The month is
  * taken in UTC, so the same build shows the same month in every timezone. Without a date it is the
- * bare version name. The month is named in [locale], the app's current language, in its
- * standalone form (`LLLL`), which Ukrainian needs: `жовтень`, not the genitive `жовтня` (S8-A104).
+ * bare version name. [formatMonthYear] names the month and year in the app's language; the app
+ * passes an ICU formatter that keeps each language's mid-sentence case (S8-A113), and the default
+ * here is the standalone form (`LLLL`), which Ukrainian needs: `жовтень`, not `жовтня` (S8-A104).
  */
-fun versionLabel(versionName: String, releaseMillis: Long?, locale: Locale = Locale.ENGLISH): String {
+fun versionLabel(
+    versionName: String,
+    releaseMillis: Long?,
+    formatMonthYear: (Long) -> String = { standaloneMonthYear(it, Locale.ENGLISH) },
+): String {
     if (versionName.isEmpty() || releaseMillis == null) return versionName
-    val month = Instant.ofEpochMilli(releaseMillis).atZone(ZoneOffset.UTC)
-        .format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
-    return "$versionName · $month"
+    return "$versionName · ${formatMonthYear(releaseMillis)}"
 }
+
+/** The month and year of [millis] in UTC, standalone month form, named in [locale]. */
+fun standaloneMonthYear(millis: Long, locale: Locale): String = Instant.ofEpochMilli(millis)
+    .atZone(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))

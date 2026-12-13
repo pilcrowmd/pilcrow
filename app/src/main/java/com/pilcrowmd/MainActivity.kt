@@ -49,6 +49,10 @@ class MainActivity : AppCompatActivity() {
     private val _intentFileUri = mutableStateOf<Uri?>(null)
     val intentFileUri: State<Uri?> get() = _intentFileUri
 
+    // S8-A115: text shared with no file, opened as a new unsaved document.
+    private val _intentSharedText = mutableStateOf<String?>(null)
+    val intentSharedText: State<String?> get() = _intentSharedText
+
     // True once the current intent's file has been consumed by the app. Saved across recreation,
     // because getIntent() survives recreation too: without this, every rotation re-published the
     // launch file and loaded it over whatever the user had opened since (M-139). Set only on
@@ -79,6 +83,7 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 intentUri = intentFileUri,
                 onIntentConsumed = ::consumeIntentFileUri,
+                sharedText = intentSharedText,
                 launchedToOpenFile = launchedToOpenFile,
             )
         }
@@ -98,11 +103,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** True if [intent] launched the app to open a specific file (ACTION_VIEW data / ACTION_SEND stream). */
-    private fun isFileOpenIntent(intent: Intent?): Boolean = when (intent?.action) {
-        Intent.ACTION_VIEW -> intent.data != null
-        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) != null
-        else -> false
-    }
+    private fun isFileOpenIntent(intent: Intent?): Boolean =
+        intent != null && (handedOverUri(intent) != null || sharedText(intent) != null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -117,32 +119,55 @@ class MainActivity : AppCompatActivity() {
      * and store for the app to load.
      */
     private fun handleIntentFile(intent: Intent) {
-        val uri = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data // File manager "Open with"
-            // Share sheet
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else -> null
+        val uri = handedOverUri(intent)
+        if (uri == null) {
+            // S8-A115: a share of plain text with no file opens as a new unsaved document.
+            sharedText(intent)?.let {
+                intentHandled = false
+                _intentSharedText.value = it
+            }
+            return
         }
-
-        if (uri != null) {
-            // Request persistent permission so app can re-open file later.
-            takePermission(uri)
-            // Publish for PilcrowApp to observe and load. A new file is not handled until consumed.
-            intentHandled = false
-            _intentFileUri.value = uri
+        // Persist the grant so the file can be reopened later — only when the sender offered a
+        // persistable one (S8-A115); a one-off grant lasts while this task lives. Taken here, before
+        // the URI is published, so the load sees a persisted write grant and opens writable.
+        if (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
+            takePermission(uri, write = intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
         }
+        // Publish for PilcrowApp to observe and load. A new file is not handled until consumed.
+        intentHandled = false
+        _intentFileUri.value = uri
     }
+
+    /** The file another app handed over: "Open with" / Edit (data) or Share (stream). */
+    private fun handedOverUri(intent: Intent): Uri? = when (intent.action) {
+        Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data
+        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        else -> null
+    }
+
+    /** Plain text shared with no file attached, or null. */
+    private fun sharedText(intent: Intent): String? =
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
 
     /**
      * Take persistent read permission for the given URI so it remains accessible after restart.
-     * Some content providers don't support this; fail gracefully.
+     * Some content providers don't support this; fail gracefully. A provider that refuses read and
+     * write together may still persist the read, as `LocalFileRepository` does (S8-A128).
      */
-    private fun takePermission(uri: Uri) {
+    private fun takePermission(uri: Uri, write: Boolean) {
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                if (write) read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION else read,
             )
+        } catch (e: SecurityException) {
+            if (write) takePermission(uri, write = false) else Log.w("MainActivity", "No persistent read for $uri", e)
         } catch (e: Exception) {
             // Some file managers don't support persistent permissions; fail gracefully.
             // File still loads in this session but won't be re-openable after app restart.
@@ -157,6 +182,7 @@ class MainActivity : AppCompatActivity() {
      */
     fun consumeIntentFileUri() {
         _intentFileUri.value = null
+        _intentSharedText.value = null // S8-A115: or the shared text, whichever the intent carried
         intentHandled = true
     }
 }
@@ -173,6 +199,7 @@ fun PilcrowApp(
     intentUri: androidx.compose.runtime.State<android.net.Uri?>,
     onIntentConsumed: () -> Unit,
     launchedToOpenFile: Boolean = false,
+    sharedText: androidx.compose.runtime.State<String?> = androidx.compose.runtime.mutableStateOf(null),
 ) {
     MaterialTheme {
         // Obtain the composition root (AppContainer) from the Application instance.
@@ -204,13 +231,17 @@ fun PilcrowApp(
         androidx.compose.runtime.LaunchedEffect(intentUri.value) {
             if (intentUri.value != null) {
                 val uri = intentUri.value!!
-                // NOTE: takePermission and openFromIntent on the ViewModel are the
-                // public interface: takePermission persists the SAF read/write grant
-                // for the URI so the file stays accessible across restarts, and
-                // openFromIntent guards against losing unsaved edits in the current
-                // file (Safeguard 1).
-                viewModel.takePermission(uri)
+                // The grant was persisted by the Activity, only as far as the sender's flags
+                // allow (S8-A115). openFromIntent guards against losing unsaved edits in the
+                // current file (Safeguard 1).
                 viewModel.openFromIntent(uri)
+                onIntentConsumed()
+            }
+        }
+
+        androidx.compose.runtime.LaunchedEffect(sharedText.value) {
+            sharedText.value?.let {
+                viewModel.newDocumentFromSharedText(it)
                 onIntentConsumed()
             }
         }

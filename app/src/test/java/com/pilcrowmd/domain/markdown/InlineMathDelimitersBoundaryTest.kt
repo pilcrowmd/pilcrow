@@ -54,4 +54,21 @@ class InlineMathDelimitersBoundaryTest {
     @Test fun aBackslashAtTheStartEscapes() {
         assertEquals(emptyList<IntRange>(), InlineMathDelimiters.mathRanges("\\\$x\$"))
     }
+
+    /**
+     * S8-A114: digit-first content is maths only with a LaTeX sign, and each of the four signs is
+     * enough on its own; a digit-first pair without one stays a price.
+     */
+    @Test fun digitFirstContentNeedsALatexSign() {
+        assertEquals(listOf(0..7), InlineMathDelimiters.mathRanges("\$2\\pi r\$"))
+        assertEquals(listOf(0..4), InlineMathDelimiters.mathRanges("\$2^n\$"))
+        assertEquals(listOf(0..4), InlineMathDelimiters.mathRanges("\$2_n\$"))
+        assertEquals(listOf(0..5), InlineMathDelimiters.mathRanges("\$2{n}\$"))
+        assertEquals(emptyList<IntRange>(), InlineMathDelimiters.mathRanges("\$2n+1\$"))
+    }
+
+    /** The sign must sit inside the pair: one after the closer does not make a price maths. */
+    @Test fun aLatexSignAfterTheCloserDoesNotCount() {
+        assertEquals(emptyList<IntRange>(), InlineMathDelimiters.mathRanges("\$5x\$ and a_1"))
+    }
 }

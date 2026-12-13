@@ -274,8 +274,8 @@
     <string name="welcome_recent_clear">Clear</string>
     <!-- Content description of the × on a recent-file row (verb phrase, imperative). -->
     <string name="welcome_recent_remove_description">Remove from Recent</string>
-    <!-- A recent row's subtitle: %1$s is how long ago it was opened (e.g. "5 minutes ago"). The suffix marks a file that can no longer be found. -->
-    <string name="welcome_recent_unavailable">%1$s · unavailable</string>
+    <!-- A recent row's subtitle: %1$s is how long ago it was opened (e.g. "5 minutes ago"). The suffix marks a file the app can no longer open: it was moved or deleted, or its access was lost. -->
+    <string name="welcome_recent_unavailable">%1$s · needs reopening</string>
 
     <!-- Update note (M-174), shown in the prompt slot. Store-neutral on purpose. -->
     <!-- Content description of the × on the update note (verb phrase, imperative): dismisses it for a while. -->
@@ -438,6 +438,10 @@
     <string name="settings_theme_amoled">AMOLED</string>
     <!-- SettingsScreen: theme option label (adjective used as a noun: light colour scheme). -->
     <string name="settings_theme_light">Light</string>
+    <!-- S8-A116: theme option: light by day, the night theme below by night, following the phone's dark mode (verb phrase). -->
+    <string name="settings_theme_follow_system">Follow system</string>
+    <!-- S8-A116: heading over the Dark / AMOLED choice used at night while the theme follows the system (noun phrase). -->
+    <string name="settings_theme_at_night">Theme at night</string>
 
     <!-- SettingsScreen: content description of the small-A button that shrinks the text (adjective phrase, read aloud by TalkBack). -->
     <string name="settings_smaller_text">Smaller text</string>
@@ -608,4 +612,10 @@
     <!-- M-160: a followed link that opens nothing (K7, K8). -->
     <string name="note_link_cannot_open">Can\'t open this file</string>
     <string name="note_link_not_found">Note not found: %1$s</string>
+    <!-- S8-A120: Settings section heading over app-wide behaviour (adjective used as a noun). -->
+    <string name="settings_section_general">General</string>
+    <!-- S8-A120: switch title; on = Back must be pressed twice on the start screen to leave the app (verb phrase). -->
+    <string name="settings_confirm_exit">Confirm before exit</string>
+    <!-- S8-A120: one-line explanation under the Confirm before exit switch (sentence). -->
+    <string name="settings_confirm_exit_summary">On the start screen, press Back twice to leave the app</string>
 </resources>

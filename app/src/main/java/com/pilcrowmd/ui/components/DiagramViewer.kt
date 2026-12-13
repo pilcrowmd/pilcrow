@@ -80,9 +80,11 @@ fun DiagramViewer(picture: ImageBitmap, onClose: () -> Unit) {
             }
             onDispose {}
         }
-        var zoom by remember(picture) {
-            mutableStateOf(DiagramZoom(picture = Size(picture.width.toFloat(), picture.height.toFloat())))
-        }
+        // Not keyed on the picture: the sharp one replaces the quick one at the same aspect ratio (S8-A121),
+        // and the zoom, kept in viewport terms, carries over with only the picture size updated.
+        val pictureSize = Size(picture.width.toFloat(), picture.height.toFloat())
+        var zoom by remember { mutableStateOf(DiagramZoom(picture = pictureSize)) }
+        LaunchedEffect(pictureSize) { zoom = zoom.layout(zoom.viewport, pictureSize) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -132,7 +134,8 @@ fun DiagramViewer(picture: ImageBitmap, onClose: () -> Unit) {
 /**
  * S8-A7: [request]'s diagram full screen. It asks [renderer] again, which answers a diagram already drawn
  * from its cache; if there is no picture after all, nothing opens and [onClose] runs. While it waits,
- * nothing shows.
+ * nothing shows. It shows the page's picture at once, then swaps in one drawn [VIEWER_ZOOM] times
+ * larger, for zooming in, when that is ready (S8-A121); if that one cannot be drawn, the first stays.
  */
 @Composable
 fun OpenDiagramViewer(
@@ -144,7 +147,12 @@ fun OpenDiagramViewer(
     var picture by remember(request, style) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(request, style) {
         val drawn = renderer.render(request.source, request.widthPx, style)
-        if (drawn == null) onClose() else picture = drawn
+        if (drawn == null) {
+            onClose()
+            return@LaunchedEffect
+        }
+        picture = drawn
+        renderer.render(request.source, request.widthPx, style, VIEWER_ZOOM)?.let { picture = it }
     }
     picture?.let { drawn ->
         DiagramViewer(remember(drawn) { drawn.asImageBitmap() }, onClose)
@@ -162,6 +170,9 @@ val MermaidDiagramRequestSaver = Saver<MermaidDiagramRequest?, List<Any>>(
     },
     restore = { MermaidDiagramRequest(it[0] as String, it[1] as Int) },
 )
+
+/** The viewer's picture is drawn for its deepest zoom, so text stays sharp there (S8-A121). */
+internal const val VIEWER_ZOOM = DiagramZoom.MAX_SCALE.toInt()
 
 /** A panel brighter than this gets dark status and navigation bar icons. */
 private const val LIGHT_PANEL_LUMINANCE = 0.5f

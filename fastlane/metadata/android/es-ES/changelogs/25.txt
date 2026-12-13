@@ -1,0 +1,8 @@
+- El tema puede seguir al sistema: claro de día, Oscuro o AMOLED de noche.
+- Se puede desactivar Confirmar antes de salir.
+- Las direcciones web del texto vuelven a ser enlaces.
+- Se abren archivos de más gestores; Atrás vuelve a esa app.
+- El texto compartido es una nota nueva y avisa antes de perderse.
+- Los diagramas Mermaid se ven nítidos con zoom 5x.
+- Editor: las frases empiezan con mayúscula; el teclado se cierra al salir.
+- Se muestran las fórmulas que empiezan con un número.

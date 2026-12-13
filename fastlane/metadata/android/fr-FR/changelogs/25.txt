@@ -1,0 +1,8 @@
+- Le thème peut suivre le système : clair le jour, Sombre ou AMOLED la nuit.
+- Confirmer avant de quitter peut être désactivé.
+- Les adresses web du texte redeviennent des liens.
+- Les fichiers de plus de gestionnaires s'ouvrent ; Retour y ramène.
+- Le texte partagé devient une note et prévient avant d'être perdu.
+- Les diagrammes Mermaid restent nets au zoom 5x.
+- Éditeur : majuscule en début de phrase ; le clavier se ferme en sortant.
+- Les formules commençant par un chiffre s'affichent.

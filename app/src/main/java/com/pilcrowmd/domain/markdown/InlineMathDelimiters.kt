@@ -8,10 +8,13 @@ package com.pilcrowmd.domain.markdown
  * search use case so both agree on exactly which source spans are math.
  *
  * Single-`$` disambiguation (KaTeX/remark-math, tuned to keep `$`-prices literal): an opener `$` is
- * only an opener if the next char is not `$`, whitespace, or a digit; the first *unescaped* `$` after
- * it is the only closer candidate, valid only if it is not preceded by whitespace, not followed by a
- * digit (kills `$US$5`), and not part of a `$$`; content is non-empty and single-line. `\$` is an
- * escaped literal dollar, never a delimiter.
+ * only an opener if the next char is not `$` or whitespace; the first *unescaped* `$` after it is the
+ * only closer candidate, valid only if it is not preceded by whitespace, not followed by a digit
+ * (kills `$US$5`), and not part of a `$$`; content is non-empty and single-line. `\$` is an escaped
+ * literal dollar, never a delimiter.
+ *
+ * Content that starts with a digit is maths only if it holds a LaTeX sign (a backslash, `^`, `_` or
+ * `{`), so `$100\,^\circ\text{C}$` renders while `$5x$` stays text (S8-A114, issue #27).
  */
 object InlineMathDelimiters {
 
@@ -25,19 +28,25 @@ object InlineMathDelimiters {
         while (i < s.length) {
             val c = s[i]
             if (c == '\n') return null // single-line only
-            if (c == '$' && !isEscaped(s, i)) return validateCloser(s, i)
+            if (c == '$' && !isEscaped(s, i)) {
+                val priceLike = s[openerIndex + 1].isDigit() && !hasLatexSign(s, openerIndex + 1, i)
+                return if (priceLike) null else validateCloser(s, i)
+            }
             i++
         }
         return null // no closer on this line
     }
 
-    /** A `$` at [openerIndex] opens math only if the next char is not `$`, whitespace, or a digit. */
+    /** A `$` at [openerIndex] opens math only if the next char is not `$` or whitespace. */
     private fun opensMath(s: String, openerIndex: Int): Boolean {
         if (openerIndex + 1 >= s.length) return false
         val after = s[openerIndex + 1]
-        val blockedAfter = after == ' ' || after == '\t' || after.isDigit()
-        return after != '$' && !blockedAfter
+        return after != '$' && after != ' ' && after != '\t'
     }
+
+    /** Whether [s] holds a backslash, `^`, `_` or `{` in [start, end): the price-versus-maths test. */
+    private fun hasLatexSign(s: String, start: Int, end: Int): Boolean =
+        (start until end).any { s[it] == '\\' || s[it] == '^' || s[it] == '_' || s[it] == '{' }
 
     /** The first unescaped `$` after the opener closes math only if it passes the closer rules. */
     private fun validateCloser(s: String, closerIndex: Int): Int? {

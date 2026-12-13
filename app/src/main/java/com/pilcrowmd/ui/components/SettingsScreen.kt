@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
@@ -120,6 +121,12 @@ fun SettingsScreen(
     onFullScreenReadingChanged: (Boolean) -> Unit = {},
     themeMode: ThemeMode = ThemeMode.DARK,
     onThemeSelected: (ThemeMode) -> Unit = {},
+    followSystemTheme: Boolean = false,
+    onFollowSystemThemeSelected: () -> Unit = {},
+    nightTheme: ThemeMode = ThemeMode.DARK,
+    onNightThemeSelected: (ThemeMode) -> Unit = {},
+    confirmExit: Boolean = true,
+    onConfirmExitChanged: (Boolean) -> Unit = {},
     pdfColors: PdfColors = PdfColors.LIGHT_FOR_PRINTING,
     onPdfColorsSelected: (PdfColors) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
@@ -190,7 +197,33 @@ fun SettingsScreen(
         SettingsCard {
             CardTitle(stringResource(R.string.settings_theme))
             Spacer(Modifier.height(8.dp))
-            ThemeOptionGroup(themeMode = themeMode, onThemeSelected = onThemeSelected)
+            // S8-A116: Follow system sits above the fixed themes; one radio group for TalkBack.
+            Column(modifier = Modifier.selectableGroup()) {
+                ThemeOption(
+                    icon = Icons.Outlined.BrightnessAuto,
+                    label = stringResource(R.string.settings_theme_follow_system),
+                    selected = followSystemTheme,
+                    onClick = onFollowSystemThemeSelected,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                ThemeOptionGroup(
+                    choices = THEME_CHOICES,
+                    selected = themeMode.takeUnless { followSystemTheme },
+                    onSelected = onThemeSelected,
+                )
+            }
+            if (followSystemTheme) {
+                Spacer(Modifier.height(14.dp))
+                CardTitle(stringResource(R.string.settings_theme_at_night))
+                Spacer(Modifier.height(8.dp))
+                ThemeOptionGroup(
+                    choices = NIGHT_THEME_CHOICES,
+                    selected = nightTheme,
+                    onSelected = onNightThemeSelected,
+                    modifier = Modifier.selectableGroup(),
+                )
+            }
         }
 
         CardGap()
@@ -424,6 +457,42 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        // ───────────── GENERAL ─────────────
+        // S8-A120 (#20): on by default, so Back at the root behaves as before until the user asks.
+        SectionLabel(stringResource(R.string.settings_section_general))
+        SettingsCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(value = confirmExit, role = Role.Switch, onValueChange = onConfirmExitChanged),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    CardTitle(stringResource(R.string.settings_confirm_exit))
+                    Text(
+                        text = stringResource(R.string.settings_confirm_exit_summary),
+                        color = c.secondaryText,
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(
+                    checked = confirmExit,
+                    onCheckedChange = null,
+                    modifier = Modifier.scale(0.8f),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.primaryText,
+                        checkedTrackColor = c.accent,
+                        uncheckedThumbColor = c.secondaryText,
+                        uncheckedTrackColor = c.secondarySurface,
+                    ),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
         // ───────────── FEEDBACK ─────────────
         SectionLabel(stringResource(R.string.settings_section_feedback))
         InfoCard(
@@ -585,46 +654,58 @@ private val THEME_CHOICES = listOf(
     ThemeChoice(Icons.Outlined.LightMode, R.string.settings_theme_light, ThemeMode.LIGHT),
 )
 
+/** S8-A116: the themes Follow system can use at night. */
+private val NIGHT_THEME_CHOICES = THEME_CHOICES.filter { it.mode != ThemeMode.LIGHT }
+
 /**
- * M-92: the theme options sit in one row. When a label would not fit beside its icon in a third of the row
+ * M-92: the theme options sit in one row. When a label would not fit beside its icon in its share of the row
  * (large system font, narrow screen) they stack one per line instead, so no label breaks mid-word.
+ *
+ * The group does not make a radio group of its own: the caller passes `Modifier.selectableGroup()` in
+ * [modifier], or wraps it in a group that holds more options (the Theme card's Follow system), so
+ * TalkBack never sees a group nested in a group.
  */
 @Composable
-private fun ThemeOptionGroup(themeMode: ThemeMode, onThemeSelected: (ThemeMode) -> Unit) {
+private fun ThemeOptionGroup(
+    choices: List<ThemeChoice>,
+    selected: ThemeMode?,
+    onSelected: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val measurer = rememberTextMeasurer()
     val labelStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium))
     val density = LocalDensity.current
-    BoxWithConstraints {
-        val labels = THEME_CHOICES.map { stringResource(it.labelRes) }
+    BoxWithConstraints(modifier) {
+        val labels = choices.map { stringResource(it.labelRes) }
         val widestLabelPx = labels.maxOf { measurer.measure(it, labelStyle).size.width }
         // Everything ThemeOption puts around the label: icon, icon-to-label gap, side padding, border.
         val chromePx = with(density) { (16 + 8 + 2 * 12 + 2 * 1).dp.toPx() }
-        val gapsPx = with(density) { (2 * 8).dp.toPx() }
-        val fitsInRow = widestLabelPx + chromePx <= (constraints.maxWidth - gapsPx) / THEME_CHOICES.size
+        val gapsPx = with(density) { ((choices.size - 1) * 8).dp.toPx() }
+        val fitsInRow = widestLabelPx + chromePx <= (constraints.maxWidth - gapsPx) / choices.size
         if (fitsInRow) {
             // The options share the tallest one's height, so a label that wraps does not leave one taller.
             Row(
-                modifier = Modifier.height(IntrinsicSize.Min).selectableGroup(),
+                modifier = Modifier.height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                THEME_CHOICES.forEach { choice ->
+                choices.forEach { choice ->
                     ThemeOption(
                         icon = choice.icon,
                         label = stringResource(choice.labelRes),
-                        selected = themeMode == choice.mode,
-                        onClick = { onThemeSelected(choice.mode) },
+                        selected = selected == choice.mode,
+                        onClick = { onSelected(choice.mode) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
         } else {
-            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                THEME_CHOICES.forEach { choice ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices.forEach { choice ->
                     ThemeOption(
                         icon = choice.icon,
                         label = stringResource(choice.labelRes),
-                        selected = themeMode == choice.mode,
-                        onClick = { onThemeSelected(choice.mode) },
+                        selected = selected == choice.mode,
+                        onClick = { onSelected(choice.mode) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

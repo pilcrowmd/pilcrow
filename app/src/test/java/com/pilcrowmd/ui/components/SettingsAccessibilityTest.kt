@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
@@ -55,12 +57,14 @@ class SettingsAccessibilityTest {
         fontSetId: String = "source",
         previewFontScale: Float = 1.0f,
         editorFontScale: Float = 1.0f,
+        followSystemTheme: Boolean = false,
     ) {
         composeRule.setContent {
             Box(Modifier.fillMaxSize().background(DarkColorScheme.primaryBackground)) {
                 CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
                     SettingsScreen(
                         themeMode = themeMode,
+                        followSystemTheme = followSystemTheme,
                         fontSetId = fontSetId,
                         previewFontScale = previewFontScale,
                         onPreviewFontScaleChanged = { previewScale = it },
@@ -105,6 +109,38 @@ class SettingsAccessibilityTest {
         composeRule.onNode(hasText("Light") and isRadio).assertIsSelected()
         composeRule.onNode(hasText("Dark") and isRadio).assertIsNotSelected()
     }
+
+    /** S8-A128: Follow system and the three themes are one radio group of four, not a group holding a group. */
+    @Test
+    fun themeCardIsOneRadioGroupOfFourOptions() {
+        show()
+        val follow = composeRule.onNode(hasText("Follow system") and isRadio).fetchSemanticsNode()
+        val group = generateSequence(follow.parent) { it.parent }.first { it.isSelectableGroup() }
+        assertEquals("radios in the group", 4, group.descendants().count { it.isRadio() })
+        assertEquals(
+            "groups nested in it",
+            0,
+            group.descendants().count { it.isSelectableGroup() },
+        )
+    }
+
+    /** S8-A128: with Follow system on, the night choice is its own group of two. */
+    @Test
+    fun nightThemeIsItsOwnRadioGroupOfTwoOptions() {
+        show(followSystemTheme = true)
+        val night = composeRule.onNode(hasText("Theme at night")).fetchSemanticsNode()
+        val group = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            .fetchSemanticsNodes()
+            .single { g -> g.descendants().count { it.isRadio() } == 2 }
+        assertEquals("night group is below its title", true, group.boundsInRoot.top >= night.boundsInRoot.bottom)
+        assertEquals("groups nested in it", 0, group.descendants().count { it.isSelectableGroup() })
+    }
+
+    private fun SemanticsNode.isSelectableGroup() = SemanticsProperties.SelectableGroup in config
+
+    private fun SemanticsNode.isRadio() = config.getOrNull(SemanticsProperties.Role) == Role.RadioButton
+
+    private fun SemanticsNode.descendants(): List<SemanticsNode> = children.flatMap { listOf(it) + it.descendants() }
 
     @Test
     fun fontPillsAreRadioButtonsSelectedByTheCurrentSet() {

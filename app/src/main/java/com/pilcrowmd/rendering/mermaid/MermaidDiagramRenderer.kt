@@ -25,6 +25,14 @@ import android.graphics.Bitmap
 interface MermaidDiagramRenderer {
     suspend fun render(source: String, widthPx: Int, style: MermaidStyle): Bitmap?
 
+    /**
+     * S8-A121: the same diagram for the full-screen viewer, drawn [zoom] times larger (1..5) so it stays
+     * sharp when zoomed in: [widthPx] x [zoom] wide, shrunk as a whole if it would pass 16 Mpx or
+     * 8192 px a side. Same contract otherwise. An engine with nothing better gives the plain picture.
+     */
+    suspend fun render(source: String, widthPx: Int, style: MermaidStyle, zoom: Int): Bitmap? =
+        render(source, widthPx, style)
+
     /** Releases cached pictures and the engine, e.g. on `onTrimMemory`. Renders keep working after. */
     fun trim() {}
 }

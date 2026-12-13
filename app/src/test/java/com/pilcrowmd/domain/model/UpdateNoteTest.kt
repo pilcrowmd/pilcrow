@@ -59,9 +59,10 @@ class UpdateNoteTest {
     @Test
     fun `the About month is named in the app language`() {
         val oct = utcMidnightMillis("2026-10-01")
-        assertEquals("1.1.5 · ottobre 2026", versionLabel("1.1.5", oct, Locale.ITALIAN))
-        assertEquals("1.1.5 · October 2026", versionLabel("1.1.5", oct, Locale.ENGLISH))
-        assertEquals("1.1.5 · жовтень 2026", versionLabel("1.1.5", oct, Locale.forLanguageTag("uk")))
+        fun label(locale: Locale) = versionLabel("1.1.5", oct) { standaloneMonthYear(it, locale) }
+        assertEquals("1.1.5 · ottobre 2026", label(Locale.ITALIAN))
+        assertEquals("1.1.5 · October 2026", label(Locale.ENGLISH))
+        assertEquals("1.1.5 · жовтень 2026", label(Locale.forLanguageTag("uk")))
     }
 
     @Test

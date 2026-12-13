@@ -1,0 +1,8 @@
+- Design kann dem System folgen: hell am Tag, nachts Dunkel oder AMOLED.
+- „Vor dem Beenden bestätigen“ lässt sich abschalten.
+- Webadressen im Text sind wieder Links.
+- Dateien aus mehr Dateimanagern öffnen sich; Zurück führt dorthin.
+- Geteilter Text wird eine neue Notiz und fragt vor dem Verwerfen.
+- Mermaid-Diagramme bleiben bei 5x Zoom scharf.
+- Editor: Sätze beginnen groß; die Tastatur schließt beim Verlassen.
+- Formeln, die mit einer Zahl beginnen, werden dargestellt.

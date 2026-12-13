@@ -24,9 +24,8 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
 - The very last line of the file says **End of the General pack**. If you can read it, nothing
   was lost on the way.
 
-**Known gaps in version 1.1.5** – we know about these, no need to report them:
+**Known gaps in version 1.1.6** – we know about these, no need to report them:
 
-- A web address written without angle brackets (`https://…`) is not a link; `<https://…>` is.
 - Task boxes cannot be ticked in reading mode (by design: reading mode never changes your file).
 - Gantt charts (Mermaid) are drawn very small.
 - A new note made with New file and not yet saved has no kept copy: if the app is closed before

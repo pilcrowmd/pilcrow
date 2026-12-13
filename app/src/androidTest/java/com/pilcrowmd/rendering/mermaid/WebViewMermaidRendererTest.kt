@@ -173,8 +173,53 @@ class WebViewMermaidRendererTest {
         return SystemClock.elapsedRealtime() - start
     }
 
+    /**
+     * S8-A121 (public #31): the full-screen viewer's picture of the reporter's sequence diagram is drawn
+     * for 5x zoom, so its text stays sharp there. Before the fix the viewer reused the page picture,
+     * WIDTH px wide, and zooming only magnified it.
+     */
+    @Test
+    fun zoomedPictureIsDrawnForTheViewersDeepestZoom() {
+        val page = requireNotNull(render(ISSUE_31_SEQUENCE)) { "page picture" }
+        val zoomed = requireNotNull(runBlocking { renderer.render(ISSUE_31_SEQUENCE, WIDTH, dark, 5) }) { "zoomed" }
+        Log.i("MermaidTiming", "issue 31: page ${page.width}x${page.height}, zoomed ${zoomed.width}x${zoomed.height}")
+        assertEquals("page width", WIDTH, page.width)
+        assertTrue("zoomed width ${zoomed.width}", zoomed.width >= WIDTH * 3)
+        assertTrue("zoomed pixels", zoomed.width.toLong() * zoomed.height <= MermaidPage.MAX_PIXELS)
+    }
+
+    /** S8-A121: a diagram three times the reporter's stays within the pixel budget instead of running out of memory. */
+    @Test
+    fun hugeZoomedPictureStaysWithinThePixelBudget() {
+        val body = "\n" + ISSUE_31_SEQUENCE.lines().drop(4).joinToString("\n")
+        val huge = ISSUE_31_SEQUENCE + body + body
+        val zoomed = requireNotNull(runBlocking { renderer.render(huge, WIDTH, dark, 5) }) { "zoomed" }
+        Log.i("MermaidTiming", "issue 31 x3: zoomed ${zoomed.width}x${zoomed.height}")
+        assertTrue("zoomed pixels", zoomed.width.toLong() * zoomed.height <= MermaidPage.MAX_PIXELS)
+        assertTrue("longest side", maxOf(zoomed.width, zoomed.height) <= MermaidPage.MAX_SIDE_PX)
+    }
+
     private companion object {
         const val WIDTH = 800
+
+        /** The reporter's diagram from public issue #31. */
+        val ISSUE_31_SEQUENCE = """
+            sequenceDiagram
+                participant User
+                participant Activity as MainActivity (UI)
+                participant VM as PlayerViewModel (Memory)
+                User->>Activity: Opens Video Player
+                Activity->>VM: Attaches to PlayerViewModel
+                VM-->>Activity: Streams Video State (00:00, Playing)
+                User->>Activity: Rotates Phone (Portrait ➔ Landscape)
+                Note over Activity: Activity DESTROYED & RECREATED!
+                Note over VM: ViewModel SURVIVES untouched in RAM!
+                Activity->>VM: Re-attaches to existing ViewModel
+                VM-->>Activity: Immediately restores playback state!
+                User->>Activity: Presses Back (Exits Player)
+                Activity->>VM: onCleared() called
+                Note over VM: ViewModel Destroyed & RAM Cleaned!
+        """.trimIndent()
         const val TIMEOUT_MS = 8_000L
         const val CACHE_HIT_MS = 100L
         const val QUICK_MS = 2_000L

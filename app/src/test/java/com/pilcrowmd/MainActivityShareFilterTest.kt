@@ -60,4 +60,40 @@ class MainActivityShareFilterTest {
         assertTrue("text/markdown must resolve", shareResolvesToMainActivity("text/markdown"))
         assertFalse("image/png must not resolve", shareResolvesToMainActivity("image/png"))
     }
+
+    // ── S8-A115 (#33): "Open with" / "Edit with" from any file manager ─────────────────────────
+
+    private fun opens(action: String, uri: Uri, mimeType: String?): Boolean {
+        val intent = Intent(action).apply {
+            if (mimeType == null) data = uri else setDataAndType(uri, mimeType)
+            addCategory(Intent.CATEGORY_DEFAULT)
+            setPackage(context.packageName)
+        }
+        return context.packageManager.queryIntentActivities(intent, 0)
+            .any { it.activityInfo.name == MainActivity::class.java.name }
+    }
+
+    @Test
+    fun viewAndEditOfMarkdownResolveForEveryTypeAndScheme() {
+        val content = Uri.parse("content://pl.example.files/root/notes/readme.md")
+        val file = Uri.parse("file:///storage/emulated/0/notes/readme.md")
+        val misses = buildList {
+            for (action in listOf(Intent.ACTION_VIEW, Intent.ACTION_EDIT)) {
+                for (uri in listOf(content, file)) {
+                    for (type in listOf("text/markdown", "text/x-markdown", "text/plain", "application/octet-stream")) {
+                        if (!opens(action, uri, type)) add("$action $uri $type")
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), misses)
+    }
+
+    @Test
+    fun aMarkdownPathWithNoTypeResolvesButAnImageDoesNot() {
+        assertTrue(opens(Intent.ACTION_VIEW, Uri.parse("content://pl.example.files/a/b.notes.md"), null))
+        assertTrue(opens(Intent.ACTION_VIEW, Uri.parse("file:///sdcard/readme.md"), null))
+        assertFalse(opens(Intent.ACTION_VIEW, Uri.parse("content://pl.example.files/a/photo.png"), null))
+        assertFalse(opens(Intent.ACTION_VIEW, Uri.parse("content://pl.example.files/a/photo.png"), "image/png"))
+    }
 }

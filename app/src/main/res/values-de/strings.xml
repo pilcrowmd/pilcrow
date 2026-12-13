@@ -125,7 +125,7 @@
     <string name="welcome_recent_header">Kürzlich geöffnet</string>
     <string name="welcome_recent_clear">Leeren</string>
     <string name="welcome_recent_remove_description">Aus Kürzlich geöffnet entfernen</string>
-    <string name="welcome_recent_unavailable">%1$s · nicht verfügbar</string>
+    <string name="welcome_recent_unavailable">%1$s · erneut öffnen</string>
     <string name="update_note_dismiss_description">Update-Hinweis schließen</string>
     <string name="update_note_text">Diese Version ist über 2 Monate alt. Eine neuere mit Korrekturen ist dort, wo Sie die App installiert haben, wahrscheinlich verfügbar.</string>
     <plurals name="banner_note_pictures_in_folder">
@@ -199,6 +199,8 @@
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_follow_system">System folgen</string>
+    <string name="settings_theme_at_night">Design bei Nacht</string>
     <string name="settings_smaller_text">Kleinerer Text</string>
     <string name="settings_larger_text">Größerer Text</string>
     <string name="settings_percent">%1$d%%</string>
@@ -311,4 +313,7 @@
     <string name="note_link_not_found">Notiz nicht gefunden: %1$s</string>
     <string name="footnote_marker">Fußnote %1$s</string>
     <string name="footnote_sheet_close">Schließen</string>
+    <string name="settings_section_general">Allgemein</string>
+    <string name="settings_confirm_exit">Vor dem Beenden bestätigen</string>
+    <string name="settings_confirm_exit_summary">Auf dem Startbildschirm zweimal Zurück drücken, um die App zu verlassen</string>
 </resources>

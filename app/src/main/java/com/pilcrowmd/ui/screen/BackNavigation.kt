@@ -3,12 +3,16 @@
 
 package com.pilcrowmd.ui.screen
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+
 /**
  * Pure decision logic for the system/gesture Back button, extracted from [MainScreen] so it is
  * unit-testable without an Activity or Compose runtime (the composable just executes the resolved
  * intent). Back must navigate *within* the app instead of terminating it: it unwinds the most
- * specific open surface first, then closes the file, and only the home/root screen exits — and even
- * then via a double-back guard.
+ * specific open surface first, then closes the file, and only the home/root screen exits — via a
+ * double-back guard while Settings > Confirm before exit is on, at the first press when it is off.
  *
  * Precedence (most specific first) mirrors the visible z-order in [MainScreen]:
  * Files → search bar → TOC drawer → Licenses → Settings → open document → root.
@@ -53,10 +57,16 @@ sealed interface BackIntent {
     /** Close the (clean) open document, returning to home. */
     data object CloseFile : BackIntent
 
+    /** S8-A115 (#21): the clean document came from another app — finish, so Back lands in that app. */
+    data object ReturnToCaller : BackIntent
+
     /** Root screen, first back press — arm the "press back again to exit" window. */
     data object ArmExit : BackIntent
 
-    /** Root screen, second back press within the window — exit the app. */
+    /**
+     * Root screen: exit the app. The second press within the window, or the first when Confirm
+     * before exit is off (S8-A120).
+     */
     data object Exit : BackIntent
 }
 
@@ -79,6 +89,10 @@ data class BackNavState(
     val exitArmed: Boolean,
     /** K10 (M-160): the open note was opened by a followed link, and Back returns to the note it was in. */
     val canGoBackLink: Boolean = false,
+    /** S8-A115 (#21): the open document was handed over by another app (VIEW/SEND/EDIT intent). */
+    val openedFromOtherApp: Boolean = false,
+    /** S8-A120 (#20): Settings > Confirm before exit. Off: one Back at the root exits. */
+    val confirmExit: Boolean = true,
 )
 
 /** Resolve the single [BackIntent] for a Back press given the current [state]. */
@@ -102,7 +116,26 @@ private fun documentIntent(state: BackNavState): BackIntent = when {
     // K10: after following a link, Back returns to the previous note instead of closing this one.
     state.hasDocument && state.canGoBackLink -> BackIntent.LinkBack
     state.hasDocument && state.documentDirty -> BackIntent.PromptUnsavedClose
+    state.hasDocument && state.openedFromOtherApp -> BackIntent.ReturnToCaller
     state.hasDocument -> BackIntent.CloseFile
-    state.exitArmed -> BackIntent.Exit
+    // S8-A120 (#20): with Confirm before exit off, the first Back at the root exits.
+    state.exitArmed || !state.confirmExit -> BackIntent.Exit
     else -> BackIntent.ArmExit
 }
+
+/**
+ * S8-A115: whether the close prompt this Back press raises should, once it closes the document,
+ * finish the Activity so Back lands in the app that handed the document over. Only
+ * [BackIntent.PromptUnsavedClose] raises that prompt; any other press drops a stale answer, except
+ * [BackIntent.None]: a press during a save raised nothing and leaves the earlier answer alone (S8-A128).
+ */
+fun returnAfterCloseFor(intent: BackIntent, handedOver: Boolean, current: Boolean): Boolean =
+    if (intent == BackIntent.None) current else intent == BackIntent.PromptUnsavedClose && handedOver
+
+/**
+ * Saves the flag from [returnAfterCloseFor] across Activity recreation, but restores it only while a
+ * document is still open. After process death the ViewModel is new and has none yet, and a restored
+ * `true` would finish the Activity at once (S8-A128).
+ */
+fun returnAfterCloseSaver(hasDocument: () -> Boolean): Saver<MutableState<Boolean>, Boolean> =
+    Saver(save = { it.value }, restore = { mutableStateOf(it && hasDocument()) })

@@ -121,6 +121,9 @@ class LocalStorageManager(
     private val fullScreenReadingKey = booleanPreferencesKey("full_screen_reading")
     private val formattingBarEnabledKey = booleanPreferencesKey("formatting_bar_enabled")
     private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val followSystemThemeKey = booleanPreferencesKey("follow_system_theme")
+    private val nightThemeKey = stringPreferencesKey("night_theme")
+    private val confirmExitKey = booleanPreferencesKey("confirm_exit")
     private val pdfColorsKey = stringPreferencesKey("pdf_colors")
     private val dismissedImageFoldersKey = stringSetPreferencesKey("dismissed_image_folders")
     private val documentsOpenedKey = intPreferencesKey("documents_opened")
@@ -196,6 +199,20 @@ class LocalStorageManager(
         val modeStr = prefs[themeModeKey] ?: "DARK"
         runCatching { ThemeMode.valueOf(modeStr) }
             .getOrDefault(ThemeMode.DARK) // fallback to Dark on corrupt/unknown value
+    }.distinctUntilChanged()
+
+    override val followSystemTheme: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[followSystemThemeKey] ?: false
+    }.distinctUntilChanged()
+
+    override val nightTheme: Flow<ThemeMode> = dataStore.data.map { prefs ->
+        // Light is not a night theme: unset, corrupt or unknown all read as Dark.
+        val mode = runCatching { ThemeMode.valueOf(prefs[nightThemeKey] ?: "DARK") }.getOrDefault(ThemeMode.DARK)
+        if (mode == ThemeMode.LIGHT) ThemeMode.DARK else mode
+    }.distinctUntilChanged()
+
+    override val confirmExit: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[confirmExitKey] ?: true
     }.distinctUntilChanged()
 
     override val documentsOpened: Flow<Int> = dataStore.data.map { prefs ->
@@ -335,7 +352,24 @@ class LocalStorageManager(
     }
 
     override suspend fun setThemeMode(mode: ThemeMode) {
-        dataStore.edit { prefs -> prefs[themeModeKey] = mode.name }
+        // One edit, so a fixed theme can never be stored with Follow system still on (S8-A116).
+        dataStore.edit { prefs ->
+            prefs[themeModeKey] = mode.name
+            prefs[followSystemThemeKey] = false
+        }
+    }
+
+    override suspend fun setFollowSystemTheme(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[followSystemThemeKey] = enabled }
+    }
+
+    override suspend fun setConfirmExit(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[confirmExitKey] = enabled }
+    }
+
+    override suspend fun setNightTheme(mode: ThemeMode) {
+        require(mode != ThemeMode.LIGHT) { "Light is not a night theme" }
+        dataStore.edit { prefs -> prefs[nightThemeKey] = mode.name }
     }
 
     override val dismissedImageFolders: Flow<Set<String>> = dataStore.data.map { prefs ->

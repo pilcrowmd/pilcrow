@@ -44,12 +44,14 @@ import kotlin.coroutines.resume
  *   time destroys the WebView, since a hostile script may be spinning in it, and the next render
  *   builds a fresh one.
  *
- * Pictures are cached in memory by source, width and style, and so are failures, so a broken
+ * Pictures are cached in memory by source, width, style and zoom, within a size budget; one larger than
+ * a quarter of it, as the zoomed ones mostly are, is not kept. Failures are cached too, so a broken
  * diagram is not compiled again on every scroll. No document text is ever logged.
  *
  * [timeoutMs] is [RENDER_TIMEOUT_MS] in the app; tests only shorten it, to reach the timeout path
  * without a diagram that is slow on purpose.
  */
+@Suppress("TooManyFunctions") // one over: the plain render() only forwards to the zoomed one (S8-A121)
 class WebViewMermaidRenderer internal constructor(appContext: Context, private val timeoutMs: Long) :
     MermaidDiagramRenderer {
 
@@ -72,6 +74,7 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
         val widthPx: Int,
         val density: Float,
         val style: MermaidStyle,
+        val zoom: Int,
     )
 
     /** The pictures, by key, within [cacheBytes]. */
@@ -95,11 +98,14 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
         data object Unavailable : Outcome
     }
 
-    override suspend fun render(source: String, widthPx: Int, style: MermaidStyle): Bitmap? {
+    override suspend fun render(source: String, widthPx: Int, style: MermaidStyle): Bitmap? =
+        render(source, widthPx, style, zoom = 1)
+
+    override suspend fun render(source: String, widthPx: Int, style: MermaidStyle, zoom: Int): Bitmap? {
         // The key is built on the calling thread, before any suspension, so a cached answer lands in
         // the caller's own frame (the reader's UNDISPATCHED bind shows no empty panel for it). Hashing
         // is cheap: Mermaid's own maxTextSize caps a source at 50 000 characters.
-        val key = key(source, widthPx, style)
+        val key = key(source, widthPx, style, zoom)
         pictures.get(key)?.let { return it }
         if (failures.get(key) != null) return null
         return mutex.withLock {
@@ -108,12 +114,13 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
         }
     }
 
-    private fun key(source: String, widthPx: Int, style: MermaidStyle) = Key(
+    private fun key(source: String, widthPx: Int, style: MermaidStyle, zoom: Int = 1) = Key(
         sha256(source),
         source.length,
         widthPx.coerceIn(MIN_WIDTH_PX, MAX_WIDTH_PX),
         context.resources.displayMetrics.density,
         style,
+        zoom.coerceIn(1, MAX_ZOOM),
     )
 
     /** Test seam: caches [bitmap] as the picture for these arguments, as a finished render would. */
@@ -172,6 +179,7 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
             .put("slices", JSONArray(style.slices))
             .put("width", key.widthPx)
             .put("density", key.density.toDouble())
+            .put("zoom", key.zoom)
         // The source travels as a quoted JSON string literal, never spliced in raw.
         view.evaluateJavascript("pilcrowRender($id, ${JSONObject.quote(source)}, $cfg)", null)
         val result = awaitResult(view, id) ?: return Outcome.Failed
@@ -265,6 +273,7 @@ private const val GONE_WAIT_MS = 1_000L
 private var processGone: CompletableDeferred<Unit>? = null
 private const val MIN_WIDTH_PX = 320
 private const val MAX_WIDTH_PX = 1600
+private const val MAX_ZOOM = 5
 
 // A failure entry is a key and a flag: cheap enough to remember every broken diagram of a long note.
 private const val MAX_FAILURES = 256

@@ -24,9 +24,8 @@ keys do not exist.
   Makefile, HTTP and CSV. The `text`, `nginx` and `log` blocks show as plain, readable monospace.
 - Search for *ERROR*. It appears in the log section.
 
-**Known gaps in version 1.1.5** – we know about these, no need to report them:
+**Known gaps in version 1.1.6** – we know about these, no need to report them:
 
-- A web address written without angle brackets is not a link.
 - Opening very large log files: see the Big file pack.
 
 Found something not on this list? Please open an issue at

@@ -126,7 +126,7 @@
     <string name="welcome_recent_header">Récents</string>
     <string name="welcome_recent_clear">Effacer</string>
     <string name="welcome_recent_remove_description">Supprimer des Récents</string>
-    <string name="welcome_recent_unavailable">%1$s · non disponible</string>
+    <string name="welcome_recent_unavailable">%1$s · à rouvrir</string>
     <string name="update_note_dismiss_description">Ignorer la note de mise à jour</string>
     <string name="update_note_text">Cette version a plus de 2 mois. Une version plus récente avec des correctifs est probablement disponible là où vous avez installé l\'application.</string>
     <plurals name="banner_note_pictures_in_folder">
@@ -201,6 +201,8 @@
     <string name="settings_theme_dark">Sombre</string>
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_follow_system">Suivre le système</string>
+    <string name="settings_theme_at_night">Thème la nuit</string>
     <string name="settings_smaller_text">Texte plus petit</string>
     <string name="settings_larger_text">Texte plus grand</string>
     <string name="settings_percent">%1$d%%</string>
@@ -320,4 +322,7 @@
     <string name="note_link_not_found">Note introuvable : %1$s</string>
     <string name="footnote_marker">Note de bas de page %1$s</string>
     <string name="footnote_sheet_close">Fermer</string>
+    <string name="settings_section_general">Général</string>
+    <string name="settings_confirm_exit">Confirmer avant de quitter</string>
+    <string name="settings_confirm_exit_summary">Sur l\'écran d\'accueil, appuyez deux fois sur Retour pour quitter l\'app</string>
 </resources>

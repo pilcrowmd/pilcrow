@@ -3,10 +3,16 @@
 
 package com.pilcrowmd.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import com.pilcrowmd.ui.screen.BackIntent
 import com.pilcrowmd.ui.screen.BackNavState
 import com.pilcrowmd.ui.screen.resolveBackIntent
+import com.pilcrowmd.ui.screen.returnAfterCloseFor
+import com.pilcrowmd.ui.screen.returnAfterCloseSaver
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -176,5 +182,91 @@ class BackNavigationTest {
         // More specific surfaces and an in-flight write still come first.
         assertEquals(BackIntent.CloseSearch, resolveBackIntent(followed.copy(searchVisible = true)))
         assertEquals(BackIntent.None, resolveBackIntent(followed.copy(isSaving = true)))
+    }
+
+    // ── S8-A115 (#21) ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun aCleanFileOpenedFromAnotherAppReturnsToThatApp() {
+        val open = root.copy(hasDocument = true)
+        assertEquals(BackIntent.CloseFile, resolveBackIntent(open)) // control: our own open
+        assertEquals(BackIntent.ReturnToCaller, resolveBackIntent(open.copy(openedFromOtherApp = true)))
+        // Unsaved edits still get the prompt first; a write in flight still makes Back inert.
+        val external = open.copy(openedFromOtherApp = true)
+        assertEquals(BackIntent.PromptUnsavedClose, resolveBackIntent(external.copy(documentDirty = true)))
+        assertEquals(BackIntent.None, resolveBackIntent(external.copy(isSaving = true)))
+        assertEquals(BackIntent.CloseSearch, resolveBackIntent(external.copy(searchVisible = true)))
+    }
+
+    // ── S8-A120 (#20): Confirm before exit ──────────────────────────────────────────────────
+
+    @Test
+    fun confirmExitIsOnByDefault() {
+        assertEquals(true, root.confirmExit)
+    }
+
+    @Test
+    fun rootBackArmsThenExitsWhenConfirmIsOn() {
+        assertEquals(BackIntent.ArmExit, resolveBackIntent(root))
+        assertEquals(BackIntent.Exit, resolveBackIntent(root.copy(exitArmed = true)))
+    }
+
+    @Test
+    fun rootBackExitsAtOnceWhenConfirmIsOff() {
+        assertEquals(BackIntent.Exit, resolveBackIntent(root.copy(confirmExit = false)))
+    }
+
+    @Test
+    fun confirmOffChangesNoOtherScreen() {
+        val off = root.copy(confirmExit = false)
+        assertEquals(BackIntent.CloseFiles, resolveBackIntent(off.copy(showFiles = true)))
+        assertEquals(BackIntent.CloseSearch, resolveBackIntent(off.copy(searchVisible = true)))
+        assertEquals(BackIntent.CloseDrawer, resolveBackIntent(off.copy(drawerOpen = true)))
+        assertEquals(BackIntent.LicensesToSettings, resolveBackIntent(off.copy(showLicenses = true)))
+        assertEquals(BackIntent.CloseSettings, resolveBackIntent(off.copy(showSettings = true)))
+        assertEquals(BackIntent.CloseFile, resolveBackIntent(off.copy(hasDocument = true)))
+        assertEquals(
+            BackIntent.PromptUnsavedClose,
+            resolveBackIntent(off.copy(hasDocument = true, documentDirty = true)),
+        )
+        assertEquals(BackIntent.LinkBack, resolveBackIntent(off.copy(hasDocument = true, canGoBackLink = true)))
+        assertEquals(BackIntent.None, resolveBackIntent(off.copy(hasDocument = true, isSaving = true)))
+    }
+
+    @Test
+    fun externalFileBackReturnsToCallerWhateverTheSetting() {
+        val external = root.copy(hasDocument = true, openedFromOtherApp = true)
+        assertEquals(BackIntent.ReturnToCaller, resolveBackIntent(external))
+        assertEquals(BackIntent.ReturnToCaller, resolveBackIntent(external.copy(confirmExit = false)))
+    }
+
+    // ── S8-A128: the return-to-caller flag ──────────────────────────────────────────────────
+
+    @Test
+    fun aBackDuringASaveKeepsTheReturnToTheCaller() {
+        // Back raised the prompt, the user chose Save, and Back is pressed again while it writes.
+        assertTrue(
+            "a press that raised nothing must not drop the earlier answer",
+            returnAfterCloseFor(BackIntent.None, handedOver = true, current = true),
+        )
+        // THE CONTROL: any other press still drops a stale answer.
+        assertFalse(returnAfterCloseFor(BackIntent.CloseSearch, handedOver = true, current = true))
+        assertTrue(returnAfterCloseFor(BackIntent.PromptUnsavedClose, handedOver = true, current = false))
+        assertFalse(returnAfterCloseFor(BackIntent.PromptUnsavedClose, handedOver = false, current = true))
+    }
+
+    @Test
+    fun theReturnToTheCallerIsNotRestoredWithoutADocument() {
+        val scope = SaverScope { true }
+        val saved = with(returnAfterCloseSaver { true }) { scope.save(mutableStateOf(true)) }
+        assertEquals(true, saved)
+        // Process death: the new ViewModel has no document yet, so a restored true would finish at once.
+        assertEquals(
+            "after process death the flag must not come back true",
+            false,
+            returnAfterCloseSaver { false }.restore(true)?.value,
+        )
+        // THE CONTROL: a plain recreation (rotation, a dark-mode switch) keeps the open document and the flag.
+        assertEquals(true, returnAfterCloseSaver { true }.restore(true)?.value)
     }
 }

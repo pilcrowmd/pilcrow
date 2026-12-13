@@ -126,7 +126,7 @@
     <string name="welcome_recent_header">Recenti</string>
     <string name="welcome_recent_clear">Cancella</string>
     <string name="welcome_recent_remove_description">Rimuovi da Recenti</string>
-    <string name="welcome_recent_unavailable">%1$s · non disponibile</string>
+    <string name="welcome_recent_unavailable">%1$s · da riaprire</string>
     <string name="update_note_dismiss_description">Chiudi avviso di aggiornamento</string>
     <string name="update_note_text">Questa versione ha più di 2 mesi. Probabilmente ne è disponibile una più recente, con correzioni, dove hai installato l\'app.</string>
     <plurals name="banner_note_pictures_in_folder">
@@ -201,6 +201,8 @@
     <string name="settings_theme_dark">Scuro</string>
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_light">Chiaro</string>
+    <string name="settings_theme_follow_system">Segui il sistema</string>
+    <string name="settings_theme_at_night">Tema di notte</string>
     <string name="settings_smaller_text">Testo più piccolo</string>
     <string name="settings_larger_text">Testo più grande</string>
     <string name="settings_percent">%1$d%%</string>
@@ -320,4 +322,7 @@
     <string name="note_link_not_found">Nota non trovata: %1$s</string>
     <string name="footnote_marker">Nota a piè di pagina %1$s</string>
     <string name="footnote_sheet_close">Chiudi</string>
+    <string name="settings_section_general">Generale</string>
+    <string name="settings_confirm_exit">Conferma prima di uscire</string>
+    <string name="settings_confirm_exit_summary">Nella schermata iniziale, premi Indietro due volte per uscire dall\'app</string>
 </resources>

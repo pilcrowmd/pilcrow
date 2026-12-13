@@ -6,6 +6,7 @@ package com.pilcrowmd.ui.components
 import android.content.Context
 import android.graphics.Canvas
 import android.os.Bundle
+import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.collection.MutableIntList
 import com.pilcrowmd.domain.editor.VirtualLineBreaks
@@ -35,6 +36,14 @@ import io.github.rosemoe.sora.widget.EditorRenderer
  */
 @Suppress("TooManyFunctions") // Sora's overrides plus the file/editor maps; one class keeps the invariant in one place
 open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
+
+    init {
+        // GitHub #40: Sora's default input type has no caps flag, so the keyboard never
+        // capitalised a new sentence. Sora already answers getCursorCapsMode from the text.
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    }
+
     // Sora's constructor already calls setText and onCreateRenderer, before this class's own fields
     // are initialised; lateinit has no initialiser to overwrite what was created by then.
     private lateinit var breaksField: VirtualLineBreaks

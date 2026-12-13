@@ -63,6 +63,7 @@ class MarkdownViewModelStartupRestoreTest {
         private val gated: Uri,
         val restoreGate: CompletableDeferred<Unit>,
         val openGate: CompletableDeferred<Unit> = CompletableDeferred(Unit),
+        private val persistedGrant: (Uri) -> Boolean = { true },
     ) : FileRepository {
         val restoreReadStarted = CompletableDeferred<Unit>()
 
@@ -79,8 +80,8 @@ class MarkdownViewModelStartupRestoreTest {
         override suspend fun recoverPendingSaves() = Result.success(0)
         override suspend fun takePersistableUriPermission(uri: Uri): Result<Unit> = Result.success(Unit)
         override suspend fun displayName(uri: Uri): String = uri.lastPathSegment ?: "doc.md"
-        override fun hasPersistedPermission(uri: Uri): Boolean = true
-        override fun hasPersistedWritePermission(uri: Uri): Boolean = true
+        override fun hasPersistedPermission(uri: Uri): Boolean = persistedGrant(uri)
+        override fun hasPersistedWritePermission(uri: Uri): Boolean = persistedGrant(uri)
         override suspend fun strandedSlots() = Result.success(emptyList<com.pilcrowmd.repository.StrandedSlot>())
         override suspend fun saveStrandedSlotToTarget(slotKey: String, targetUri: Uri) = Result.success(Unit)
         override suspend fun discardSlot(key: String) = Result.success(Unit)
@@ -201,6 +202,22 @@ class MarkdownViewModelStartupRestoreTest {
         vm.openFromIntent(opened)
         awaitValue(opened, "A never opened") { vm.currentDocument.value?.uri }
         awaitValue(opened, "A was never persisted as the last file") { persisted() }
+    }
+
+    /**
+     * S8-A115: a file another app handed over on a one-off grant is not remembered as the last file,
+     * because the next cold start could not read it and would greet the user with an error. The
+     * pointer starts at B, so waiting for it to become null cannot pass before the open has run.
+     */
+    @Test
+    fun `a file opened on a one-off grant does not become the last file`() {
+        val repo = Repo(gated = remembered, restoreGate = CompletableDeferred(Unit), persistedGrant = { it != opened })
+        val vm = vmWith(repo)
+        awaitValue(remembered, "the startup restore never opened B") { vm.currentDocument.value?.uri }
+
+        vm.openFromIntent(opened)
+        awaitValue(opened, "A never opened") { vm.currentDocument.value?.uri }
+        awaitValue(null, "a file the next start cannot read was remembered as the last file") { persisted() }
     }
 
     private companion object {

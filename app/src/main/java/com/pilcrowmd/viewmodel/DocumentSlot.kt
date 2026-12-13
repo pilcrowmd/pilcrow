@@ -159,7 +159,9 @@ internal class DocumentSlot {
         val outcome = adjudicate(claim, policy)
         if (outcome != PublishOutcome.PUBLISHED) return outcome
         _lineEnding.value = publication.lineEnding
-        originalContent = publication.document.content
+        // A document with no file is measured against no file, so text shared into it stays unsaved
+        // after an edit and an undo, and Back or the X still asks before it is lost (S8-A128).
+        originalContent = if (publication.document.uri == null) "" else publication.document.content
         // Mode BEFORE the document (M-111): the screen then composes the editor for the new
         // document and never parses it into a reader it would throw away.
         if (publication.switchToEditor) mode.value = ViewMode.EDITOR

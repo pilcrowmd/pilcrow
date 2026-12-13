@@ -36,11 +36,35 @@
                  only; the shipped manifest and runtime behaviour are unchanged. -->
             <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
+                <!-- S8-A115: "Edit with" from a file manager opens the same way. -->
+                <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/x-web-markdown" />
+                <data android:mimeType="application/x-markdown" />
                 <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
+            <!-- S8-A115 (#33): a file manager that sends a .md path with no MIME type at all. The
+                 extra pathPatterns cover names with more dots (Android matches the first dot). -->
+            <intent-filter tools:ignore="AppLinkUrlError">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\..*\\.md" />
+                <data android:pathPattern=".*\\..*\\..*\\.md" />
+                <data android:pathPattern=".*\\.MD" />
+                <data android:pathPattern=".*\\..*\\.MD" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\.markdown" />
             </intent-filter>
 
             <!-- Handle files shared via the share sheet (ACTION_SEND) -->

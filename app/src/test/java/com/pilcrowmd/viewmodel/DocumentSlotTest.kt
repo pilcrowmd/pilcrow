@@ -22,7 +22,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class DocumentSlotTest {
 
-    private fun publication(content: String, uri: Uri? = null, transient: Boolean = false) = Publication(
+    // A file by default: a document with no file is measured against an empty text (S8-A128), which
+    // the rules below are not about.
+    private val file: Uri = Uri.parse("content://t/d.md")
+
+    private fun publication(content: String, uri: Uri? = file, transient: Boolean = false) = Publication(
         document = Document(uri = uri, content = content, displayName = "d.md"),
         lineEnding = "LF",
         transient = transient,
@@ -87,6 +91,28 @@ class DocumentSlotTest {
     }
 
     /**
+     * S8-A128: shared text opens as a document with no file. Typed back to exactly the shared text, it
+     * is still unsaved: there is nowhere it was saved, so Back and the X must still ask.
+     */
+    @Test
+    fun `a document with no file stays dirty when typed back to its opening text`() {
+        val slot = DocumentSlot()
+        slot.publish(slot.claim(), publication("shared", uri = null), ReplacePolicy.IF_CLEAN)
+        val id = slot.document.value!!.id
+        slot.updateContent(id, "shared!")
+        slot.updateContent(id, "shared")
+        assertTrue("shared text with no file was marked clean", slot.document.value!!.dirty)
+        slot.updateContent(id, "")
+        assertFalse("emptied, there is nothing to lose", slot.document.value!!.dirty)
+        // THE CONTROL: a document with a file typed back to its opening text is clean again.
+        slot.publish(slot.claim(), publication("a"), ReplacePolicy.DISCARD)
+        val fileId = slot.document.value!!.id
+        slot.updateContent(fileId, "a!")
+        slot.updateContent(fileId, "a")
+        assertFalse(slot.document.value!!.dirty)
+    }
+
+    /**
      * GitHub #19: Save is greyed out while the document is clean, so `dirty` must be true whenever the
      * text differs from what is on disk. Typing back to the old text while a save is in flight left it
      * false: the old baseline matched, and the save then moved the baseline away from the text.
@@ -118,9 +144,9 @@ class DocumentSlotTest {
     @Test
     fun `adoptIdentity only lands on the document that was written`() {
         val slot = DocumentSlot()
-        slot.publish(slot.claim(), publication("a"), ReplacePolicy.IF_CLEAN)
+        slot.publish(slot.claim(), publication("a", uri = null), ReplacePolicy.IF_CLEAN)
         val written = slot.document.value!!.id
-        slot.publish(slot.claim(), publication("b"), ReplacePolicy.IF_CLEAN)
+        slot.publish(slot.claim(), publication("b", uri = null), ReplacePolicy.IF_CLEAN)
         val target = Uri.parse("content://t/copy.md")
         assertFalse(slot.adoptIdentity(written, "a", target, "copy.md", transient = false))
         assertNull("B took the copy's URI", slot.document.value!!.uri)

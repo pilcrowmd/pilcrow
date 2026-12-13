@@ -1,0 +1,8 @@
+- Theme can follow the system: light by day, Dark or AMOLED at night.
+- Confirm before exit can be turned off.
+- Web addresses in plain text are links again.
+- Files from more file managers open; Back returns to that app.
+- Shared text opens as a new note and asks before it is lost.
+- Mermaid diagrams stay sharp at 5x zoom.
+- Editor: sentences start with a capital; the keyboard closes when you leave Edit.
+- Inline maths that starts with a number renders.

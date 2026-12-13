@@ -101,7 +101,7 @@ class PdfExportExcludesOpenFileLineTest {
             viewModel.currentDocument.value?.uri == noteUri && viewModel.fileLoadState.value == FileLoadState.Success
         }
 
-        viewModel.exportPdf(Uri.parse("content://t/out.pdf"))
+        viewModel.exportPdf(Uri.parse("content://t/out.pdf"), systemDark = false)
         val exported = slot<String>()
         verify(timeout = 5_000L) { exporter.exportToUri(capture(exported), any(), any(), any(), any(), any(), any()) }
 

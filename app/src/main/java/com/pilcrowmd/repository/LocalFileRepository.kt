@@ -79,8 +79,23 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                     }
                 }
 
-                val pfd = contentResolver.openFileDescriptor(uri, "r")
-                    ?: return@withLock Result.failure(Exception("Failed to open file descriptor for reading"))
+                val pfd = try {
+                    contentResolver.openFileDescriptor(uri, "r")
+                } catch (_: java.io.FileNotFoundException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                } catch (_: UnsupportedOperationException) {
+                    // S8-A115 (#33): a file manager's own provider may serve only a stream (a pipe
+                    // or a typed asset), not a seekable descriptor. Read it through the stream below.
+                    null
+                }
+                if (pfd == null) {
+                    val stream = contentResolver.openInputStream(uri)
+                        ?: return@withLock Result.failure(Exception("Failed to open $uri for reading"))
+                    // No size up front: readCapped still stops at the cap while reading.
+                    return@withLock stream.use { Result.success(decodeUtf8(readCapped(it, -1L))) }
+                }
                 try {
                     FileInputStream(pfd.fileDescriptor).use { fis ->
                         Result.success(decodeUtf8(readCapped(fis, pfd.statSize)))
@@ -229,6 +244,15 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
             Result.success(Unit)
+        } catch (_: SecurityException) {
+            // S8-A115: a read-only grant refuses the pair as a whole. Keep the read, so the file
+            // stays in recents; without a write grant the document opens read-only.
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

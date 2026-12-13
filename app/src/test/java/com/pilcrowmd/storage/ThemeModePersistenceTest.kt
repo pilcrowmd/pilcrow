@@ -59,4 +59,41 @@ class ThemeModePersistenceTest {
 
         assertEquals(ThemeMode.AMOLED, open(file).themeMode.first())
     }
+
+    @Test
+    fun `Follow system and the night theme survive a restart, and default to off and Dark`() = runBlocking {
+        val file = tempFolder.newFile("follow_system_test.preferences_pb")
+        val first = open(file)
+        assertEquals(false, first.followSystemTheme.first())
+        assertEquals(ThemeMode.DARK, first.nightTheme.first())
+        first.setFollowSystemTheme(true)
+        first.setNightTheme(ThemeMode.AMOLED)
+
+        scopes.single().coroutineContext[Job]!!.cancelAndJoin()
+
+        val second = open(file)
+        assertEquals(true, second.followSystemTheme.first())
+        assertEquals(ThemeMode.AMOLED, second.nightTheme.first())
+    }
+
+    @Test
+    fun `picking a fixed theme turns Follow system off in the same write`() = runBlocking {
+        val store = open(tempFolder.newFile("fixed_theme_test.preferences_pb"))
+        store.setFollowSystemTheme(true)
+        store.setThemeMode(ThemeMode.LIGHT)
+        assertEquals(false, store.followSystemTheme.first())
+        assertEquals(ThemeMode.LIGHT, store.themeMode.first())
+    }
+
+    @Test
+    fun `Confirm before exit defaults to on and survives a restart`() = runBlocking {
+        val file = tempFolder.newFile("confirm_exit_test.preferences_pb")
+        val first = open(file)
+        assertEquals(true, first.confirmExit.first())
+        first.setConfirmExit(false)
+
+        scopes.single().coroutineContext[Job]!!.cancelAndJoin()
+
+        assertEquals(false, open(file).confirmExit.first())
+    }
 }

@@ -7,6 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-13
+
+### Added
+
+- **Theme: Follow system.** Settings > Theme can now follow the phone's dark mode: Light by day, and at night Dark or AMOLED, whichever you pick under Theme at night. It switches as soon as the phone does (#32; idea and mockup by MadameMinty).
+- **Confirm before exit can be turned off.** A new Settings > General switch, on by default. Off, a single Back on the start screen leaves the app instead of asking for a second press (#20; idea and first version by q2333gh).
+
+### Fixed
+
+- **Large Mermaid diagrams stay sharp when zoomed.** The full-screen diagram viewer now draws the diagram for its deepest zoom, so text and lines stay crisp at 5x instead of turning into a blurry, enlarged picture (#31; sample diagram by estiaksoyeb).
+- **Back returns to the app you opened a file from.** Opening a Markdown file from a file manager and pressing Back now goes back to that file manager instead of PilcrowMD's home screen (#21).
+- **Files from more file managers open.** Files from apps such as Solid Explorer and MiXplorer, sent with an unusual file type or only as a stream, now open; without permission to edit they open read-only, with Save a copy (#33). Text shared on its own opens as a new, unsaved note, and Back asks before it is lost, also after an edit and undo.
+- **Web addresses are links again.** An address written as plain text, starting with `http://`, `https://` or `www.`, and an e-mail address can be tapped again in the reader. File names such as `README.md`, phone numbers and dates stay plain text (#35).
+- **The keyboard closes when you leave the editor.** Switching from Edit to Reader, or closing the file, now hides the keyboard; undo history is kept (#41).
+- **A new sentence starts with a capital letter in the editor.** The keyboard now offers a capital at the start of a line and after `.`, `?` or `!`, but not after a list marker such as `- ` or `1. ` (#40).
+- **Inline maths that starts with a number now renders.** `$100\,^\circ\text{C}$` used to show as plain text; a `$…$` that starts with a digit is now maths when it holds a backslash, `^`, `_` or `{`. Prices such as `$5 and $10` stay text.
+- **About: the month in Italian, French, Spanish and Ukrainian is written in lower case,** as it is mid-sentence in those languages ("dicembre 2026").
+
 ## [1.1.5] - 2026-12-08
 
 ### Fixed
@@ -636,7 +654,8 @@ The first release: the initial v1 feature set.
 - No accounts, analytics, ads, or telemetry. The reading path makes no network requests by default;
   cloud Mermaid rendering is the only optional networked feature and is off by default.
 
-[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.5...HEAD
+[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.2...v1.1.3

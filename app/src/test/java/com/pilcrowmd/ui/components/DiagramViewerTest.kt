@@ -19,11 +19,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.core.view.WindowCompat
+import com.pilcrowmd.rendering.mermaid.MermaidDiagramRenderer
 import com.pilcrowmd.rendering.mermaid.MermaidDiagramRequest
+import com.pilcrowmd.rendering.mermaid.MermaidStyle
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.LightColorScheme
 import com.pilcrowmd.ui.theme.LocalMDColors
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -154,6 +157,51 @@ class DiagramViewerTest {
         assertEquals(null, open!!.value)
     }
 
+    /**
+     * S8-A121: the viewer shows the page's picture at once, not a blank panel, while the sharp 5x one is
+     * drawn, then swaps it in. The sharp render is held open, so the first assertion runs while it waits.
+     */
+    @Test
+    fun `the page picture shows at once and the sharp one replaces it when ready`() {
+        val quick = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888).apply { eraseColor(QUICK) }
+        val sharp = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(SHARP) }
+        val sharpReady = CompletableDeferred<Bitmap>()
+        var askedZoom = 0
+        val renderer = object : MermaidDiagramRenderer {
+            override suspend fun render(source: String, widthPx: Int, style: MermaidStyle) = quick
+
+            override suspend fun render(source: String, widthPx: Int, style: MermaidStyle, zoom: Int): Bitmap {
+                askedZoom = zoom
+                return sharpReady.await()
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+                OpenDiagramViewer(
+                    MermaidDiagramRequest("graph TD; A-->B", 400),
+                    renderer,
+                    MermaidStyle.from(DarkColorScheme),
+                ) { closed++ }
+            }
+        }
+
+        assertEquals("while the sharp one is drawn", QUICK, centrePixel())
+        assertEquals(VIEWER_ZOOM, askedZoom)
+
+        sharpReady.complete(sharp)
+        composeRule.waitForIdle()
+        assertEquals("once it is ready", SHARP, centrePixel())
+        assertEquals(0, closed)
+    }
+
+    private fun centrePixel(): Int {
+        composeRule.waitForIdle()
+        val decor = ShadowDialog.getLatestDialog().window!!.decorView
+        val drawn = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(drawn))
+        return drawn.getPixel(decor.width / 2, decor.height / 2)
+    }
+
     /** The close button's top-left pixel is the panel: nothing is drawn there but the viewer's background. */
     private fun assertPanelColour(scheme: PilcrowColorScheme) {
         show(scheme)
@@ -163,5 +211,10 @@ class DiagramViewerTest {
         val drawn = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         decor.draw(Canvas(drawn))
         assertEquals("size ${decor.width}x${decor.height}", scheme.codeBlockBg.toArgb(), drawn.getPixel(0, 0))
+    }
+
+    private companion object {
+        const val QUICK = 0xFFFF0000.toInt()
+        const val SHARP = 0xFF00FF00.toInt()
     }
 }

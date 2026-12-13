@@ -16,6 +16,7 @@ import com.pilcrowmd.domain.model.PdfColors
 import com.pilcrowmd.domain.model.RenderMode
 import com.pilcrowmd.domain.model.SearchMatches
 import com.pilcrowmd.domain.model.ThemeMode
+import com.pilcrowmd.domain.model.effectiveTheme
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.PrepareReaderModelUseCase
 import com.pilcrowmd.domain.usecase.ReadEditLanding
@@ -431,8 +432,23 @@ constructor(
 
     // A file arriving from an intent while another dirty file is open is held here
     // until the user resolves the unsaved-changes prompt (Save/Discard). null = no pending open.
+    /**
+     * S8-A115 (#21): the file another app last handed us. While it is the open document, Back
+     * returns to that app instead of closing to our home screen. Kept by URI, not as a flag, so a
+     * followed link (another URI) gets our own Back and returning to the file restores the hand-over.
+     */
+    private val _handedOverUri = MutableStateFlow<Uri?>(null)
+    val handedOverUri: StateFlow<Uri?> = _handedOverUri.asStateFlow()
+
+    /** S8-A115: the open new document holds text another app shared; Back returns there too. */
+    private val _handedOverText = MutableStateFlow(false)
+    val handedOverText: StateFlow<Boolean> = _handedOverText.asStateFlow()
+
     private val _pendingOpenUri = MutableStateFlow<Uri?>(null)
     val pendingOpenUri: StateFlow<Uri?> = _pendingOpenUri.asStateFlow()
+
+    // Whether the pending open came from another app, so its load hands the file over (S8-A128).
+    private var pendingOpenHandsOver = false
 
     // M-126: a load failure earns a PERSISTENT message only when it leaves the user with nothing
     // on screen. That is decided at the instant the load fails, because only then is it known
@@ -510,6 +526,16 @@ constructor(
     // Theme mode selection (Dark or Light). Persisted in DataStore.
     val themeMode: StateFlow<ThemeMode> = storage.themeMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.DARK)
+
+    // S8-A116: Follow system, and the theme it uses at night.
+    val followSystemTheme: StateFlow<Boolean> = storage.followSystemTheme
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val nightTheme: StateFlow<ThemeMode> = storage.nightTheme
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.DARK)
+
+    // S8-A120 (#20): Confirm before exit (double Back at the root).
+    val confirmExit: StateFlow<Boolean> = storage.confirmExit
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     // Recent files, annotated with current permission availability.
     val recentFiles: StateFlow<List<RecentFileUi>> = storage.recentFiles
@@ -634,14 +660,14 @@ constructor(
      * Every explicit open. The claim is taken HERE, before anything suspends, so the order of claims
      * is the order the user asked (M-109).
      */
-    private fun open(uri: Uri, policy: ReplacePolicy, takePermission: Boolean = false) {
+    private fun open(uri: Uri, policy: ReplacePolicy, takePermission: Boolean = false, handOver: Boolean = false) {
         val claim = slot.claim()
         _lastFileNotReopened.value = false
         reloadingByItself = null // an open the user started is never "updated by another app"
         viewModelScope.launch {
             restoreJob.cancel()
             if (takePermission) repository.takePersistableUriPermission(uri)
-            loadDocument(uri, claim, policy, countsAsOpen = true)
+            loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver)
         }
     }
 
@@ -693,16 +719,17 @@ constructor(
      * load did finish, so there is nothing to tell the user, but a swallowed throw with no trace at
      * all is how a persistence bug stays invisible.
      */
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // the load, and three flags of who asked
     private suspend fun loadDocument(
         uri: Uri,
         claim: Claim,
         policy: ReplacePolicy,
         countsAsOpen: Boolean = false,
         discardsDraft: Boolean = false,
+        handOver: Boolean = false,
     ) {
         try {
-            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft)
+            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft, handOver)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             if (_fileLoadState.value is FileLoadState.Loading) finishLoad(claim, FileLoadState.Idle)
             throw e
@@ -718,14 +745,17 @@ constructor(
 
     /**
      * [discardsDraft]: the user chose to lose the edits (Reload over them), so the stored draft is
-     * removed, not offered.
+     * removed, not offered. [handOver]: another app handed this file over, so once it is on screen
+     * Back returns to that app (S8-A115) — set only here, when the load has published (S8-A128).
      */
+    @Suppress("LongParameterList") // the load, and three flags of who asked
     private suspend fun loadDocumentOrThrow(
         uri: Uri,
         claim: Claim,
         policy: ReplacePolicy,
         countsAsOpen: Boolean,
         discardsDraft: Boolean,
+        handOver: Boolean,
     ) {
         // A new attempt retires the last failure's message (M-126) — one place, because this is
         // the single point every load passes through.
@@ -767,6 +797,7 @@ constructor(
             .let { if (uri == reloadingByItself) it.copy(switchToEditor = false) else it }
         when (slot.publish(claim, publication, policy)) {
             PublishOutcome.PUBLISHED -> {
+                if (handOver) _handedOverUri.value = uri
                 // Before anything suspends: from here a keystroke could start overwriting the draft.
                 // S8-A75: a confirmed Reload never looks the draft up (the lookup would reach the store
                 // before the keeper's own delete and offer the edits back); it removes it instead, and
@@ -783,7 +814,17 @@ constructor(
                 // Persist as last file + record in recents. The pointer is written only while this
                 // load is still what is on screen, so it cannot name a file the user moved away
                 // from (M-145).
-                if (slot.isLatestPublished(claim)) storage.saveLastFileUri(uri)
+                // S8-A115: only a file we can still read after a restart becomes the pointer; one
+                // opened on another app's one-off grant would fail the next cold start with a toast.
+                // A binder call, so not on Main; the claim is checked after it, so it is still current.
+                val persisted = withContext(Dispatchers.IO) { repository.hasPersistedPermission(uri) }
+                if (slot.isLatestPublished(claim)) {
+                    if (persisted) {
+                        storage.saveLastFileUri(uri)
+                    } else {
+                        storage.clearLastFileUri()
+                    }
+                }
                 storage.addRecent(RecentFile(uri, publication.document.displayName, System.currentTimeMillis()))
                 // M-177: an open the user started counts once THIS load has published. Only [open]
                 // asks, so the startup restore is not a new use; a failed, superseded or refused load
@@ -794,6 +835,7 @@ constructor(
             }
             PublishOutcome.SUPERSEDED -> finishLoad(claim, FileLoadState.Idle)
             PublishOutcome.REFUSED_DIRTY -> {
+                pendingOpenHandsOver = handOver
                 _pendingOpenUri.value = uri
                 finishLoad(claim, FileLoadState.Idle)
             }
@@ -976,9 +1018,13 @@ constructor(
     fun openFromIntent(uri: Uri) {
         val current = slot.document.value
         when {
-            current?.uri == uri -> return // already viewing this file
-            current?.dirty == true -> _pendingOpenUri.value = uri // confirm before discarding
-            else -> loadFile(uri) // IF_CLEAN: typing during the load still reaches the prompt (M-180)
+            current?.uri == uri -> _handedOverUri.value = uri // already viewing this file: handed over now
+            current?.dirty == true -> { // confirm before discarding; the hand-over waits for the load
+                pendingOpenHandsOver = true
+                _pendingOpenUri.value = uri
+            }
+            // IF_CLEAN: typing during the load still reaches the prompt (M-180).
+            else -> open(uri, ReplacePolicy.IF_CLEAN, handOver = true)
         }
     }
 
@@ -991,7 +1037,7 @@ constructor(
     fun discardAndOpenPending() {
         val uri = _pendingOpenUri.value ?: return
         _pendingOpenUri.value = null
-        open(uri, ReplacePolicy.DISCARD)
+        open(uri, ReplacePolicy.DISCARD, handOver = pendingOpenHandsOver)
     }
 
     /**
@@ -1007,6 +1053,7 @@ constructor(
     fun saveAndOpenPending(overwriteConfirmed: Boolean = false) {
         val uri = _pendingOpenUri.value ?: return
         if (asksOverwrite(OverwriteFor.OPEN_PENDING, overwriteConfirmed)) return
+        val handOver = pendingOpenHandsOver
         viewModelScope.launch {
             withWriteClaim {
                 val doc = slot.document.value
@@ -1028,7 +1075,7 @@ constructor(
                     slot.markSaved(doc.id, doc.content)
                 }
                 _pendingOpenUri.value = null
-                loadFile(uri)
+                open(uri, ReplacePolicy.IF_CLEAN, handOver = handOver)
             }
         }
     }
@@ -1065,6 +1112,9 @@ constructor(
 
     /** After a close published: nothing is loading any more, and the pointer is cleared. */
     private fun onClosed(claim: Claim) {
+        // S8-A115: once closed, a later open of the same file from our own app keeps our own Back.
+        _handedOverUri.value = null
+        _handedOverText.value = false
         loadingClaim = null
         _fileLoadState.value = FileLoadState.Idle
         viewModelScope.launch {
@@ -2259,7 +2309,16 @@ constructor(
      * Nothing is persisted — no last-file URI, no recents entry. Both are keyed by URI, and a
      * document with no file has no business appearing in a list of files you can reopen.
      */
-    fun newDocument() {
+    fun newDocument() = newDocument(text = "", shared = false)
+
+    /**
+     * S8-A115: text shared from another app (ACTION_SEND with EXTRA_TEXT and no stream) opens as a
+     * new, unsaved document holding it — marked dirty, so closing it asks before the text is lost.
+     */
+    fun newDocumentFromSharedText(text: String) = newDocument(text, shared = true)
+
+    /** [shared]: the text came from another app, so Back returns there once the document is published. */
+    private fun newDocument(text: String, shared: Boolean) {
         viewModelScope.launch {
             // Claimed BEFORE anything can suspend, so a startup restore that is still reading its
             // file claimed earlier and loses the slot, however the two finish (M-109: the restore
@@ -2276,7 +2335,12 @@ constructor(
             // a previous open failure's message is part of every publish (M-126).
             val kind = DocumentKind.fromDisplayName(NEW_DOCUMENT_NAME)
             val publication = Publication(
-                document = Document(uri = null, content = "", dirty = false, displayName = NEW_DOCUMENT_NAME),
+                document = Document(
+                    uri = null,
+                    content = text,
+                    dirty = text.isNotEmpty(),
+                    displayName = NEW_DOCUMENT_NAME,
+                ),
                 lineEnding = "LF",
                 transient = false,
                 // Always the editor, whatever the M-90 setting: a blank reader shows nothing at all.
@@ -2287,9 +2351,10 @@ constructor(
                 previewScroll = ScrollAnchor(),
                 resetEditorScroll = true,
             )
-            // IF_CLEAN: New file is offered only on the welcome screen, with nothing open, so
-            // a refusal is unreachable today; if a dirty document were ever open, it is kept.
+            // IF_CLEAN: a dirty document already open (shared text arriving over the user's own
+            // unsaved note) is kept, and so is its hand-over: the flag is set only once this publishes.
             if (slot.publish(claim, publication, ReplacePolicy.IF_CLEAN) == PublishOutcome.PUBLISHED) {
+                _handedOverText.value = shared
                 loadingClaim = null // a load still running for the restore no longer owns the screen
                 _fileLoadState.value = FileLoadState.Success
                 // M-177: Create counts as an open.
@@ -2332,14 +2397,21 @@ constructor(
         viewModelScope.launch { storage.setPdfColors(colors) }
     }
 
+    /** A fixed theme: chosen, and Follow system turned off. */
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { storage.setThemeMode(mode) }
     }
 
-    fun takePermission(uri: Uri) {
-        viewModelScope.launch {
-            repository.takePersistableUriPermission(uri)
-        }
+    fun setFollowSystemTheme() {
+        viewModelScope.launch { storage.setFollowSystemTheme(true) }
+    }
+
+    fun setConfirmExit(enabled: Boolean) {
+        viewModelScope.launch { storage.setConfirmExit(enabled) }
+    }
+
+    fun setNightTheme(mode: ThemeMode) {
+        viewModelScope.launch { storage.setNightTheme(mode) }
     }
 
     /**
@@ -2437,8 +2509,9 @@ constructor(
      * Updates exportState with progress/error. Safeguard: atomic write (no partial files).
      *
      * @param uri The SAF CREATE_DOCUMENT Uri selected by the user
+     * @param systemDark Whether the system is dark now, for a PDF that matches a Follow system theme
      */
-    fun exportPdf(uri: Uri) {
+    fun exportPdf(uri: Uri, systemDark: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val markdownContent = slot.document.value?.content
             if (markdownContent == null) {
@@ -2456,7 +2529,12 @@ constructor(
                     uri,
                     slot.renderMode.value,
                     storage.pdfColors.first(),
-                    storage.themeMode.first(),
+                    effectiveTheme(
+                        storage.themeMode.first(),
+                        storage.followSystemTheme.first(),
+                        storage.nightTheme.first(),
+                        systemDark,
+                    ),
                     // The note's own address, so its relative pictures resolve whichever mode is on screen.
                     slot.document.value?.uri,
                 )

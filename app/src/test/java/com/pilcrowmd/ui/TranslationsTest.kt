@@ -122,7 +122,8 @@ class TranslationsTest {
          * numbers everywhere ([ALL]); words that happen to be the same only in the languages named.
          */
         val IDENTICAL_OK: Map<String, Set<String>> = mapOf(
-            "app_name" to setOf(ALL), "settings_theme_amoled" to setOf(ALL),
+            "app_name" to setOf(ALL), "settings_section_general" to setOf("values-es"),
+            "settings_theme_amoled" to setOf(ALL),
             "settings_credit_fonts" to setOf(ALL), "settings_about_version" to setOf(ALL),
             "search_match_count" to setOf(ALL), "search_match_count_none" to setOf(ALL),
             "search_match_count_capped" to setOf(ALL),

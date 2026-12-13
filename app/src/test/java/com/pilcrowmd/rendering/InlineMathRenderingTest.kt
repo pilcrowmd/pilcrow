@@ -25,7 +25,8 @@ import org.robolectric.RobolectricTestRunner
  * span-level assertions flaky across the shared-JVM suite). Actual on-screen/PDF rendering of the
  * node is covered by PdfExporterTest + on-device UAT.
  *
- * Committed rules: opener `$` not followed by space/digit · closer `$` not preceded by space and not
+ * Committed rules: opener `$` not followed by space (nor by a digit unless the content holds `\`, `^`, `_`
+ * or `{`, S8-A114) · closer `$` not preceded by space and not
  * followed by a digit · closer not part of `$$` · non-empty · single-line (abort on `\n`) · `\$`
  * escapes a literal `$`.
  */
@@ -113,4 +114,18 @@ class InlineMathRenderingTest {
     @Test fun doubleDollarStillRenders() = assertMath("a \$\$y\$\$ b")
 
     @Test fun emptyOrSpacedDollarsAreLiteral() = assertNotMath("a \$ \$ b")
+
+    // --- S8-A114, issue #27: maths that starts with a digit renders when it holds a LaTeX sign ---
+
+    @Test fun issue27DigitFirstSingleDollar() = assertMath("Water with \$100\\,^\\circ\\text{C}\$.")
+
+    @Test fun issue27DoubleDollar() = assertMath("Water with \$\$100\\,^\\circ\\text{C}\$\$.")
+
+    @Test fun issue27LetterFirst() = assertMath("Water with \$n=100\\,^\\circ\\text{C}\$.")
+
+    @Test fun issue27PricesInProse() = assertNotMath("\$5 and \$10")
+
+    @Test fun issue27PriceBeforeFullStop() = assertNotMath("costs \$5.")
+
+    @Test fun issue27TwoPricesThenWord() = assertNotMath("\$100 and \$200 total")
 }
