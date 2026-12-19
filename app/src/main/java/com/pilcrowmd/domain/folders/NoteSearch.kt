@@ -31,34 +31,42 @@ data class NoteHit(val note: NoteEntry, val folders: List<String>, val tier: Mat
 /**
  * Finds notes of [root] and all its subfolders by name. Names are matched without their `.md` or
  * `.markdown` extension, without case and without accents (`Ł` finds `l`, `ß` finds `ss`). Words
- * are split at spaces, `-`, `_` and `.`. Results come by [MatchTier], then in [NaturalOrder] by
- * name without extension (`plan` before `plan B`), then by folder path; a note listed in two
- * folders comes once, where it matched best.
- * The names are folded once, here; each [find] only compares.
+ * are split at spaces, `-`, `_` and `.`. Results come by [MatchTier], then in [NaturalOrder] by name without extension
+ * (`plan` before `plan B`), then by folder path; a note listed in two folders comes once, where
+ * it matched best.
+ * The names are folded and put in order once, here; each [find] only compares.
  */
 class NoteSearch(root: FolderEntry) {
 
-    private class Indexed(val note: NoteEntry, val folders: List<String>, val name: Folded, val path: String)
+    private class Indexed(
+        val note: NoteEntry,
+        val folders: List<String>,
+        val stem: String,
+        val name: Folded,
+        val path: String,
+    )
 
+    /** Every note, in the order hits of one tier come. */
     private val notes: List<Indexed> = buildList {
         fun walk(folder: FolderEntry, folders: List<String>, foldedFolders: String) {
             for (sub in folder.folders) walk(sub, folders + sub.name, foldedFolders + fold(sub.name).text + PATH_SEP)
             for (note in folder.notes) {
-                val name = fold(note.name.substring(0, stemLength(note.name)))
-                add(Indexed(note, folders, name, foldedFolders + name.text))
+                val stem = note.name.substring(0, stemLength(note.name))
+                val name = fold(stem)
+                add(Indexed(note, folders, stem, name, foldedFolders + name.text))
             }
         }
         walk(root, emptyList(), "")
-    }
+    }.sortedWith(IN_TIER)
 
     /** The notes matching [query], best first; none for a blank query. */
     fun find(query: String): List<NoteHit> {
         val whole = fold(query).text.trim().replace(SPACES, " ")
         if (whole.isEmpty()) return emptyList()
         val words = whole.split(SEPARATORS).filter { it.isNotEmpty() }
-        return notes.mapNotNull { hitOf(it, whole, words) }
-            .sortedWith(BEST_FIRST)
-            .distinctBy { it.note.documentId }
+        val byTier = Array(MatchTier.entries.size) { mutableListOf<NoteHit>() }
+        for (entry in notes) hitOf(entry, whole, words)?.let { byTier[it.tier.ordinal] += it }
+        return byTier.flatMap { it }.distinctBy { it.note.documentId }
     }
 
     private fun hitOf(entry: Indexed, whole: String, words: List<String>): NoteHit? {
@@ -82,8 +90,7 @@ class NoteSearch(root: FolderEntry) {
         val SEPARATORS = Regex("""[\s._-]+""")
         val noteExtensions = listOf(".markdown", ".md")
 
-        val BEST_FIRST: Comparator<NoteHit> = compareBy<NoteHit> { it.tier }
-            .thenBy(NaturalOrder) { it.note.name.substring(0, stemLength(it.note.name)) }
+        val IN_TIER: Comparator<Indexed> = compareBy<Indexed, String>(NaturalOrder) { it.stem }
             .thenBy(NaturalOrder) { it.note.name }
             .thenBy(NaturalOrder) { it.folders.joinToString(PATH_SEP) }
             .thenBy { it.note.documentId }
