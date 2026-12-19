@@ -317,6 +317,15 @@
         <item quantity="many">%d de notes marquées</item>
         <item quantity="other">%d notes marquées</item>
     </plurals>
+    <string name="files_search">Rechercher des fichiers</string>
+    <string name="files_search_placeholder">Rechercher dans %1$s</string>
+    <string name="files_search_close">Fermer la recherche</string>
+    <string name="files_search_no_matches">Aucun fichier correspondant</string>
+    <plurals name="files_search_count">
+        <item quantity="one">%d fichier correspondant</item>
+        <item quantity="many">%d de fichiers correspondants</item>
+        <item quantity="other">%d fichiers correspondants</item>
+    </plurals>
     <string name="welcome_browse_folders">Mes dossiers</string>
     <string name="note_link_cannot_open">Impossible d\'ouvrir ce fichier</string>
     <string name="note_link_not_found">Note introuvable : %1$s</string>

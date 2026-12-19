@@ -607,6 +607,16 @@
         <item quantity="one">%d marked note</item>
         <item quantity="other">%d marked notes</item>
     </plurals>
+    <!-- Search in the ticked folder: the loupe button, the field's placeholder (%1$s: the folder's name), the X. -->
+    <string name="files_search">Search files</string>
+    <string name="files_search_placeholder">Search %1$s</string>
+    <string name="files_search_close">Close search</string>
+    <!-- Search results: none, and the count over the list (also said by TalkBack). -->
+    <string name="files_search_no_matches">No matching files</string>
+    <plurals name="files_search_count">
+        <item quantity="one">%d matching file</item>
+        <item quantity="other">%d matching files</item>
+    </plurals>
     <!-- The Welcome screen's way into the Files screen, and the reader menu's. -->
     <string name="welcome_browse_folders">My folders</string>
     <!-- M-160: a followed link that opens nothing (K7, K8). -->

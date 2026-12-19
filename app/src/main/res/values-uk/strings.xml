@@ -326,6 +326,16 @@
         <item quantity="many">%d позначених нотаток</item>
         <item quantity="other">%d позначеної нотатки</item>
     </plurals>
+    <string name="files_search">Пошук файлів</string>
+    <string name="files_search_placeholder">Пошук у %1$s</string>
+    <string name="files_search_close">Закрити пошук</string>
+    <string name="files_search_no_matches">Немає відповідних файлів</string>
+    <plurals name="files_search_count">
+        <item quantity="one">%d відповідний файл</item>
+        <item quantity="few">%d відповідні файли</item>
+        <item quantity="many">%d відповідних файлів</item>
+        <item quantity="other">%d відповідного файлу</item>
+    </plurals>
     <string name="welcome_browse_folders">Мої теки</string>
     <string name="note_link_cannot_open">Не вдається відкрити цей файл</string>
     <string name="note_link_not_found">Нотатку не знайдено: %1$s</string>
