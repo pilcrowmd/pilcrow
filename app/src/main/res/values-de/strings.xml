@@ -308,6 +308,14 @@
         <item quantity="one">%d markierte Notiz</item>
         <item quantity="other">%d markierte Notizen</item>
     </plurals>
+    <string name="files_search">Dateien suchen</string>
+    <string name="files_search_placeholder">In %1$s suchen</string>
+    <string name="files_search_close">Suche schließen</string>
+    <string name="files_search_no_matches">Keine passenden Dateien</string>
+    <plurals name="files_search_count">
+        <item quantity="one">%d passende Datei</item>
+        <item quantity="other">%d passende Dateien</item>
+    </plurals>
     <string name="welcome_browse_folders">Meine Ordner</string>
     <string name="note_link_cannot_open">Diese Datei kann nicht geöffnet werden</string>
     <string name="note_link_not_found">Notiz nicht gefunden: %1$s</string>

@@ -299,6 +299,13 @@
     <plurals name="files_marked_notes">
         <item quantity="other">%d 条已标记的笔记</item>
     </plurals>
+    <string name="files_search">搜索文件</string>
+    <string name="files_search_placeholder">在 %1$s 中搜索</string>
+    <string name="files_search_close">关闭搜索</string>
+    <string name="files_search_no_matches">没有匹配的文件</string>
+    <plurals name="files_search_count">
+        <item quantity="other">%d 个匹配的文件</item>
+    </plurals>
     <string name="welcome_browse_folders">我的文件夹</string>
     <string name="note_link_cannot_open">无法打开此文件</string>
     <string name="note_link_not_found">未找到笔记：%1$s</string>

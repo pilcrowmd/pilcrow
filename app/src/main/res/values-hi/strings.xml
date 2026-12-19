@@ -308,6 +308,14 @@
         <item quantity="one">%d चिह्नित नोट</item>
         <item quantity="other">%d चिह्नित नोट</item>
     </plurals>
+    <string name="files_search">फ़ाइलें खोजें</string>
+    <string name="files_search_placeholder">%1$s में खोजें</string>
+    <string name="files_search_close">खोज बंद करें</string>
+    <string name="files_search_no_matches">कोई मेल खाती फ़ाइल नहीं</string>
+    <plurals name="files_search_count">
+        <item quantity="one">%d मेल खाती फ़ाइल</item>
+        <item quantity="other">%d मेल खाती फ़ाइलें</item>
+    </plurals>
     <string name="welcome_browse_folders">मेरे फ़ोल्डर</string>
     <string name="note_link_cannot_open">यह फ़ाइल नहीं खोली जा सकती</string>
     <string name="note_link_not_found">नोट नहीं मिला: %1$s</string>

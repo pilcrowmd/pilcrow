@@ -6,6 +6,7 @@
 package com.pilcrowmd.ui.components
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,16 +29,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,14 +65,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +99,8 @@ import com.pilcrowmd.viewmodel.FolderMessage
 import com.pilcrowmd.viewmodel.FolderRowUi
 import com.pilcrowmd.viewmodel.ListingUi
 import com.pilcrowmd.viewmodel.NotesFoldersUiState
+import com.pilcrowmd.viewmodel.SearchHitUi
+import com.pilcrowmd.viewmodel.SearchResultsUi
 import kotlinx.coroutines.delay
 
 /** How long a message about a refused folder stays up, like the app's error toast. */
@@ -93,12 +114,18 @@ private val LEAD_SLOT = 20.dp
 
 private const val UNAVAILABLE_ALPHA = 0.5f
 
+/** Between the folder names of a search result's path. */
+private const val PATH_SEP = " / "
+
 /**
  * M-162b: the Files screen (spec sections 2, 3 and 3b; section 6 Android). The added folders, one
  * ticked, and the ticked folder's Markdown files as a tree with New and Updated marks. A full
  * screen like Settings; state in, events out, no logic here: the rows arrive already built.
  * [openNoteId] is the note the reader shows, which keeps the grey highlight (M8).
  * Colours come only from the token layer (Safeguard 4).
+ *
+ * Search: the loupe opens [search] (null while closed); a non-blank query shows [searchResults]
+ * as a flat list in place of the folders and the tree. Back or the X closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("LongParameterList") // a leaf screen's events
@@ -117,39 +144,75 @@ fun FilesScreen(
     onOpenNote: (String) -> Unit = {},
     onRefresh: () -> Unit = {},
     onMessageShown: () -> Unit = {},
+    search: String? = null,
+    searchResults: SearchResultsUi? = null,
+    onOpenSearch: () -> Unit = {},
+    onSearchChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
 ) {
     val c = mdColors()
     val ticked = state.folders.firstOrNull { it.selected }
+    val searching = search != null && ticked != null
+    val query = search?.takeIf { it.isNotBlank() }
+    BackHandler(enabled = searching, onBack = onCloseSearch)
+    val onRowClick: (FileRowUi) -> Unit = {
+        when {
+            it is FileRowUi.Folder -> onToggleFolder(it.documentId)
+            // The note already in the reader: back to it as it is, with no reload and
+            // no Save/Discard prompt for its own unsaved edits.
+            it.documentId == openNoteId -> onBack()
+            else -> onOpenNote(it.documentId)
+        }
+    }
+    // A folder that stops being listed while searching shows why, as the tree would.
+    val showResults = searching && query != null && state.listing is ListingUi.Loaded
+    // The tree keeps its own scroll position while results show.
+    val treeState = rememberLazyListState()
+    val resultsState = rememberLazyListState()
+    // Each new query shows its best results first.
+    LaunchedEffect(query) { if (query != null) resultsState.scrollToItem(0) }
     Box(modifier = modifier.fillMaxSize().background(c.primaryBackground)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            FilesHeader(
-                ticked = ticked,
-                onBack = onBack,
-                onAddFolder = onAddFolder,
-                onMarkAllSeen = onMarkAllSeen,
-                onRemoveFolder = onRemoveFolder,
-            )
+            if (searching) {
+                SearchHeader(ticked?.name.orEmpty(), search.orEmpty(), onSearchChange, onCloseSearch)
+            } else {
+                FilesHeader(
+                    ticked = ticked,
+                    canSearch = ticked != null && state.listing is ListingUi.Loaded,
+                    onBack = onBack,
+                    onOpenSearch = onOpenSearch,
+                    onAddFolder = onAddFolder,
+                    onMarkAllSeen = onMarkAllSeen,
+                    onRemoveFolder = onRemoveFolder,
+                )
+            }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    if (state.folders.isNotEmpty()) {
-                        item(key = "folders-label") { SectionLabel(stringResource(R.string.files_section_folders)) }
-                        items(state.folders, key = { "folder:${it.treeUri}" }) { folder ->
-                            FolderListRow(folder, onClick = { onSelectFolder(folder.treeUri) })
-                        }
-                        item(key = "files-label") { SectionLabel(stringResource(R.string.files_section_markdown)) }
+                if (showResults) {
+                    LazyColumn(state = resultsState, modifier = Modifier.fillMaxSize()) {
+                        searchItems(searchResults, openNoteId, onRowClick)
                     }
-                    listingItems(state.listing, ticked, openNoteId, onAddFolder, onFindAgain, onRemoveFolder) {
-                        when {
-                            it is FileRowUi.Folder -> onToggleFolder(it.documentId)
-                            // The note already in the reader: back to it as it is, with no reload and
-                            // no Save/Discard prompt for its own unsaved edits.
-                            it.documentId == openNoteId -> onBack()
-                            else -> onOpenNote(it.documentId)
+                } else {
+                    LazyColumn(state = treeState, modifier = Modifier.fillMaxSize()) {
+                        if (state.folders.isNotEmpty()) {
+                            item(key = "folders-label") { SectionLabel(stringResource(R.string.files_section_folders)) }
+                            items(state.folders, key = { "folder:${it.treeUri}" }) { folder ->
+                                FolderListRow(folder, onClick = { onSelectFolder(folder.treeUri) })
+                            }
+                            item(key = "files-label") { SectionLabel(stringResource(R.string.files_section_markdown)) }
                         }
+                        listingItems(
+                            state.listing,
+                            ticked,
+                            openNoteId,
+                            onAddFolder,
+                            onFindAgain,
+                            onRemoveFolder,
+                            onRowClick,
+                        )
                     }
                 }
             }
@@ -158,10 +221,13 @@ fun FilesScreen(
     }
 }
 
+@Suppress("LongParameterList") // the header's buttons
 @Composable
 private fun FilesHeader(
     ticked: FolderRowUi?,
+    canSearch: Boolean,
     onBack: () -> Unit,
+    onOpenSearch: () -> Unit,
     onAddFolder: () -> Unit,
     onMarkAllSeen: () -> Unit,
     onRemoveFolder: (Uri) -> Unit,
@@ -187,6 +253,16 @@ private fun FilesHeader(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
+        if (canSearch) {
+            IconButton(onClick = onOpenSearch) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = stringResource(R.string.files_search),
+                    tint = c.primaryText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
         IconButton(onClick = onAddFolder) {
             Icon(
                 imageVector = Icons.Outlined.CreateNewFolder,
@@ -225,15 +301,76 @@ private fun FilesHeader(
     }
 }
 
+/**
+ * The header while searching: the query field in place of the title, then the X. The field takes
+ * focus and the keyboard when it opens empty; it does not when the screen comes back to a query.
+ */
 @Composable
-private fun SectionLabel(text: String) {
+private fun SearchHeader(folderName: String, query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+    val c = mdColors()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        if (query.isEmpty()) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.padding(start = 12.dp).weight(1f).height(40.dp).focusRequester(focus),
+            textStyle = TextStyle(color = c.primaryText, fontSize = 16.sp),
+            cursorBrush = SolidColor(c.primaryText),
+            singleLine = true,
+            // Results follow each keystroke; the IME's Search key only puts the keyboard away.
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            decorationBox = { field ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(c.secondarySurface, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.files_search_placeholder, folderName),
+                            color = c.secondaryText,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    field()
+                }
+            },
+        )
+        IconButton(onClick = onClose) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = stringResource(R.string.files_search_close),
+                tint = c.primaryText,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         color = mdColors().secondaryText,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp,
-        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
+        modifier = modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
     )
 }
 
@@ -333,6 +470,31 @@ private fun LazyListScope.listingItems(
     }
 }
 
+/** Search results in place of the tree: how many, then one row per note; or why there are none. */
+private fun LazyListScope.searchItems(
+    results: SearchResultsUi?,
+    openNoteId: String?,
+    onRowClick: (FileRowUi) -> Unit,
+) {
+    // Polite live regions: TalkBack says how many notes match as the query changes.
+    val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    when {
+        results == null -> item(key = "loading") { LoadingItem() }
+        results.hits.isEmpty() -> item(key = "no-matches") {
+            MessageText(stringResource(R.string.files_search_no_matches), polite)
+        }
+        else -> {
+            item(key = "search-count") {
+                val n = results.hits.size
+                SectionLabel(pluralStringResource(R.plurals.files_search_count, n, n), polite)
+            }
+            items(results.hits, key = { "hit:${it.row.documentId}" }, contentType = { "note" }) { hit ->
+                SearchHitRow(hit, open = hit.row.documentId == openNoteId) { onRowClick(hit.row) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FolderTreeRow(row: FileRowUi.Folder, onClick: () -> Unit) {
     val c = mdColors()
@@ -376,8 +538,50 @@ private fun FolderTreeRow(row: FileRowUi.Folder, onClick: () -> Unit) {
 @Composable
 private fun NoteTreeRow(row: FileRowUi.Note, open: Boolean, onClick: () -> Unit) {
     val c = mdColors()
-    val described = noteDescription(row)
     val whenLine = row.mark?.let { mark -> row.ago?.let { whenText(mark, it) } }
+    NoteRow(row, open, noteDescription(row), onClick) {
+        Text(
+            text = row.name,
+            color = c.primaryText,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (whenLine != null) Text(text = whenLine, color = c.accent, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** A search result: the name, its matched part marked like a search match, and the folder path under it. */
+@Composable
+private fun SearchHitRow(hit: SearchHitUi, open: Boolean, onClick: () -> Unit) {
+    val c = mdColors()
+    val path = hit.folders.joinToString(PATH_SEP)
+    val name = highlighted(hit.row.name, hit.match, SpanStyle(background = c.searchHighlight))
+    val described = noteDescription(hit.row).let { if (path.isEmpty()) it else "$it, $path" }
+    NoteRow(hit.row, open, described, onClick) {
+        Text(text = name, color = c.primaryText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (path.isNotEmpty()) {
+            Text(
+                text = path,
+                color = c.secondaryText,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A note's row: its mark, the note icon, then [lines]; grey while the reader shows it (M8). */
+@Composable
+private fun NoteRow(
+    row: FileRowUi.Note,
+    open: Boolean,
+    described: String,
+    onClick: () -> Unit,
+    lines: @Composable ColumnScope.() -> Unit,
+) {
+    val c = mdColors()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -399,16 +603,15 @@ private fun NoteTreeRow(row: FileRowUi.Note, open: Boolean, onClick: () -> Unit)
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = row.name,
-                color = c.primaryText,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (whenLine != null) Text(text = whenLine, color = c.accent, fontSize = 12.sp, maxLines = 1)
-        }
+        Column(modifier = Modifier.weight(1f), content = lines)
+    }
+}
+
+/** [text] with [style] over [range], when the range lies inside it. */
+private fun highlighted(text: String, range: IntRange?, style: SpanStyle): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (range != null && range.first in text.indices && range.last in text.indices) {
+        addStyle(style, range.first, range.last + 1)
     }
 }
 
@@ -516,13 +719,13 @@ private fun LoadingItem() {
 }
 
 @Composable
-private fun MessageText(text: String) {
+private fun MessageText(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = mdColors().secondaryText,
         fontSize = 14.sp,
         textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp),
     )
 }
 

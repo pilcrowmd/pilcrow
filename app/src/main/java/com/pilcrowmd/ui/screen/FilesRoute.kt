@@ -39,6 +39,8 @@ internal fun FilesRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val search by viewModel.search.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     // The folder Find again replaces (F4); null when the picker adds a folder. Saved, so the answer
     // still goes to the right place if the activity is recreated while the picker is up.
     var findAgainFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -77,6 +79,11 @@ internal fun FilesRoute(
         onOpenNote = { id -> viewModel.noteUri(id)?.let(onOpenNote) },
         onRefresh = { viewModel.refresh(pulled = true) },
         onMessageShown = viewModel::messageShown,
+        search = search,
+        searchResults = searchResults,
+        onOpenSearch = viewModel::openSearch,
+        onSearchChange = viewModel::updateSearch,
+        onCloseSearch = viewModel::closeSearch,
     )
 }
 
