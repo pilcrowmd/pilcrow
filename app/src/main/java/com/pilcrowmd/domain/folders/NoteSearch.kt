@@ -119,8 +119,11 @@ private val PLAIN_LETTERS = mapOf(
 )
 
 /**
- * [text] in the form search compares: lower case (root locale), decomposed with its combining
- * marks dropped, and [PLAIN_LETTERS] replaced. A dropped mark joins the span of the letter before it.
+ * [text] in the form search compares, one letter with its marks at a time: lower case (root
+ * locale), its [ACCENTS] dropped, [PLAIN_LETTERS] replaced, then composed (NFC). Marks that are
+ * letters of their own script, such as Devanagari vowel signs or the kana voicing mark, stay, so
+ * `के` does not find `क` and `が` does not find `か`. Each folded char keeps the span of the letter
+ * and marks it came from.
  */
 internal fun fold(text: String): Folded {
     val out = StringBuilder(text.length)
@@ -129,11 +132,10 @@ internal fun fold(text: String): Folded {
     var n = 0
     var i = 0
     while (i < text.length) {
-        val cp = text.codePointAt(i)
-        val next = i + Character.charCount(cp)
-        val piece = foldCodePoint(cp)
+        val next = clusterEnd(text, i)
+        val piece = foldCluster(text, i, next)
         if (piece.isEmpty() && n > 0) ends[n - 1] = next
-        // A letter can fold to more chars than it had (ß, a Hangul syllable).
+        // A letter can fold to more chars than it had (ß).
         if (n + piece.length > starts.size) {
             starts = starts.copyOf(maxOf(starts.size * 2, n + piece.length))
             ends = ends.copyOf(starts.size)
@@ -151,14 +153,36 @@ internal fun fold(text: String): Folded {
 
 private const val ASCII_END = 0x80
 
-private fun foldCodePoint(cp: Int): String {
-    if (cp < ASCII_END) return cp.toChar().lowercaseChar().toString()
-    val lower = String(Character.toChars(cp)).lowercase(Locale.ROOT)
-    val bare = Normalizer.normalize(lower, Normalizer.Form.NFD)
-    return buildString {
-        for (ch in bare) {
-            if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
-            append(PLAIN_LETTERS[ch] ?: ch)
+/** The combining accent blocks: the marks Latin, Greek and Cyrillic letters carry. */
+private val ACCENTS = listOf(0x0300..0x036F, 0x1AB0..0x1AFF, 0x1DC0..0x1DFF, 0xFE20..0xFE2F)
+
+/** Hangul vowel and final jamo: they join the syllable before them, as stored decomposed. */
+private val HANGUL_TRAILING_JAMO = 0x1160..0x11FF
+
+private val MARK_TYPES = setOf(
+    Character.NON_SPACING_MARK.toInt(),
+    Character.COMBINING_SPACING_MARK.toInt(),
+    Character.ENCLOSING_MARK.toInt(),
+)
+
+/** The end of the letter at [from] and the marks after it. */
+private fun clusterEnd(text: String, from: Int): Int {
+    var end = from + Character.charCount(text.codePointAt(from))
+    while (end < text.length) {
+        val cp = text.codePointAt(end)
+        if (Character.getType(cp) !in MARK_TYPES && cp !in HANGUL_TRAILING_JAMO) break
+        end += Character.charCount(cp)
+    }
+    return end
+}
+
+private fun foldCluster(text: String, from: Int, until: Int): String {
+    if (until == from + 1 && text[from].code < ASCII_END) return text[from].lowercaseChar().toString()
+    val lower = text.substring(from, until).lowercase(Locale.ROOT)
+    val bare = buildString {
+        for (ch in Normalizer.normalize(lower, Normalizer.Form.NFD)) {
+            if (ACCENTS.none { ch.code in it }) append(PLAIN_LETTERS[ch] ?: ch)
         }
     }
+    return Normalizer.normalize(bare, Normalizer.Form.NFC)
 }

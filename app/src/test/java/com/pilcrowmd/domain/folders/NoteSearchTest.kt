@@ -135,6 +135,37 @@ class NoteSearchTest {
     }
 
     @Test
+    fun `Cyrillic and Greek accents are ignored`() {
+        val s = search("Київ.md", "Ёлка.md", "Αθήνα.md")
+        assertEquals(listOf("Київ.md"), s.names("киів"))
+        assertEquals(listOf("Ёлка.md"), s.names("елка"))
+        assertEquals(listOf("Αθήνα.md"), s.names("ΑΘΗΝΑ"))
+    }
+
+    @Test
+    fun `Devanagari vowel signs are letters, not accents`() {
+        val s = search("क.md", "के.md", "कि.md", "कुछ.md")
+        assertEquals(listOf("के.md"), s.names("के"))
+        assertEquals(emptyList<String>(), s.names("कछ"))
+        assertEquals(listOf("कुछ.md"), s.names("कुछ"))
+    }
+
+    @Test
+    fun `the kana voicing mark is part of the letter`() {
+        assertEquals(emptyList<String>(), search("か.md").names("が"))
+        assertEquals(emptyList<String>(), search("が.md").names("か"))
+        // Stored decomposed, the mark still joins its kana.
+        assertEquals(listOf("か\u3099.md"), search("か\u3099.md").names("が"))
+    }
+
+    @Test
+    fun `Hangul stored decomposed matches a query typed composed`() {
+        val s = search("\u1112\u1161\u11AB\u1100\u1173\u11AF.md")
+        assertEquals(1, s.find("한글").size)
+        assertEquals(0..5, s.find("한글").single().match)
+    }
+
+    @Test
     fun `dash, underscore, dot and spaces separate words`() {
         val s = search("trip_plan-2026.v2.md")
         assertEquals(listOf("trip_plan-2026.v2.md"), s.names("2026 trip"))
