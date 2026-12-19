@@ -146,9 +146,19 @@ class NoteSearchTest {
     @Test
     fun `the extension is not part of the name`() {
         val s = search("readme.md", "notes.MARKDOWN", "md files.md")
-        assertEquals(emptyList<String>(), s.names("readme.md"))
         assertEquals(emptyList<String>(), s.names("markdown"))
         assertEquals(listOf("md files.md"), s.names("md"))
+    }
+
+    @Test
+    fun `a query typed with the extension matches the name without it`() {
+        val s = search("readme.md", "notes.MARKDOWN", "readme 2.md")
+        assertEquals(listOf("readme.md", "readme 2.md"), s.names("readme.md"))
+        assertEquals(MatchTier.NAME_START, s.find("README.MD").first().tier)
+        assertEquals(listOf("notes.MARKDOWN"), s.names("notes.markdown"))
+        assertEquals(listOf("notes.MARKDOWN"), s.names("tes.markdown "))
+        // The extension alone is kept as typed, and no name holds it.
+        assertEquals(emptyList<String>(), s.names(".md"))
     }
 
     @Test

@@ -30,8 +30,9 @@ data class NoteHit(val note: NoteEntry, val folders: List<String>, val tier: Mat
 
 /**
  * Finds notes of [root] and all its subfolders by name. Names are matched without their `.md` or
- * `.markdown` extension, without case and without accents (`Ł` finds `l`, `ß` finds `ss`). Words
- * are split at spaces, `-`, `_` and `.`. Results come by [MatchTier], then in [NaturalOrder] by name without extension
+ * `.markdown` extension, without case and without accents (`Ł` finds `l`, `ß` finds `ss`); a
+ * query that ends in such an extension is matched without it. Words are split at spaces, `-`,
+ * `_` and `.`. Results come by [MatchTier], then in [NaturalOrder] by name without extension
  * (`plan` before `plan B`), then by folder path; a note listed in two folders comes once, where
  * it matched best.
  * The names are folded and put in order once, here; each [find] only compares.
@@ -61,7 +62,8 @@ class NoteSearch(root: FolderEntry) {
 
     /** The notes matching [query], best first; none for a blank query. */
     fun find(query: String): List<NoteHit> {
-        val whole = fold(query).text.trim().replace(SPACES, " ")
+        val folded = fold(query).text.trim().replace(SPACES, " ")
+        val whole = folded.substring(0, stemLength(folded)).trimEnd()
         if (whole.isEmpty()) return emptyList()
         val words = whole.split(SEPARATORS).filter { it.isNotEmpty() }
         val byTier = Array(MatchTier.entries.size) { mutableListOf<NoteHit>() }
