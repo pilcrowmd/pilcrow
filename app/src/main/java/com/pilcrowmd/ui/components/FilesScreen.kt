@@ -164,9 +164,13 @@ fun FilesScreen(
             else -> onOpenNote(it.documentId)
         }
     }
-    val listState = rememberLazyListState()
+    // A folder that stops being listed while searching shows why, as the tree would.
+    val showResults = searching && query != null && state.listing is ListingUi.Loaded
+    // The tree keeps its own scroll position while results show.
+    val treeState = rememberLazyListState()
+    val resultsState = rememberLazyListState()
     // Each new query shows its best results first.
-    LaunchedEffect(query) { if (query != null) listState.scrollToItem(0) }
+    LaunchedEffect(query) { if (query != null) resultsState.scrollToItem(0) }
     Box(modifier = modifier.fillMaxSize().background(c.primaryBackground)) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (searching) {
@@ -187,11 +191,12 @@ fun FilesScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    // A folder that stops being listed while searching shows why, as the tree would.
-                    if (searching && query != null && state.listing is ListingUi.Loaded) {
+                if (showResults) {
+                    LazyColumn(state = resultsState, modifier = Modifier.fillMaxSize()) {
                         searchItems(searchResults, openNoteId, onRowClick)
-                    } else {
+                    }
+                } else {
+                    LazyColumn(state = treeState, modifier = Modifier.fillMaxSize()) {
                         if (state.folders.isNotEmpty()) {
                             item(key = "folders-label") { SectionLabel(stringResource(R.string.files_section_folders)) }
                             items(state.folders, key = { "folder:${it.treeUri}" }) { folder ->

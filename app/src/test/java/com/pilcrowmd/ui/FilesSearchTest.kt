@@ -9,19 +9,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.pilcrowmd.domain.folders.FolderEntry
+import com.pilcrowmd.domain.folders.NoteEntry
+import com.pilcrowmd.domain.folders.NoteSearch
 import com.pilcrowmd.screenshot.FilesSample
 import com.pilcrowmd.ui.components.FilesScreen
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.LocalMDColors
+import com.pilcrowmd.viewmodel.FileRowUi
 import com.pilcrowmd.viewmodel.ListingUi
 import com.pilcrowmd.viewmodel.NotesFoldersUiState
+import com.pilcrowmd.viewmodel.SearchResultsUi
+import com.pilcrowmd.viewmodel.searchHitRows
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +56,7 @@ class FilesSearchTest {
         state: NotesFoldersUiState = FilesSample.loaded,
         openNoteId: String? = null,
         startSearch: String? = null,
+        resultsFor: (String?) -> SearchResultsUi? = FilesSample::resultsFor,
     ) {
         composeRule.setContent {
             var search by remember { mutableStateOf(startSearch) }
@@ -55,7 +67,7 @@ class FilesSearchTest {
                     onBack = { backs++ },
                     onOpenNote = { opened += it },
                     search = search,
-                    searchResults = FilesSample.resultsFor(search),
+                    searchResults = resultsFor(search),
                     onOpenSearch = { search = "" },
                     onSearchChange = { search = it },
                     onCloseSearch = { search = null },
@@ -153,6 +165,28 @@ class FilesSearchTest {
         composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
         composeRule.onNodeWithContentDescription("index.md").assertExists()
         assertEquals(0, backs)
+    }
+
+    @Test
+    fun the_tree_keeps_its_scroll_position_through_a_search() {
+        val names = (1..60).map { "note $it.md" }
+        val root = FolderEntry("root", "Notes", emptyList(), names.map { NoteEntry(it, it, null, null) })
+        val rows = names.map { FileRowUi.Note(it, it, depth = 0, mark = null, ago = null) }
+        val state = FilesSample.loaded.copy(listing = ListingUi.Loaded(root, emptySet(), rows = rows))
+        val search = NoteSearch(root)
+        val resultsFor = { q: String? ->
+            q?.takeIf { it.isNotBlank() }?.let { SearchResultsUi(it, searchHitRows(search.find(it), emptyMap(), 0)) }
+        }
+        show(state, resultsFor = resultsFor)
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("note 40.md"))
+
+        openAndType("note")
+        composeRule.onNodeWithContentDescription("note 1.md").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Close search").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("note 40.md").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("note 1.md").assertIsNotDisplayed()
     }
 
     @Test
