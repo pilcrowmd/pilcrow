@@ -213,6 +213,17 @@ class NoteSearchTest {
     }
 
     @Test
+    fun `runs of any spaces in names and queries count as one space`() {
+        val s = search("plan  b.md", "trip\u00A0plan.md")
+        val hit = s.find("plan b").single()
+        assertEquals(MatchTier.NAME_START, hit.tier)
+        assertEquals(0..6, hit.match)
+        assertEquals(listOf("plan  b.md"), s.names("plan\u00A0b"))
+        assertEquals(MatchTier.NAME_START, s.find("trip plan").single().tier)
+        assertEquals(listOf("trip\u00A0plan.md"), s.names("plan trip"))
+    }
+
+    @Test
     fun `the match covers the original letters of the name`() {
         val s = search("My Straße plan.md", "Café.md", "Cafe\u0301 2.md")
         assertEquals(3..8, s.find("strasse").single().match)

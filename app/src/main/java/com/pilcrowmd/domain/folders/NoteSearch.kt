@@ -62,7 +62,7 @@ class NoteSearch(root: FolderEntry) {
 
     /** The notes matching [query], best first; none for a blank query. */
     fun find(query: String): List<NoteHit> {
-        val folded = fold(query).text.trim().replace(SPACES, " ")
+        val folded = fold(query).text.trim()
         val whole = folded.substring(0, stemLength(folded)).trimEnd()
         if (whole.isEmpty()) return emptyList()
         val words = whole.split(SEPARATORS).filter { it.isNotEmpty() }
@@ -88,8 +88,9 @@ class NoteSearch(root: FolderEntry) {
     private companion object {
         /** Joins folder names in the folded path; not a word separator, so `projects/plan` finds `Projects/plan.md`. */
         const val PATH_SEP = "/"
-        val SPACES = Regex("""\s+""")
-        val SEPARATORS = Regex("""[\s._-]+""")
+
+        /** [fold] has made every space a plain one. */
+        val SEPARATORS = Regex("""[ ._-]+""")
         val noteExtensions = listOf(".markdown", ".md")
 
         val IN_TIER: Comparator<Indexed> = compareBy<Indexed, String>(NaturalOrder) { it.stem }
@@ -119,11 +120,11 @@ private val PLAIN_LETTERS = mapOf(
 )
 
 /**
- * [text] in the form search compares, one letter with its marks at a time: lower case (root
- * locale), its [ACCENTS] dropped, [PLAIN_LETTERS] replaced, then composed (NFC). Marks that are
- * letters of their own script, such as Devanagari vowel signs or the kana voicing mark, stay, so
- * `के` does not find `क` and `が` does not find `か`. Each folded char keeps the span of the letter
- * and marks it came from.
+ * [text] in the form search compares, one letter with its marks at a time: each run of spaces of
+ * any kind one plain space, lower case (root locale), its [ACCENTS] dropped, [PLAIN_LETTERS]
+ * replaced, then composed (NFC). Marks that are letters of their own script, such as Devanagari
+ * vowel signs or the kana voicing mark, stay, so `के` does not find `क` and `が` does not find `か`.
+ * Each folded char keeps the span of the letter and marks it came from.
  */
 internal fun fold(text: String): Folded {
     val out = StringBuilder(text.length)
@@ -133,7 +134,9 @@ internal fun fold(text: String): Folded {
     var i = 0
     while (i < text.length) {
         val next = clusterEnd(text, i)
-        val piece = foldCluster(text, i, next)
+        var piece = foldCluster(text, i, next)
+        // A run of spaces folds to one.
+        if (piece == " " && n > 0 && out[n - 1] == ' ') piece = ""
         if (piece.isEmpty() && n > 0) ends[n - 1] = next
         // A letter can fold to more chars than it had (ß).
         if (n + piece.length > starts.size) {
@@ -177,7 +180,9 @@ private fun clusterEnd(text: String, from: Int): Int {
 }
 
 private fun foldCluster(text: String, from: Int, until: Int): String {
-    if (until == from + 1 && text[from].code < ASCII_END) return text[from].lowercaseChar().toString()
+    val cp = text.codePointAt(from)
+    if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) return " "
+    if (until == from + 1 && cp < ASCII_END) return text[from].lowercaseChar().toString()
     val lower = text.substring(from, until).lowercase(Locale.ROOT)
     val bare = buildString {
         for (ch in Normalizer.normalize(lower, Normalizer.Form.NFD)) {
