@@ -114,6 +114,8 @@ class FilesSearchTest {
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
         composeRule.onNodeWithText("Search Notes").assertExists()
         composeRule.onNodeWithText("My folders").assertDoesNotExist()
+        // The X is the one close control; system Back is the other way out.
+        composeRule.onNodeWithContentDescription("Back").assertDoesNotExist()
         // Nothing typed yet: the tree stays.
         composeRule.onNodeWithContentDescription("index.md").assertExists()
     }

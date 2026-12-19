@@ -320,18 +320,10 @@ private fun SearchHeader(folderName: String, query: String, onQueryChange: (Stri
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = stringResource(R.string.files_back),
-                tint = c.primaryText,
-                modifier = Modifier.size(22.dp),
-            )
-        }
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f).height(40.dp).focusRequester(focus),
+            modifier = Modifier.padding(start = 12.dp).weight(1f).height(40.dp).focusRequester(focus),
             textStyle = TextStyle(color = c.primaryText, fontSize = 16.sp),
             cursorBrush = SolidColor(c.primaryText),
             singleLine = true,
