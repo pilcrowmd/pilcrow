@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 pleree
+
+package com.pilcrowmd.domain.folders
+
+import java.text.Normalizer
+import java.util.Locale
+
+/** How well a note's name matched a search, best first. */
+enum class MatchTier {
+    /** The name starts with the whole query. */
+    NAME_START,
+
+    /** The name holds the whole query. */
+    NAME,
+
+    /** The name holds every word of the query, in any order. */
+    WORDS,
+
+    /** The folder path and name together hold every word of the query. */
+    PATH_WORDS,
+}
+
+/**
+ * A note [NoteSearch] found. [folders]: the names of the folders from the searched one (left out)
+ * down to the note's own, empty for a note at the top. [match]: the part of [NoteEntry.name] that
+ * holds the whole query, for [MatchTier.NAME_START] and [MatchTier.NAME]; null otherwise.
+ */
+data class NoteHit(val note: NoteEntry, val folders: List<String>, val tier: MatchTier, val match: IntRange?)
+
+/**
+ * Finds notes of [root] and all its subfolders by name. Names are matched without their `.md` or
+ * `.markdown` extension, without case and without accents (`Ł` finds `l`, `ß` finds `ss`). Words
+ * are split at spaces, `-`, `_` and `.`. Results come by [MatchTier], then in [NaturalOrder] by
+ * name without extension (`plan` before `plan B`), then by folder path; a note listed in two
+ * folders comes once, where it matched best.
+ * The names are folded once, here; each [find] only compares.
+ */
+class NoteSearch(root: FolderEntry) {
+
+    private class Indexed(val note: NoteEntry, val folders: List<String>, val name: Folded, val path: String)
+
+    private val notes: List<Indexed> = buildList {
+        fun walk(folder: FolderEntry, folders: List<String>, foldedFolders: String) {
+            for (sub in folder.folders) walk(sub, folders + sub.name, foldedFolders + fold(sub.name).text + PATH_SEP)
+            for (note in folder.notes) {
+                val name = fold(note.name.substring(0, stemLength(note.name)))
+                add(Indexed(note, folders, name, foldedFolders + name.text))
+            }
+        }
+        walk(root, emptyList(), "")
+    }
+
+    /** The notes matching [query], best first; none for a blank query. */
+    fun find(query: String): List<NoteHit> {
+        val whole = fold(query).text.trim().replace(SPACES, " ")
+        if (whole.isEmpty()) return emptyList()
+        val words = whole.split(SEPARATORS).filter { it.isNotEmpty() }
+        return notes.mapNotNull { hitOf(it, whole, words) }
+            .sortedWith(BEST_FIRST)
+            .distinctBy { it.note.documentId }
+    }
+
+    private fun hitOf(entry: Indexed, whole: String, words: List<String>): NoteHit? {
+        val at = entry.name.text.indexOf(whole)
+        val tier = when {
+            at == 0 -> MatchTier.NAME_START
+            at > 0 -> MatchTier.NAME
+            words.isEmpty() -> return null
+            words.all { it in entry.name.text } -> MatchTier.WORDS
+            words.all { it in entry.path } -> MatchTier.PATH_WORDS
+            else -> return null
+        }
+        val match = if (at >= 0) entry.name.originalRange(at, at + whole.length) else null
+        return NoteHit(entry.note, entry.folders, tier, match)
+    }
+
+    private companion object {
+        /** Joins folder names in the folded path; not a word separator, so `projects/plan` finds `Projects/plan.md`. */
+        const val PATH_SEP = "/"
+        val SPACES = Regex("""\s+""")
+        val SEPARATORS = Regex("""[\s._-]+""")
+        val noteExtensions = listOf(".markdown", ".md")
+
+        val BEST_FIRST: Comparator<NoteHit> = compareBy<NoteHit> { it.tier }
+            .thenBy(NaturalOrder) { it.note.name.substring(0, stemLength(it.note.name)) }
+            .thenBy(NaturalOrder) { it.note.name }
+            .thenBy(NaturalOrder) { it.folders.joinToString(PATH_SEP) }
+            .thenBy { it.note.documentId }
+
+        /** The length of [name] without its note extension (L1). */
+        fun stemLength(name: String): Int {
+            val lower = name.lowercase(Locale.ROOT)
+            val ext = noteExtensions.firstOrNull { lower.endsWith(it) && lower.length > it.length }
+            return name.length - (ext?.length ?: 0)
+        }
+    }
+}
+
+/** A folded text, and for each of its chars the span of the original text it came from. */
+internal class Folded(val text: String, private val starts: IntArray, private val ends: IntArray) {
+    /** The original span of the folded chars [from] until [until]. */
+    fun originalRange(from: Int, until: Int): IntRange = starts[from] until ends[until - 1]
+}
+
+/** Letters Unicode decomposition leaves whole, written as their plain Latin match. */
+private val PLAIN_LETTERS = mapOf(
+    'ł' to "l", 'ø' to "o", 'đ' to "d", 'ð' to "d", 'ħ' to "h", 'ŧ' to "t", 'ı' to "i",
+    'ß' to "ss", 'æ' to "ae", 'œ' to "oe", 'þ' to "th", 'ς' to "σ",
+)
+
+/**
+ * [text] in the form search compares: lower case (root locale), decomposed with its combining
+ * marks dropped, and [PLAIN_LETTERS] replaced. A dropped mark joins the span of the letter before it.
+ */
+internal fun fold(text: String): Folded {
+    val out = StringBuilder(text.length)
+    var starts = IntArray(text.length)
+    var ends = IntArray(text.length)
+    var n = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val next = i + Character.charCount(cp)
+        val piece = foldCodePoint(cp)
+        if (piece.isEmpty() && n > 0) ends[n - 1] = next
+        // A letter can fold to more chars than it had (ß, a Hangul syllable).
+        if (n + piece.length > starts.size) {
+            starts = starts.copyOf(maxOf(starts.size * 2, n + piece.length))
+            ends = ends.copyOf(starts.size)
+        }
+        for (ch in piece) {
+            out.append(ch)
+            starts[n] = i
+            ends[n] = next
+            n++
+        }
+        i = next
+    }
+    return Folded(out.toString(), starts.copyOf(n), ends.copyOf(n))
+}
+
+private const val ASCII_END = 0x80
+
+private fun foldCodePoint(cp: Int): String {
+    if (cp < ASCII_END) return cp.toChar().lowercaseChar().toString()
+    val lower = String(Character.toChars(cp)).lowercase(Locale.ROOT)
+    val bare = Normalizer.normalize(lower, Normalizer.Form.NFD)
+    return buildString {
+        for (ch in bare) {
+            if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
+            append(PLAIN_LETTERS[ch] ?: ch)
+        }
+    }
+}
