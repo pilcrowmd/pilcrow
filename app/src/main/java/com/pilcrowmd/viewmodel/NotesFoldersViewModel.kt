@@ -13,6 +13,7 @@ import com.pilcrowmd.domain.folders.FolderIdentity
 import com.pilcrowmd.domain.folders.FolderLabels
 import com.pilcrowmd.domain.folders.NoteMark
 import com.pilcrowmd.domain.folders.NoteMarks
+import com.pilcrowmd.domain.folders.NoteSearch
 import com.pilcrowmd.domain.folders.OwnSave
 import com.pilcrowmd.domain.folders.SeenRecord
 import com.pilcrowmd.domain.folders.shownOpenFolderIds
@@ -25,6 +26,7 @@ import com.pilcrowmd.storage.NotesFolderStore
 import com.pilcrowmd.storage.expandedKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,13 +36,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -98,7 +103,7 @@ data class NotesFoldersUiState(
  * listed, and listed again on refresh and, while watching, when the folder changes (L6). Each
  * listing updates the New and Updated marks (section 3b), dated by [clock].
  */
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 // One function per event of the Files screen; built from its sources and the timings tests shorten.
 @Suppress("TooManyFunctions", "LongParameterList")
 class NotesFoldersViewModel(
@@ -120,6 +125,7 @@ class NotesFoldersViewModel(
     private val listRequests = MutableStateFlow(0)
     private val message = MutableStateFlow<FolderMessage?>(null)
     private val pulled = MutableStateFlow(false)
+    private val searchQuery = MutableStateFlow<String?>(null)
     private val marks = NoteMarksKeeper(marksStore, clock, computeDispatcher)
     private val expandedEdits = Mutex()
     private var watchJob: Job? = null
@@ -143,7 +149,18 @@ class NotesFoldersViewModel(
     }.flowOn(computeDispatcher)
         .stateIn(viewModelScope, SharingStarted.Eagerly, NotesFoldersUiState(emptyList(), ListingUi.Loading, null))
 
+    /** The search field's text; null while search is closed. Closed again when the tick moves. */
+    val search: StateFlow<String?> = searchQuery.asStateFlow()
+
+    /**
+     * The ticked folder's notes found for [search], worked out again for each new query and listing;
+     * null while search is closed, its text is blank, or the folder is not listed.
+     */
+    val searchResults: StateFlow<SearchResultsUi?> = searchResultsFlow(computeDispatcher)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
+        viewModelScope.launch { selected.drop(1).collect { searchQuery.value = null } }
         // M4: the app's own save sets the note's new baseline, so it never reads as Updated.
         // S8-A46: and the provider's later date for that save is taken in too (Drive sets it ~8 s on).
         viewModelScope.launch { savedDocuments.collect { noteSeen(it, ownSave = true) } }
@@ -305,6 +322,32 @@ class NotesFoldersViewModel(
 
     fun messageShown() {
         message.value = null
+    }
+
+    /** Opens the search field, empty, or leaves the open one as it is. */
+    fun openSearch() {
+        searchQuery.update { it ?: "" }
+    }
+
+    fun updateSearch(query: String) {
+        searchQuery.update { open -> open?.let { query } }
+    }
+
+    fun closeSearch() {
+        searchQuery.value = null
+    }
+
+    /** The names are folded once per listing ([NoteSearch]); each query then only compares. */
+    private fun searchResultsFlow(dispatcher: CoroutineDispatcher): Flow<SearchResultsUi?> {
+        var index: Pair<FolderEntry, NoteSearch>? = null
+        return combine(searchQuery, uiState) { query, state -> query to (state.listing as? ListingUi.Loaded) }
+            .mapLatest { (query, loaded) ->
+                if (query.isNullOrBlank() || loaded == null) return@mapLatest null
+                val search = index?.takeIf { it.first === loaded.root }?.second
+                    ?: NoteSearch(loaded.root).also { index = loaded.root to it }
+                SearchResultsUi(query, searchHitRows(search.find(query), loaded.marks, clock()))
+            }
+            .flowOn(dispatcher)
     }
 
     /**
