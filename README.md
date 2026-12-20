@@ -45,6 +45,32 @@ that looks designed rather than dumped.
   No accounts, no ads, no analytics, no telemetry, no crash reporting, and no internet permission:
   the app cannot connect to the internet. Free software under the GPL.
 
+## Tablets
+
+PilcrowMD 1.1.7 makes room for a tablet screen:
+
+- **Files beside the note.** In landscape, the file panel stays next to the open note, so you can
+  pick the next file without closing the one you are reading.
+- **Files button in portrait.** In portrait, the note uses the full width, and a toolbar button
+  shows the file panel.
+- **Reading width.** Settings > Reading width offers Narrow, Medium and Wide (Medium is the
+  default). The text column keeps its width when you change Reading text size, so a smaller size
+  fits more words on a line. Phones are unchanged.
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screenshots/tablet-two-pane-dark.png" width="400" alt="Tablet in landscape: the file panel beside the open note"><br><sub>Landscape: the file panel beside the open note</sub></td>
+    <td align="center" width="50%"><img src="docs/screenshots/tablet-reading-width-wide.png" width="400" alt="The same note with Reading width set to Wide"><br><sub>The same note with Reading width set to Wide</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/screenshots/tablet-portrait-files-open.png" width="300" alt="Tablet in portrait with the file panel open"><br><sub>Portrait: the file panel opened from the toolbar</sub></td>
+  </tr>
+</table>
+
+</div>
+
 ## Features
 
 - **Full GitHub-Flavored Markdown** – headings, emphasis, lists, task lists, blockquotes, tables,
@@ -52,6 +78,11 @@ that looks designed rather than dumped.
 - **Native syntax highlighting** for fenced code blocks, with a one-tap copy button.
 - **LaTeX math** – inline (`$…$` or `$$…$$`) and block `$$…$$`, rendered as crisp native bitmaps
   (no WebView). Single-`$` parsing is currency-aware, so `$5 and $10` stays plain text.
+- **File panel** – with no file open, the app shows three tabs: Recent (the last 30 files you
+  opened), Favorites and My folders. Each action is a button with a short label: Open file and
+  New file on Recent, Add folder on My folders, New file here inside a folder. Swipe a Recent row
+  left to remove it, with Undo.
+- **Favorites** – star a file from the reader's toolbar or with the star on any row.
 - **Reader + source editor** – toggle between a polished reader and a real code editor with
   Markdown highlighting, a line-number gutter, and soft wrap.
 - **In-document search** with match highlighting and next/previous navigation.
@@ -65,15 +96,21 @@ that looks designed rather than dumped.
 - **Open file name** – a small line above the text names the open file, and for a note inside a
   folder you added, the folders it sits in.
 - **YAML frontmatter** rendered as a tidy metadata card.
-- **Export to PDF** – paginated and print-styled, on white pages.
+- **Unsaved changes at a glance** – in Edit mode, the Save icon takes the accent colour while the
+  file has unsaved edits.
+- **Export to PDF** – paginated and print-styled, on white pages. A long list, table or code block
+  continues on the next page instead of leaving most of a page blank after a heading.
 - **Three themes** – a default dark theme, a true-black AMOLED theme and a warm-cream light theme.
 - **Per-file memory** – reopens your last file at the position you left it; keeps a recents list.
 - **Crash recovery** – while you type, a private copy of your edits is kept on the phone; if the app
   is closed or crashes before you save, it offers to put your text back the next time you open the
   file.
+- **Four reading fonts** – Classic, Book, Modern and Roboto. Roboto is bundled with the app, so it
+  looks the same on every phone. Classic has its own Polish, Cyrillic and Greek letters and common
+  maths signs, so they match the text around them.
 - **Adjustable type** – independent font scaling for reader and editor.
-- **Eight languages** – English, German, French, Spanish, Chinese (Simplified), Italian, Ukrainian and
-  Hindi. Pick one under Settings, Language, or let the app follow your phone.
+- **Nine languages** – English, German, French, Spanish, Chinese (Simplified), Italian, Ukrainian,
+  Hindi and Polish. Pick one under Settings, Language, or let the app follow your phone.
 - **Mermaid diagrams, offline** – drawn on the phone, following the app's theme, and in
   PDF exports too. Nothing is sent anywhere. See [why there is a WebView](#why-there-is-a-webview-and-only-one).
 - **Graceful by design** – unsupported syntax, and any diagram that cannot be drawn, degrade to
@@ -95,7 +132,7 @@ that looks designed rather than dumped.
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05-editor-dark.png" width="190" alt="Source editor with line numbers"><br><sub>Source editor with line numbers</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/06-pdf-export.png" width="190" alt="Exporting the document to PDF"><br><sub>Exporting the document to PDF</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07-mermaid-dark.png" width="190" alt="Mermaid diagrams, drawn offline"><br><sub>Mermaid diagrams, drawn offline</sub></td>
-    <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/08-welcome.png" width="190" alt="Home screen with recent files"><br><sub>Home screen with recent files</sub></td>
+    <td width="25%"></td>
   </tr>
 </table>
 
