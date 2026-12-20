@@ -13,6 +13,7 @@ import com.pilcrowmd.domain.model.DocumentKind
 import com.pilcrowmd.domain.model.EditorSupport
 import com.pilcrowmd.domain.model.HeadingNode
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.RenderMode
 import com.pilcrowmd.domain.model.SearchMatches
 import com.pilcrowmd.domain.model.ThemeMode
@@ -549,6 +550,10 @@ constructor(
     val pdfColors: StateFlow<PdfColors> = storage.pdfColors
         .stateIn(viewModelScope, SharingStarted.Eagerly, PdfColors.LIGHT_FOR_PRINTING)
 
+    /** S8-A159: the tablet reader's text column. */
+    val readingWidth: StateFlow<ReadingWidth> = storage.readingWidth
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReadingWidth.MEDIUM)
+
     /**
      * M-162a: where the Open and Save pickers start. The newest recent file that still has a
      * permission (recents are newest first), whose folder the system picker opens; null when no
@@ -647,6 +652,9 @@ constructor(
 
     fun loadFile(uri: Uri) = open(uri, ReplacePolicy.IF_CLEAN)
 
+    /** S8-A143 T9: open the note New file here has just made, in the editor, whatever "open in edit mode" says. */
+    fun openNewNote(uri: Uri) = open(uri, ReplacePolicy.IF_CLEAN, inEditor = true)
+
     /**
      * Open a file chosen via the SAF picker. Persists read/write **before** loading so the transient
      * check inside [loadDocument] reflects the just-granted write permission — a separate
@@ -660,14 +668,20 @@ constructor(
      * Every explicit open. The claim is taken HERE, before anything suspends, so the order of claims
      * is the order the user asked (M-109).
      */
-    private fun open(uri: Uri, policy: ReplacePolicy, takePermission: Boolean = false, handOver: Boolean = false) {
+    private fun open(
+        uri: Uri,
+        policy: ReplacePolicy,
+        takePermission: Boolean = false,
+        handOver: Boolean = false,
+        inEditor: Boolean = false,
+    ) {
         val claim = slot.claim()
         _lastFileNotReopened.value = false
         reloadingByItself = null // an open the user started is never "updated by another app"
         viewModelScope.launch {
             restoreJob.cancel()
             if (takePermission) repository.takePersistableUriPermission(uri)
-            loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver)
+            loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver, inEditor = inEditor)
         }
     }
 
@@ -719,7 +733,7 @@ constructor(
      * load did finish, so there is nothing to tell the user, but a swallowed throw with no trace at
      * all is how a persistence bug stays invisible.
      */
-    @Suppress("TooGenericExceptionCaught", "LongParameterList") // the load, and three flags of who asked
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // the load, and four flags of who asked
     private suspend fun loadDocument(
         uri: Uri,
         claim: Claim,
@@ -727,9 +741,10 @@ constructor(
         countsAsOpen: Boolean = false,
         discardsDraft: Boolean = false,
         handOver: Boolean = false,
+        inEditor: Boolean = false,
     ) {
         try {
-            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft, handOver)
+            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft, handOver, inEditor)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             if (_fileLoadState.value is FileLoadState.Loading) finishLoad(claim, FileLoadState.Idle)
             throw e
@@ -748,7 +763,7 @@ constructor(
      * removed, not offered. [handOver]: another app handed this file over, so once it is on screen
      * Back returns to that app (S8-A115) — set only here, when the load has published (S8-A128).
      */
-    @Suppress("LongParameterList") // the load, and three flags of who asked
+    @Suppress("LongParameterList") // the load, and four flags of who asked
     private suspend fun loadDocumentOrThrow(
         uri: Uri,
         claim: Claim,
@@ -756,6 +771,7 @@ constructor(
         countsAsOpen: Boolean,
         discardsDraft: Boolean,
         handOver: Boolean,
+        inEditor: Boolean = false,
     ) {
         // A new attempt retires the last failure's message (M-126) — one place, because this is
         // the single point every load passes through.
@@ -792,9 +808,8 @@ constructor(
         // published, and — unless the user chose Discard — only if the document on screen has no
         // unsaved edits. Text typed while this load ran is never replaced silently (M-180): the
         // load stands down and the existing Save/Discard prompt asks instead.
-        // S8-A90: a reload by itself never moves the reader into the editor ("open in edit mode").
-        val publication = prepareLoad(uri, content, notUtf8 = !file.isUtf8)
-            .let { if (uri == reloadingByItself) it.copy(switchToEditor = false) else it }
+        // Who decides the editor, S8-A90 and S8-A143 T9: see [withEditorChoice].
+        val publication = prepareLoad(uri, content, notUtf8 = !file.isUtf8).withEditorChoice(uri, inEditor)
         when (slot.publish(claim, publication, policy)) {
             PublishOutcome.PUBLISHED -> {
                 if (handOver) _handedOverUri.value = uri
@@ -840,6 +855,16 @@ constructor(
                 finishLoad(claim, FileLoadState.Idle)
             }
         }
+    }
+
+    /**
+     * S8-A90: a reload by itself never moves the reader into the editor ("open in edit mode").
+     * S8-A143 T9: a note just made by New file here ([inEditor]) always opens to be written.
+     */
+    private fun Publication.withEditorChoice(uri: Uri, inEditor: Boolean): Publication = when {
+        inEditor -> copy(switchToEditor = true)
+        uri == reloadingByItself -> copy(switchToEditor = false)
+        else -> this
     }
 
     /**
@@ -2395,6 +2420,10 @@ constructor(
 
     fun setPdfColors(colors: PdfColors) {
         viewModelScope.launch { storage.setPdfColors(colors) }
+    }
+
+    fun setReadingWidth(width: ReadingWidth) {
+        viewModelScope.launch { storage.setReadingWidth(width) }
     }
 
     /** A fixed theme: chosen, and Follow system turned off. */

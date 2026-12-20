@@ -39,6 +39,49 @@ internal fun FilesRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val picker = rememberNotesFolderPicker(viewModel)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    LifecycleStartEffect(viewModel) {
+        viewModel.startWatching()
+        onStopOrDispose { viewModel.stopWatching() }
+    }
+    val openNoteId = remember(openDocumentUri, state) { viewModel.openNoteId(openDocumentUri) }
+    FilesScreen(
+        state = state,
+        modifier = modifier,
+        openNoteId = openNoteId,
+        onBack = onClose,
+        onAddFolder = picker::add,
+        onSelectFolder = viewModel::select,
+        onRemoveFolder = viewModel::remove,
+        onFindAgain = picker::findAgain,
+        onMarkAllSeen = viewModel::markAllSeen,
+        onToggleFolder = viewModel::toggleExpanded,
+        onOpenNote = { id -> viewModel.noteUri(id)?.let(onOpenNote) },
+        onRefresh = { viewModel.refresh(pulled = true) },
+        onMessageShown = viewModel::messageShown,
+    )
+}
+
+/** The notes-folder picker: [add] a folder, or pick where a lost one went ([findAgain], F4). */
+internal class NotesFolderPicker(private val launch: () -> Unit, private val setFindAgainFor: (Uri?) -> Unit) {
+    fun add() {
+        setFindAgainFor(null)
+        launch()
+    }
+
+    fun findAgain(old: Uri) {
+        setFindAgainFor(old)
+        launch()
+    }
+}
+
+/**
+ * The folder picker of the Files screen and (S8-A143 T7) of the file panel's My folders tab, its
+ * answer going to [viewModel]: a new folder, or the one Find again replaces.
+ */
+@Composable
+internal fun rememberNotesFolderPicker(viewModel: NotesFoldersViewModel): NotesFolderPicker {
     // The folder Find again replaces (F4); null when the picker adds a folder. Saved, so the answer
     // still goes to the right place if the activity is recreated while the picker is up.
     var findAgainFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -51,33 +94,7 @@ internal fun FilesRoute(
             else -> viewModel.onFolderPicked(tree)
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
-    LifecycleStartEffect(viewModel) {
-        viewModel.startWatching()
-        onStopOrDispose { viewModel.stopWatching() }
-    }
-    val openNoteId = remember(openDocumentUri, state) { viewModel.openNoteId(openDocumentUri) }
-    FilesScreen(
-        state = state,
-        modifier = modifier,
-        openNoteId = openNoteId,
-        onBack = onClose,
-        onAddFolder = {
-            findAgainFor = null
-            picker.launch(null)
-        },
-        onSelectFolder = viewModel::select,
-        onRemoveFolder = viewModel::remove,
-        onFindAgain = { old ->
-            findAgainFor = old.toString()
-            picker.launch(null)
-        },
-        onMarkAllSeen = viewModel::markAllSeen,
-        onToggleFolder = viewModel::toggleExpanded,
-        onOpenNote = { id -> viewModel.noteUri(id)?.let(onOpenNote) },
-        onRefresh = { viewModel.refresh(pulled = true) },
-        onMessageShown = viewModel::messageShown,
-    )
+    return remember(picker) { NotesFolderPicker({ picker.launch(null) }, { findAgainFor = it?.toString() }) }
 }
 
 /**

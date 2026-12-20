@@ -47,6 +47,19 @@ internal object DocumentFolders {
         )
     }
 
+    /**
+     * S8-A142 T4: the name of the folder a file sits in, for a file-panel row ("Notes · opened 2 h"),
+     * or null when the ID does not say (other providers, Downloads `msf:` IDs, the top of a volume).
+     */
+    fun folderNameOf(authority: String?, documentId: String): String? {
+        val path = when (authority) {
+            EXTERNAL_STORAGE -> documentId.substringAfter(':', missingDelimiterValue = "")
+            DOWNLOADS -> if (documentId.startsWith(RAW_PREFIX)) documentId.removePrefix(RAW_PREFIX) else ""
+            else -> ""
+        }
+        return path.substringBeforeLast('/', missingDelimiterValue = "").substringAfterLast('/').ifEmpty { null }
+    }
+
     /** A `raw:` path straight inside a volume's `Download/` is the one Downloads case we can place. */
     private fun downloadsFolder(documentId: String, sdkInt: Int): Folder? {
         if (!documentId.startsWith(RAW_PREFIX)) return null

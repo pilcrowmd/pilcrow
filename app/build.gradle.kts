@@ -44,14 +44,19 @@ android {
         applicationId = "com.pilcrowmd"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.1.6"
+        versionCode = 26
+        versionName = "1.1.7"
         // M-174: the release-prep date, bumped in the same edit as versionName (docs/PUBLISHING.md
         // step 1). File content, never the build clock or git, so every builder produces the same
         // bytes (F-Droid). ReleasePrepDateTest fails if it is not later than the previous release.
-        val releasePrepDate = "2026-12-13"
+        val releasePrepDate = "2026-12-20"
         LocalDate.parse(releasePrepDate) // a malformed date fails the build
         buildConfigField("String", "RELEASE_PREP_DATE", "\"$releasePrepDate\"")
+        // S8-A139: the file panel (spec cofounder/file-panel.md) replaces the Welcome screen. S8-A148 T13
+        // (the flip): on in every build, release included; -Ppilcrow.filePanel=false builds the Welcome
+        // screen again. Revert of the flip = `!= "false"` back to `== "true"` on the next line.
+        val filePanel = findProperty("pilcrow.filePanel") != "false"
+        buildConfigField("boolean", "FILE_PANEL", filePanel.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -130,6 +135,9 @@ android {
         // (the renderer inflates real TextViews/RecyclerView and bundled OFL fonts).
         unitTests {
             isIncludeAndroidResources = true
+            // S8-A139: tells FilePanelTest what the build was asked for (empty: nothing), so its flag
+            // check also holds in a build run with -Ppilcrow.filePanel=false.
+            all { it.systemProperty("pilcrow.filePanel", findProperty("pilcrow.filePanel")?.toString().orEmpty()) }
         }
     }
 }

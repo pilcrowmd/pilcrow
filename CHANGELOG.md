@@ -7,6 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-20
+
+### Added
+
+- **Roboto reading font (#39).** Settings, Reading font now offers Roboto beside Classic, Book and Modern, and shows the four as a 2 x 2 grid. Roboto is bundled with the app, so it looks the same on every phone. Code stays in JetBrains Mono, and PDF export is unchanged.
+- **Polish.** The app is now available in Polish. It follows the phone's language, or pick Polski in Settings > Language.
+- **A new start screen: the file panel.** With no file open, the app now shows three tabs instead of the Welcome screen: **Recent** (the last 30 files you opened, up from 8), **Favorites** (files you star from the reader's toolbar or with the star on any row) and **My folders** (the folders you added; open one to browse it a level at a time). Each action is a button with an icon and a short label beside it: **Open file** (one tap opens the file picker) and **New file** on Recent, **Add folder** on My folders, and **New file here** inside a folder. At the end of Recent, "Can't see your file? Browse all files" opens the file picker too. An empty tab shows a picture of how it looks once you use it. Closing a note brings you back to where you opened it, and Back steps out of a folder before it leaves the app. On a tablet in landscape the panel stays beside the open note; in portrait a toolbar button shows it. Each row reads the same in every tab: file icon, name, "folder · opened 2 h ago" and a star that adds or removes it from Favorites in one tap. Swipe a Recent row left to remove it, with Undo; the first time Recent has a file, a one-time tip shows the swipe. The tab's name sits under the top bar, and the bottom bar's selected label is easier to read. Every tab, row, star and action has TalkBack labels, in all nine languages (#42).
+- **Reading width on tablets.** Settings > Reading width offers Narrow, Medium and Wide; Medium is the default. The text column now keeps its width when you change Reading text size, so a smaller size fits more words on a line instead of narrowing the column. Phones are unchanged.
+
+### Changed
+
+- **In Edit mode, Save shows unsaved changes by its colour.** While the file has unsaved edits (its name ends in "*"), the Save icon takes the theme's accent colour, and TalkBack reads "Save, unsaved changes". With nothing to save, and while saving, it looks as before (#12).
+
+### Fixed
+
+- **The Classic reading font has the letters it was missing.** Classic, the default reading font and the font of PDF export, now includes Polish letters such as ą, ł and ż, Cyrillic, Greek and common maths signs, drawn in its own style. Before, the phone filled these in from another font, so they did not match the text around them. The letters Classic already had are unchanged. Because the font file is changed, it is now named Pilcrow Serif, as its licence asks; in the app it is still called Classic.
+- **PDF export no longer leaves most of a page blank after a heading.** A list, paragraph, table or code block that does not fit in the rest of a page now starts on that page and continues on the next, cut between two lines, instead of moving whole to the next page. A heading still moves to the next page when not even the first line under it fits, so a page never ends on a heading (#43).
+
 ## [1.1.6] - 2026-12-13
 
 ### Added
@@ -654,7 +672,8 @@ The first release: the initial v1 feature set.
 - No accounts, analytics, ads, or telemetry. The reading path makes no network requests by default;
   cloud Mermaid rendering is the only optional networked feature and is off by default.
 
-[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.7...HEAD
+[1.1.7]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.3...v1.1.4

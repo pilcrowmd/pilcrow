@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.ui.components.SettingsScreen
 import com.pilcrowmd.ui.theme.AmoledColorScheme
@@ -108,6 +109,28 @@ class SettingsScreenshotTest(private val themeMode: ThemeMode) {
         drainMainLooper()
         composeRule.onRoot().captureRoboImage(
             filePath = "src/test/screenshots/settings_about_release_month_${suffix()}.png",
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    /**
+     * S8-A159: Reading width beside Reading text size, as a tablet with the file panel sees it (a phone does
+     * not show it: every other golden here is a phone and keeps its look). A NEW golden.
+     */
+    @Test
+    @Config(qualifiers = "w800dp-h1600dp-night-xhdpi")
+    fun settingsReadingWidthTablet() {
+        val scheme = colorScheme()
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize().background(scheme.primaryBackground)) {
+                CompositionLocalProvider(LocalMDColors provides scheme) {
+                    SettingsScreen(appVersion = "1.0.0", showReadingWidth = true, readingWidth = ReadingWidth.MEDIUM)
+                }
+            }
+        }
+        drainMainLooper()
+        composeRule.onRoot().captureRoboImage(
+            filePath = "src/test/screenshots/settings_reading_width_tablet_${suffix()}.png",
             roborazziOptions = roborazziOptions,
         )
     }

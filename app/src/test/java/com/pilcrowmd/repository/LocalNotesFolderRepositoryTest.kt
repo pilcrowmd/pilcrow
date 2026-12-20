@@ -76,8 +76,6 @@ class LocalNotesFolderRepositoryTest {
         override fun documentUri(treeUri: Uri, documentId: String): Uri =
             DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
 
-        override fun describe(uri: Uri): NoteFile? = null
-
         override fun rootId(treeUri: Uri): String = DocumentsContract.getTreeDocumentId(treeUri)
 
         override fun displayName(treeUri: Uri, documentId: String): String? = names[documentId]
@@ -91,6 +89,38 @@ class LocalNotesFolderRepositoryTest {
         }
 
         override fun documentStats(documentUri: Uri): DocumentStats? = null
+
+        // S8-A143 T9: a provider that makes and deletes files in [children].
+        val made = mutableMapOf<Uri, Pair<String, String>>() // document URI to (folder ID, name made)
+        val deleted = CopyOnWriteArrayList<Uri>()
+        var refuseCreate = false
+        var nameUnreadable = false
+        val mimeTypes = CopyOnWriteArrayList<String>()
+
+        /** What the provider makes of a name; the name itself by default. */
+        var providerName: (String) -> String = { it }
+
+        override fun canWrite(treeUri: Uri): Boolean =
+            (grants[treeUri] ?: 0) and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+
+        override fun createDocument(treeUri: Uri, parentId: String, mimeType: String, displayName: String): Uri? {
+            mimeTypes += mimeType
+            if (refuseCreate) return null
+            val name = providerName(displayName)
+            val id = "$parentId/$name"
+            children[parentId] = children[parentId].orEmpty() + TreeChild(id, name, false, 1L, 0L)
+            return documentUri(treeUri, id).also { made[it] = parentId to name }
+        }
+
+        override fun deleteDocument(documentUri: Uri): Boolean {
+            val (parentId, name) = made.remove(documentUri) ?: return false
+            children[parentId] = children[parentId].orEmpty().filterNot { it.name == name }
+            deleted += documentUri
+            return true
+        }
+
+        override fun describe(uri: Uri): NoteFile? =
+            if (nameUnreadable) null else made[uri]?.let { NoteFile(it.second, 0L) }
     }
 
     private class MemoryStore : NotesFolderStore {
@@ -124,6 +154,10 @@ class LocalNotesFolderRepositoryTest {
     private val top = treeOf("primary:Journal")
     private val drive = treeOf("acc=1;doc=9", DRIVE)
 
+    /** A "Notes" folder in phone storage whose read and write grant is held. */
+    private fun held(uri: Uri, parentHint: String) =
+        NotesFolder(uri, "Notes", parentHint, available = true, storage = IN_PHONE, writable = true)
+
     private fun child(id: String, name: String, folder: Boolean = false) =
         TreeChild(id, name, folder, lastModified = 1_000L, size = 42L)
 
@@ -141,7 +175,7 @@ class LocalNotesFolderRepositoryTest {
     fun `adding a folder lists it and keeps read and write access`() = runBlocking {
         val result = repo.add(work)
 
-        val expected = NotesFolder(work, "Notes", parentHint = "Work", available = true)
+        val expected = held(work, "Work")
         assertEquals(AddFolderResult.Added(expected), result)
         assertEquals(listOf(expected), repo.folders.first())
         val rw = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -161,6 +195,111 @@ class LocalNotesFolderRepositoryTest {
         assertEquals("Journal", folders[0].name) // no display name: the last part of the ID
     }
 
+    private fun namesIn(folderId: String) = tree.children[folderId].orEmpty().map { it.name }
+
+    @Test
+    fun `S8-A143 T9 - a new note is made in the folder asked for`() = runBlocking {
+        repo.add(work)
+
+        val result = repo.createNote(work, "primary:Work/Notes/sub", "trip.md")
+
+        val uri = DocumentsContract.buildDocumentUriUsingTree(work, "primary:Work/Notes/sub/trip.md")
+        assertEquals(NewNoteResult.Created(uri), result)
+        assertEquals(listOf("c.md", "trip.md"), namesIn("primary:Work/Notes/sub"))
+        assertTrue("the folder says it is writable", repo.folders.first().single().writable)
+        assertEquals("made as Markdown", listOf("text/markdown"), tree.mimeTypes.toList())
+        assertEquals("a cloud folder still loading is waited for", true, tree.waitedWhileLoading.last())
+    }
+
+    @Test
+    fun `S8-A143 T9 - Safeguard 1 - a file whose name cannot be read back is deleted again`() = runBlocking {
+        repo.add(work)
+        tree.nameUnreadable = true
+
+        assertEquals(NewNoteResult.Failed, repo.createNote(work, "primary:Work/Notes", "trip.md"))
+        assertEquals("no file left behind", listOf("b.md", "sub", "a.md"), namesIn("primary:Work/Notes"))
+        assertEquals(1, tree.deleted.size)
+    }
+
+    @Test
+    fun `S8-A143 T9 - a name already there, in any capitals, is refused and nothing is made`() = runBlocking {
+        repo.add(work)
+
+        assertEquals(NewNoteResult.NameTaken, repo.createNote(work, "primary:Work/Notes", "A.MD"))
+        assertEquals(listOf("b.md", "sub", "a.md"), namesIn("primary:Work/Notes"))
+        assertTrue(tree.made.isEmpty())
+    }
+
+    @Test
+    fun `S8-A143 T9 - a read-only folder makes nothing`() = runBlocking {
+        repo.add(work)
+        tree.grants[work] = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+        assertEquals(NewNoteResult.ReadOnly, repo.createNote(work, "primary:Work/Notes", "trip.md"))
+        assertTrue(tree.made.isEmpty())
+        assertFalse(repo.folders.first().single().writable)
+    }
+
+    @Test
+    fun `S8-A143 T9 - Safeguard 1 - a file the provider makes under another name is deleted again`() = runBlocking {
+        repo.add(work)
+        tree.providerName = { it.replace(':', '_') } // as Android's own storage does with a FAT-invalid character
+
+        assertEquals(NewNoteResult.Failed, repo.createNote(work, "primary:Work/Notes", "a:b.md"))
+        assertEquals("no file left behind", listOf("b.md", "sub", "a.md"), namesIn("primary:Work/Notes"))
+        assertEquals(1, tree.deleted.size)
+    }
+
+    @Test
+    fun `S8-A143 T9 - a provider that makes nothing, or a folder that cannot be read, fails cleanly`() = runBlocking {
+        repo.add(work)
+        tree.refuseCreate = true
+        assertEquals(NewNoteResult.Failed, repo.createNote(work, "primary:Work/Notes", "trip.md"))
+        tree.refuseCreate = false
+        assertEquals(NewNoteResult.Failed, repo.createNote(work, "primary:Work/Gone", "trip.md"))
+        assertTrue(tree.made.isEmpty())
+        assertEquals(listOf("b.md", "sub", "a.md"), namesIn("primary:Work/Notes"))
+    }
+
+    @Test
+    fun `S8-A143 T7 - a grant lost meanwhile shows on a recheck, with nothing listed`() = runBlocking {
+        repo.add(work)
+        val seen = CopyOnWriteArrayList<Boolean>()
+        val watching = launch(Dispatchers.IO) { repo.folders.collect { list -> seen += list.single().available } }
+        withTimeout(5_000) { while (seen.isEmpty()) delay(10) }
+        tree.grants.remove(work)
+
+        repo.recheckGrants()
+
+        withTimeout(5_000) { while (seen.last()) delay(10) }
+        assertEquals(listOf(true, false), seen.distinct())
+        watching.cancel()
+    }
+
+    @Test
+    fun `S8-A143 T7 - a lost folder picked again under the same URI shows as available at once`() = runBlocking {
+        repo.add(work)
+        tree.grants.remove(work)
+        val seen = CopyOnWriteArrayList<Boolean>()
+        val watching = launch(Dispatchers.IO) { repo.folders.collect { list -> seen += list.single().available } }
+        withTimeout(5_000) { while (seen.isEmpty()) delay(10) }
+        assertFalse(seen.last())
+
+        repo.add(work)
+
+        withTimeout(5_000) { while (!seen.last()) delay(10) }
+        watching.cancel()
+    }
+
+    @Test
+    fun `S8-A143 T7 - each folder says which storage it is on`() = runBlocking {
+        repo.add(work)
+        repo.add(treeOf("1234-ABCD:Notes"))
+        repo.add(drive)
+
+        assertEquals(listOf("Internal storage", "SD card", "Drive"), repo.folders.first().map { it.storage })
+    }
+
     @Test
     fun `adding the same folder again under another URI string ticks the existing entry`() = runBlocking {
         repo.add(work)
@@ -169,7 +308,10 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.add(sameFolder)
 
-        assertEquals(AddFolderResult.AlreadyListed(NotesFolder(work, "Notes", "Work", available = true)), result)
+        assertEquals(
+            AddFolderResult.AlreadyListed(held(work, "Work")),
+            result,
+        )
         assertEquals(listOf(work), repo.folders.first().map { it.treeUri })
         assertFalse("no second grant", sameFolder in tree.grants)
     }
@@ -183,8 +325,11 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.add(sameFolder)
 
-        assertEquals(AddFolderResult.AlreadyListed(NotesFolder(sameFolder, "Notes", "Work", available = true)), result)
-        assertEquals(listOf(NotesFolder(sameFolder, "Notes", "Work", available = true)), repo.folders.first())
+        assertEquals(
+            AddFolderResult.AlreadyListed(held(sameFolder, "Work")),
+            result,
+        )
+        assertEquals(listOf(held(sameFolder, "Work")), repo.folders.first())
         assertTrue(sameFolder in tree.grants)
     }
 
@@ -196,7 +341,10 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.add(work)
 
-        assertEquals(AddFolderResult.AlreadyListed(NotesFolder(work, "Notes", "Work", available = false)), result)
+        assertEquals(
+            AddFolderResult.AlreadyListed(NotesFolder(work, "Notes", "Work", available = false, IN_PHONE)),
+            result,
+        )
         assertFalse(repo.folders.first().single().available)
     }
 
@@ -238,7 +386,10 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.findAgain(old = work, picked = homeAgain)
 
-        assertEquals(AddFolderResult.AlreadyListed(NotesFolder(home, "Notes", "Home", available = true)), result)
+        assertEquals(
+            AddFolderResult.AlreadyListed(held(home, "Home")),
+            result,
+        )
         assertEquals(listOf(work, home), repo.folders.first().map { it.treeUri })
         assertTrue("nothing released", tree.released.isEmpty())
     }
@@ -253,7 +404,7 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.findAgain(old = home, picked = moved)
 
-        assertEquals(AddFolderResult.Added(NotesFolder(moved, "Notes", "Archive", available = true)), result)
+        assertEquals(AddFolderResult.Added(held(moved, "Archive")), result)
         assertEquals(listOf(work, moved, drive), repo.folders.first().map { it.treeUri })
         assertEquals(listOf(home), tree.released)
         assertEquals(moved, store.selectedFolder.value)
@@ -280,7 +431,7 @@ class LocalNotesFolderRepositoryTest {
 
         val result = repo.findAgain(old = treeOf("primary:Gone"), picked = home)
 
-        assertEquals(AddFolderResult.Added(NotesFolder(home, "Notes", "Home", available = true)), result)
+        assertEquals(AddFolderResult.Added(held(home, "Home")), result)
         assertEquals(listOf(work, home), repo.folders.first().map { it.treeUri })
         assertEquals(home, store.selectedFolder.value)
     }
@@ -359,5 +510,6 @@ class LocalNotesFolderRepositoryTest {
     private companion object {
         const val STORAGE = "com.android.externalstorage.documents"
         const val DRIVE = "com.google.android.apps.docs.storage"
+        const val IN_PHONE = "Internal storage"
     }
 }

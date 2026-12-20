@@ -82,6 +82,8 @@ internal class ReaderHarness(
             override val folderAccessRepository: FolderAccessRepository = mockk(relaxed = true)
             override val notesFolderRepository: com.pilcrowmd.repository.NotesFolderRepository = mockk(relaxed = true)
             override val notesFolderStore: com.pilcrowmd.storage.NotesFolderStore = mockk(relaxed = true)
+            override val favoritesStore: com.pilcrowmd.storage.FavoritesStore = mockk(relaxed = true)
+            override val fileAliases = com.pilcrowmd.storage.FileAliases.NONE
             override val noteMarksStore: com.pilcrowmd.storage.NoteMarksStore = mockk(relaxed = true)
             override val noteLinkRepository: com.pilcrowmd.repository.NoteLinkRepository = mockk(relaxed = true)
             override val savedDocuments = kotlinx.coroutines.flow.emptyFlow<Uri>()

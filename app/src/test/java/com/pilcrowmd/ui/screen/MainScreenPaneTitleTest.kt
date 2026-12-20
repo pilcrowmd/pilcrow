@@ -46,8 +46,9 @@ import java.io.IOException
 /**
  * M-309: the screen TalkBack announces as the document opens is the pane title on MainScreen's
  * content box: "Reader, <file>" or "Editor, <file>", and none while no document is open (the
- * Welcome screen names itself). Composed with the real [MainScreen], so a title placed on the wrong
- * node, or left on after the document closes, fails it.
+ * home screen names itself: the file panel since S8-A148, Welcome with the flag off). Composed
+ * with the real [MainScreen], so a title placed on the wrong node, or left on after the document
+ * closes, fails it.
  *
  * The load is awaited on the state it publishes, not read on the line after.
  */
@@ -158,7 +159,11 @@ class MainScreenPaneTitleTest {
         val vm = viewModel()
         composeMainScreen(vm)
         compose.waitForIdle()
-        assertEquals("no document: only the Welcome screen names itself", listOf("PilcrowMD"), paneTitles())
+        assertEquals(
+            "no document: only the home screen (the file panel since S8-A148) names itself",
+            listOf("PilcrowMD"),
+            paneTitles(),
+        )
 
         vm.loadFile(aUri)
         awaitTrue("A never finished loading") {

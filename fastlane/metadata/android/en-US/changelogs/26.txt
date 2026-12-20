@@ -1,0 +1,6 @@
+- New start screen with three tabs: Recent (your last 30 files), Favorites and My folders. Labelled buttons: Open file, New file, Add folder.
+- Tablets: the files stay beside the note in landscape. New: Settings > Reading width.
+- New language: Polish.
+- New reading font: Roboto.
+- Edit mode: Save takes the accent colour while there are unsaved changes.
+- PDF export: no more half-empty pages after a heading.

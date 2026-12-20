@@ -21,16 +21,20 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Toc
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
@@ -53,6 +57,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.pilcrowmd.R
 import com.pilcrowmd.ui.theme.DISABLED_ACTION_ALPHA
@@ -85,6 +90,8 @@ fun PilcrowToolbar(
     isSaving: Boolean = false,
     // GitHub #19: Save is greyed out while there is nothing to save, Undo and Redo while there is no step.
     saveEnabled: Boolean = true,
+    // GitHub #12 (a): the open document has unsaved edits (the state that ends the file name in "*").
+    unsaved: Boolean = false,
     onUndo: (() -> Unit)? = null,
     onRedo: (() -> Unit)? = null,
     undoRedo: UndoRedoState = UndoRedoState(canUndo = true, canRedo = true),
@@ -97,6 +104,14 @@ fun PilcrowToolbar(
     onOpenFiles: (() -> Unit)? = null,
     // S8-A43: told when the ⋮ menu opens or closes, so full-screen reading keeps the bar while it is open.
     onMenuOpenChanged: (Boolean) -> Unit = {},
+    // S8-A142 T6: the Favorites star, Read mode only. Null: no star (file panel off, or a file with no
+    // place on the device yet). True: the open file is in Favorites.
+    starred: Boolean? = null,
+    onToggleStar: () -> Unit = {},
+    // S8-A144 T11: the Files button at the start of the bar, a tablet in portrait only. Null: no button.
+    // [panelShown] is whether the panel is beside the document now; the button then hides it.
+    panelShown: Boolean = false,
+    onTogglePanel: (() -> Unit)? = null,
 ) {
     val c = mdColors()
     Column(
@@ -115,7 +130,10 @@ fun PilcrowToolbar(
         ) {
             // One mode button (left): shows the action, not the state. Read mode offers Edit, Edit mode
             // offers Read; long-press shows the same word.
-            ModeButton(currentMode = currentMode, onModeSelected = onModeSelected)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PanelAction(panelShown = panelShown, onToggle = onTogglePanel)
+                ModeButton(currentMode = currentMode, onModeSelected = onModeSelected)
+            }
 
             // Actions (right): Search + Contents, then Save (Edit only) or PDF export (Read only), Undo + Redo,
             // overflow, Close.
@@ -125,6 +143,9 @@ fun PilcrowToolbar(
             // set fits on a phone width with a 42dp tap target and Close (X) is pinned at the far right.
             // Search and TOC now work in both READER and EDITOR modes.
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (starred != null && currentMode == ViewMode.READER) {
+                    StarAction(starred = starred, onToggle = onToggleStar, enabled = !isSaving)
+                }
                 ActionIcon(
                     icon = Icons.Outlined.Search,
                     contentDescription = stringResource(R.string.toolbar_search),
@@ -141,17 +162,18 @@ fun PilcrowToolbar(
                 if (currentMode == ViewMode.EDITOR) {
                     ActionIcon(
                         icon = Icons.Outlined.Save,
-                        contentDescription = if (isSaving) {
-                            stringResource(R.string.toolbar_saving)
-                        } else {
-                            stringResource(R.string.toolbar_save)
+                        contentDescription = when {
+                            isSaving -> stringResource(R.string.toolbar_saving)
+                            unsaved -> stringResource(R.string.toolbar_save_unsaved)
+                            else -> stringResource(R.string.toolbar_save)
                         },
                         onClick = onSave,
                         enabled = !isSaving && saveEnabled,
-                        tint = if (isSaving) {
-                            c.secondaryText
-                        } else {
-                            c.primaryText
+                        // GitHub #12 (a): unsaved edits show in the accent, in every theme.
+                        tint = when {
+                            isSaving -> c.secondaryText
+                            unsaved -> c.accent
+                            else -> c.primaryText
                         },
                     )
                 }
@@ -213,6 +235,24 @@ fun PilcrowToolbar(
 }
 
 /**
+ * S8-A144 T11: the Files button at the start of the bar: shows the file panel beside the open file, or
+ * hides it again, and says which in its label. Nothing when [onToggle] is null. In the accent while the
+ * panel is shown. Never disabled, not even during a save: it touches no file, as Back's hide does not.
+ */
+@Composable
+private fun PanelAction(panelShown: Boolean, onToggle: (() -> Unit)?) {
+    if (onToggle == null) return
+    ActionIcon(
+        icon = Icons.AutoMirrored.Outlined.ViewSidebar,
+        contentDescription = stringResource(
+            if (panelShown) R.string.file_panel_hide_files else R.string.file_panel_show_files,
+        ),
+        onClick = onToggle,
+        tint = if (panelShown) mdColors().accent else mdColors().primaryText,
+    )
+}
+
+/**
  * The single Reader/Editor switch. It shows the action it performs: [Icons.Outlined.EditNote] "Edit"
  * in Read mode, [Icons.AutoMirrored.Outlined.MenuBook] "Read" in Edit mode. A [MODE_BUTTON_WIDTH] by
  * [MODE_BUTTON_HEIGHT] button, so its whole 48 by 48dp touch area lies inside the bar, with a
@@ -243,6 +283,31 @@ private fun ModeButton(currentMode: ViewMode, onModeSelected: (ViewMode) -> Unit
                 modifier = Modifier.size(MODE_ICON_SIZE),
             )
         }
+    }
+}
+
+/**
+ * S8-A142 T6: the star that keeps the open file in Favorites (tap again removes it). A toggle for
+ * TalkBack: it says "Favorite" and the state, "In Favorites" or "Not in Favorites". Filled in the
+ * accent when on, an outline in the toolbar colour when off.
+ */
+@Composable
+private fun StarAction(starred: Boolean, onToggle: () -> Unit, enabled: Boolean) {
+    val c = mdColors()
+    val state = stringResource(if (starred) R.string.file_panel_star_on else R.string.file_panel_star_off)
+    IconToggleButton(
+        checked = starred,
+        onCheckedChange = { onToggle() },
+        enabled = enabled,
+        modifier = Modifier.size(42.dp).semantics { stateDescription = state },
+    ) {
+        val tint = if (starred) c.accent else c.primaryText
+        Icon(
+            imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+            contentDescription = stringResource(R.string.toolbar_favorite),
+            tint = if (enabled) tint else tint.copy(alpha = DISABLED_ACTION_ALPHA),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

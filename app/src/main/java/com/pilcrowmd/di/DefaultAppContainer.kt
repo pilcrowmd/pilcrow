@@ -5,6 +5,7 @@ package com.pilcrowmd.di
 
 import android.content.Context
 import android.net.Uri
+import com.pilcrowmd.BuildConfig
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
@@ -31,12 +32,21 @@ import com.pilcrowmd.repository.ProviderDocumentTree
 import com.pilcrowmd.repository.SaveReportingFileRepository
 import com.pilcrowmd.storage.AppCompatLanguageStore
 import com.pilcrowmd.storage.AppLanguageStore
+import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileAliases
+import com.pilcrowmd.storage.LocalFavoritesStore
 import com.pilcrowmd.storage.LocalNoteMarksStore
 import com.pilcrowmd.storage.LocalNotesFolderStore
+import com.pilcrowmd.storage.LocalPanelHintStore
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.storage.MediaStoreFileAliases
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.PackageManagerProviderLabels
+import com.pilcrowmd.storage.PanelHintStore
+import com.pilcrowmd.storage.ProviderLabels
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.storage.recentCapFor
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -70,7 +80,11 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
      * Built from applicationContext, safe for retained ViewModels.
      */
     override val storageManager: StorageManager by lazy {
-        LocalStorageManager(appContext)
+        // S8-A139 T3: the file panel's Recent tab holds 30; Welcome keeps its 8.
+        LocalStorageManager(
+            appContext,
+            maxRecents = recentCapFor(BuildConfig.FILE_PANEL),
+        )
     }
 
     /**
@@ -121,6 +135,18 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
     override val notesFolderStore: NotesFolderStore by lazy {
         LocalNotesFolderStore(appContext)
     }
+
+    override val favoritesStore: FavoritesStore by lazy {
+        LocalFavoritesStore(appContext)
+    }
+
+    override val fileAliases: FileAliases by lazy {
+        MediaStoreFileAliases(appContext)
+    }
+
+    override val panelHintStore: PanelHintStore by lazy { LocalPanelHintStore(appContext) }
+
+    override val providerLabels: ProviderLabels by lazy { PackageManagerProviderLabels(appContext.packageManager) }
 
     override val noteMarksStore: NoteMarksStore by lazy {
         LocalNoteMarksStore(appContext)

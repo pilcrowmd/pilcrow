@@ -11,7 +11,30 @@ import kotlinx.coroutines.flow.Flow
  * An added notes folder. [available] is false once Android no longer lists a persisted read grant
  * for [treeUri] (revoked, or the source app is gone): the list shows it greyed, with Find again (F4).
  */
-data class NotesFolder(val treeUri: Uri, val name: String, val parentHint: String?, val available: Boolean)
+data class NotesFolder(
+    val treeUri: Uri,
+    val name: String,
+    val parentHint: String?,
+    val available: Boolean,
+    /** S8-A143 T7: the storage the folder is on ("Internal storage", "SD card", "Drive"); null when unknown. */
+    val storage: String? = null,
+    /** S8-A143 T9: the kept grant includes write, so a new note can be made in the folder. */
+    val writable: Boolean = false,
+)
+
+/** S8-A143 T9: what came of making a new note in a folder. */
+sealed interface NewNoteResult {
+    data class Created(val uri: Uri) : NewNoteResult
+
+    /** A file of that name (in any capitalisation) is already in the folder. */
+    data object NameTaken : NewNoteResult
+
+    /** The folder's grant is read only. */
+    data object ReadOnly : NewNoteResult
+
+    /** The provider made no file, or not the one asked for (which was then deleted). */
+    data object Failed : NewNoteResult
+}
 
 sealed interface AddFolderResult {
     data class Added(val folder: NotesFolder) : AddFolderResult
@@ -35,8 +58,10 @@ sealed interface FolderListing {
 
 /**
  * M-162b: the notes folders the user added (spec section 2) and their notes (section 3). Read
- * only: nothing here writes, renames or deletes a file.
+ * only, but for one write (S8-A143 T9): [createNote] makes a new, empty note, and deletes it again
+ * only when it is not the one asked for. Nothing here renames a file or deletes one the user has.
  */
+@Suppress("TooManyFunctions") // one abstraction for the added folders; splitting it would split the grant logic
 interface NotesFolderRepository {
     /** The added folders in the order added, each with whether its grant still holds. */
     val folders: Flow<List<NotesFolder>>
@@ -51,6 +76,21 @@ interface NotesFolderRepository {
      * tick. Refused when [picked] is another folder already in the list.
      */
     suspend fun findAgain(old: Uri, picked: Uri): AddFolderResult
+
+    /**
+     * S8-A143 T7: look at each folder's grant again, so [folders] says at once which ones lost it.
+     * A listing does this too; this is for when nothing gets listed.
+     */
+    fun recheckGrants()
+
+    /**
+     * S8-A143 T9: a new, empty note [fileName] in the folder [folderId] of [treeUri], off the main
+     * thread. Refused when the grant is read only or a file of that name (in any capitalisation) is
+     * already there. Safeguard 1: a file the provider makes under another name (one that appeared
+     * meanwhile, or characters it does not take) is deleted again, so no file is left that the user
+     * did not ask for.
+     */
+    suspend fun createNote(treeUri: Uri, folderId: String, fileName: String): NewNoteResult
 
     /** L1-L5, off the main thread (L7). */
     suspend fun list(treeUri: Uri): FolderListing

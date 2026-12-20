@@ -73,7 +73,7 @@ internal fun topLevelBlocksForMode(
     renderMode: com.pilcrowmd.domain.model.RenderMode,
 ): List<org.commonmark.node.Node> {
     if (renderMode != com.pilcrowmd.domain.model.RenderMode.PLAIN) return parseTopLevelBlocks(markwon, content)
-    // No reader cap: the PDF paginates whole blocks, so a forced seam would leave half-empty pages, and
+    // No reader cap: the PDF cuts a long block between its lines itself (#43), so it needs no seam, and
     // it lays out off the main thread, so a long line is printed whole (S8-A61).
     val document = com.pilcrowmd.rendering.PlainTextBlocks.build(
         content,
@@ -351,23 +351,17 @@ internal class PdfContentLayoutBuilder(
     }
 
     /**
-     * Streaming Pass 1: Measure block bounds WITHOUT holding all views in memory.
-     * Iterates each pre-parsed top-level block, inflates/measures/releases it, and returns the
-     * (top, bottom) Y-bounds for each block relative to a root LinearLayout at y=0.
-     *
-     * @param markwon The Markwon renderer
-     * @param nodes Pre-parsed top-level blocks (see [parseTopLevelBlocks])
-     * @param pageContentWidthPx Page content width (exactly)
-     * @param fontScale Font scale multiplier
-     * @return List of (top, bottom) Y-bounds in pixels for each top-level block
+     * Streaming Pass 1: measures each pre-parsed top-level block (one live view at a time) and returns
+     * its (top, bottom) Y-bounds relative to a root LinearLayout at y=0, where it may be cut between
+     * pages, and whether it is a heading, for pagination (issue #43). See [measureBlockBounds].
      */
-    fun measureBlockBounds(
+    fun measurePrintBlocks(
         markwon: Markwon,
         nodes: List<org.commonmark.node.Node>,
         pageContentWidthPx: Int,
         fontScale: Float,
-    ): List<Pair<Int, Int>> {
-        val bounds = mutableListOf<Pair<Int, Int>>()
+    ): List<PrintBlock> {
+        val bounds = mutableListOf<PrintBlock>()
         var currentY = 0
         diagrams.clear() // A new export: Pass 1 always runs first.
         measuringPictures = true
@@ -375,13 +369,17 @@ internal class PdfContentLayoutBuilder(
             // Replicate vertical LinearLayout stacking: each child's top/bottom includes its layout
             // margins (LinearLayout does not collapse margins). Omitting them would lose the inter-block
             // spacing the on-screen path has and shift every block, breaking print fidelity + pagination.
-            forEachBlock(ParseSpec(markwon, nodes, pageContentWidthPx, fontScale)) { _, _, blockView ->
+            forEachBlock(ParseSpec(markwon, nodes, pageContentWidthPx, fontScale)) { _, node, blockView ->
                 val lp = blockView.layoutParams as? ViewGroup.MarginLayoutParams
                 val topMargin = lp?.topMargin ?: 0
                 val bottomMargin = lp?.bottomMargin ?: 0
                 val top = currentY + topMargin
                 val bottom = top + blockView.measuredHeight
-                bounds.add(top to bottom)
+                val heading = node is org.commonmark.node.Heading
+                // A heading is never cut: one that wraps onto two lines moves whole (#43).
+                val breaks = if (heading) IntArray(0) else lineBreaksOf(blockView)
+                for (i in breaks.indices) breaks[i] += top
+                bounds.add(PrintBlock(top, bottom, breaks, keepWithNext = heading))
                 currentY = bottom + bottomMargin
             }
         } finally {
@@ -631,3 +629,21 @@ private fun plainTextEntry(context: android.content.Context, fontScale: Float, s
         SearchHighlight(),
         scheme,
     )
+
+/**
+ * Streaming Pass 1: Measure block bounds WITHOUT holding all views in memory.
+ * Iterates each pre-parsed top-level block, inflates/measures/releases it, and returns the
+ * (top, bottom) Y-bounds for each block relative to a root LinearLayout at y=0.
+ *
+ * @param markwon The Markwon renderer
+ * @param nodes Pre-parsed top-level blocks (see [parseTopLevelBlocks])
+ * @param pageContentWidthPx Page content width (exactly)
+ * @param fontScale Font scale multiplier
+ * @return List of (top, bottom) Y-bounds in pixels for each top-level block
+ */
+internal fun PdfContentLayoutBuilder.measureBlockBounds(
+    markwon: Markwon,
+    nodes: List<org.commonmark.node.Node>,
+    pageContentWidthPx: Int,
+    fontScale: Float,
+): List<Pair<Int, Int>> = measurePrintBlocks(markwon, nodes, pageContentWidthPx, fontScale).map { it.top to it.bottom }

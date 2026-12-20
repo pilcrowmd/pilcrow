@@ -1,0 +1,6 @@
+- Nowy ekran startowy z trzema kartami: Ostatnie (30 ostatnich plików), Ulubione i Moje foldery. Przyciski z podpisami: Otwórz plik, Nowy plik, Dodaj folder.
+- Tablety: w poziomie pliki zostają obok notatki. Nowe ustawienie: Szerokość tekstu w czytniku.
+- Aplikacja jest teraz dostępna po polsku.
+- Nowa czcionka do czytania: Roboto.
+- Edycja: Zapisz ma kolor akcentu, gdy są niezapisane zmiany.
+- Eksport do PDF: koniec z w połowie pustymi stronami po nagłówku.

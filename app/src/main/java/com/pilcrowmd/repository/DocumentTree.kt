@@ -92,6 +92,18 @@ interface DocumentTree {
      */
     fun documentAnswer(documentUri: Uri): StatsAnswer =
         documentStats(documentUri)?.let { StatsAnswer.Known(it) } ?: StatsAnswer.Unknown
+
+    /** S8-A143 T9: whether the kept grant on [treeUri] includes write (a read-only provider's does not). */
+    fun canWrite(treeUri: Uri): Boolean = false
+
+    /**
+     * S8-A143 T9: a new, empty document [displayName] of type [mimeType] in the folder [parentId] of
+     * [treeUri]. Its URI, or null when the provider made none. The provider may change the name.
+     */
+    fun createDocument(treeUri: Uri, parentId: String, mimeType: String, displayName: String): Uri? = null
+
+    /** S8-A143 T9: deletes [documentUri]; false when the provider did not. */
+    fun deleteDocument(documentUri: Uri): Boolean = false
 }
 
 /** A document's last-modified time and size; each null when the provider does not give it. */
@@ -238,6 +250,24 @@ class ProviderDocumentTree(
             cursor.unregisterContentObserver(observer)
             cursor.close()
         }
+    }
+
+    override fun canWrite(treeUri: Uri): Boolean =
+        resolver.persistedUriPermissions.any { it.uri == treeUri && it.isWritePermission }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // a provider fails in several ways: nothing made
+    override fun createDocument(treeUri: Uri, parentId: String, mimeType: String, displayName: String): Uri? = try {
+        val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
+        DocumentsContract.createDocument(resolver, parent, mimeType, displayName)
+    } catch (e: Exception) {
+        null
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // a provider fails in several ways: not deleted
+    override fun deleteDocument(documentUri: Uri): Boolean = try {
+        DocumentsContract.deleteDocument(resolver, documentUri)
+    } catch (e: Exception) {
+        false
     }
 
     override fun documentStats(documentUri: Uri): DocumentStats? =

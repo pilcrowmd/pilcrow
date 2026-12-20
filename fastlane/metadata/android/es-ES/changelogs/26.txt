@@ -1,0 +1,6 @@
+- Nueva pantalla de inicio con tres pestañas: Recientes (los últimos 30 archivos), Favoritos y Mis carpetas. Botones con texto: Abrir archivo, Nuevo archivo, Añadir carpeta.
+- Tabletas: en horizontal los archivos quedan junto a la nota. Nuevo: Ancho de lectura.
+- Nuevo idioma: polaco.
+- Nueva fuente de lectura: Roboto.
+- Edición: Guardar usa el color de acento si hay cambios sin guardar.
+- Exportar a PDF: sin páginas medio vacías tras un título.

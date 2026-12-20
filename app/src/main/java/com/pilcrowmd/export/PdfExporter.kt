@@ -197,9 +197,10 @@ class PdfExporter(
         val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code)
         val nodes = topLevelBlocksForMode(markwon, content, renderMode)
 
-        // Pass 1: Compute block bounds (streaming, O(1) live views)
-        val blockBounds =
-            layoutBuilder.measureBlockBounds(markwon, nodes, pageContentWidthPx, fontScale)
+        // Pass 1: Compute block bounds (streaming, O(1) live views), with where each may be cut (#43)
+        val printBlocks =
+            layoutBuilder.measurePrintBlocks(markwon, nodes, pageContentWidthPx, fontScale)
+        val blockBounds = printBlocks.map { it.top to it.bottom }
         if (blockBounds.isEmpty()) {
             // Empty document: still produce a blank page
             val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH_PT, A4_HEIGHT_PT, 1).create()
@@ -218,7 +219,7 @@ class PdfExporter(
             return@runCatching pdfDocument
         }
 
-        val pageStarts = computePageStarts(blockBounds, contentHeightPx)
+        val pageStarts = pageStartsFor(printBlocks, contentHeightPx)
         val totalHeightPx = blockBounds.last().second
         val pageSpans = computePageSpans(pageStarts, totalHeightPx, contentHeightPx)
         val marginPt = MARGIN_PT.toFloat()
@@ -285,23 +286,11 @@ class PdfExporter(
      * (top, bottom) Y-bounds in the measured layout and the usable content height per page (px), returns
      * the start-Y of each page. A page breaks BEFORE any block that would overflow it (so blocks are
      * never cut mid-block); a single block taller than contentHeightPx is sliced across pages (the only
-     * unavoidable split). Always returns at least [0].
+     * unavoidable split). Always returns at least [0]. The export itself uses [pageStartsFor], which
+     * may also cut a block between its lines; this is that rule for blocks with no break points.
      */
-    internal fun computePageStarts(blockBounds: List<Pair<Int, Int>>, contentHeightPx: Int): List<Int> {
-        val pageStarts = mutableListOf(0)
-        var pageStartY = 0
-        for ((top, bottom) in blockBounds) {
-            if (bottom - pageStartY > contentHeightPx && top > pageStartY) {
-                pageStartY = top
-                pageStarts.add(pageStartY)
-            }
-            while (bottom - pageStartY > contentHeightPx) {
-                pageStartY += contentHeightPx
-                pageStarts.add(pageStartY)
-            }
-        }
-        return pageStarts
-    }
+    internal fun computePageStarts(blockBounds: List<Pair<Int, Int>>, contentHeightPx: Int): List<Int> =
+        pageStartsFor(blockBounds.map { (top, bottom) -> PrintBlock(top, bottom) }, contentHeightPx)
 
     /**
      * Per-page (startY, clipHeightPx) spans (PURE + unit-testable). Each clip height is the gap to the

@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.pilcrowmd.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -18,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -282,6 +284,40 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                 }
         } catch (_: Exception) { /* fall through to path-segment fallback */ }
         uri.lastPathSegment?.substringAfterLast('/') ?: uri.toString()
+    }
+
+    /**
+     * A `DocumentsProvider` answers a query for a document that is gone with no cursor (it catches its
+     * own FileNotFoundException and returns null) or, for some providers, an empty one: both read as
+     * [FileCheck.Missing]. A refused query (lost grant, SecurityException) or any other failure, of
+     * any exception type, is
+     * [FileCheck.Unknown]: the lost-grant state has its own "needs reopening" text.
+     */
+    @Suppress("TooGenericExceptionCaught") // any provider failure is Unknown, by contract
+    override suspend fun checkFile(uri: Uri): FileCheck = withContext(Dispatchers.IO) {
+        try {
+            val cursor = contentResolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                null,
+                null,
+                null,
+            ) ?: return@withContext FileCheck.Missing
+            cursor.use {
+                if (!it.moveToFirst()) return@withContext FileCheck.Missing
+                val idx = it.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val modified = if (idx >= 0 && !it.isNull(idx)) it.getLong(idx).takeIf { ms -> ms > 0 } else null
+                FileCheck.Present(modified)
+            }
+        } catch (e: CancellationException) {
+            throw e // a newer check replaced this one; never swallow the cancel
+        } catch (_: FileNotFoundException) {
+            FileCheck.Missing
+        } catch (_: Exception) {
+            // A provider can throw anything across Binder (UnsupportedOperationException, SQLiteException,
+            // IllegalStateException...). This runs on every resume, so it must never crash: Unknown.
+            FileCheck.Unknown
+        }
     }
 
     override fun hasPersistedPermission(uri: Uri): Boolean =

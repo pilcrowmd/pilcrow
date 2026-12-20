@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.pilcrowmd.screenshot.FilesSample
+import com.pilcrowmd.ui.components.FilePanel
+import com.pilcrowmd.ui.components.FilePanelTab
 import com.pilcrowmd.ui.components.FilesScreen
 import com.pilcrowmd.ui.components.PilcrowToolbar
 import com.pilcrowmd.ui.components.WelcomeScreen
@@ -27,6 +29,8 @@ import org.robolectric.annotation.Config
  * S8-A38: the screen of added folders is called "My folders" everywhere the user meets its name: the
  * Welcome row that opens it, the reader menu item that opens it, and its own title. The old names
  * ("Browse folders", "Files") must be gone from all three, or two names for one screen is back.
+ * S8-A148 T13: the file panel replaced Welcome as the home screen, so its tab is the place the user
+ * meets the name first; the Welcome case stays until Welcome itself is deleted after the release.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
@@ -45,6 +49,16 @@ class MyFoldersNameTest {
     fun theWelcomeRowIsMyFolders() {
         composeRule.setContent {
             CompositionLocalProvider(LocalMDColors provides DarkColorScheme) { WelcomeScreen() }
+        }
+        assertNamedMyFolders()
+    }
+
+    @Test
+    fun theFilePanelTabIsMyFolders() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+                FilePanel(selected = FilePanelTab.RECENT, onSelect = {})
+            }
         }
         assertNamedMyFolders()
     }

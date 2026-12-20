@@ -1,0 +1,6 @@
+- Nouvel écran d'accueil à trois onglets : Récents (30 derniers fichiers), Favoris et Mes dossiers. Boutons avec libellé : Ouvrir un fichier, Nouveau fichier, Ajouter un dossier.
+- Tablettes : en paysage, les fichiers restent à côté de la note. Nouveau : Largeur de lecture.
+- Nouvelle langue : polonais.
+- Nouvelle police de lecture : Roboto.
+- Édition : Enregistrer prend la couleur d'accent s'il reste des modifications.
+- Export PDF : plus de pages à moitié vides après un titre.

@@ -104,6 +104,10 @@ class LocalNotesFolderRepository(
         }
     }
 
+    override fun recheckGrants() {
+        grantChecks.update { it + 1 }
+    }
+
     override suspend fun list(treeUri: Uri): FolderListing = withContext(ioDispatcher) {
         grantChecks.update { it + 1 }
         if (treeUri !in grants()) return@withContext FolderListing.Unavailable
@@ -114,6 +118,26 @@ class LocalNotesFolderRepository(
         val root = NoteListing.build(rootId, name, childSource(treeUri)) { context.ensureActive() }
         root?.let { FolderListing.Listed(it) } ?: FolderListing.Unavailable
     }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // a folder that cannot be read: nothing made
+    override suspend fun createNote(treeUri: Uri, folderId: String, fileName: String): NewNoteResult =
+        withContext(ioDispatcher) {
+            if (!runCatching { tree.canWrite(treeUri) }.getOrDefault(false)) return@withContext NewNoteResult.ReadOnly
+            val names = try {
+                tree.childrenOrNull(treeUri, folderId, waitWhileLoading = true)?.map { it.name }
+            } catch (e: Exception) {
+                null
+            } ?: return@withContext NewNoteResult.Failed
+            if (names.any { it.equals(fileName, ignoreCase = true) }) return@withContext NewNoteResult.NameTaken
+            // Waiting on a cloud folder can be long; a create no longer wanted is never made.
+            ensureActive()
+            val created = tree.createDocument(treeUri, folderId, NOTE_MIME_TYPE, fileName)
+                ?: return@withContext NewNoteResult.Failed
+            if (tree.describe(created)?.name == fileName) return@withContext NewNoteResult.Created(created)
+            // Safeguard 1: not the file asked for (or it cannot be told), so it goes again.
+            tree.deleteDocument(created)
+            NewNoteResult.Failed
+        }
 
     override fun changes(treeUri: Uri, folderIds: Set<String>): Flow<Unit> = callbackFlow {
         val handles = CopyOnWriteArrayList<AutoCloseable>()
@@ -171,6 +195,9 @@ class LocalNotesFolderRepository(
         }
         val renewed = listed.copy(treeUri = picked)
         store.setFolders(current.toMutableList().also { it[at] = renewed })
+        // The same URI picked again leaves the stored list as it was, so nothing else would say the
+        // folder is available again.
+        recheckGrants()
         return renewed.toNotesFolder(available = true)
     }
 
@@ -197,10 +224,24 @@ class LocalNotesFolderRepository(
         return StoredFolder(treeUri, name, parentHint)
     }
 
+    private fun StoredFolder.toNotesFolder(available: Boolean) =
+        NotesFolder(treeUri, name, parentHint, available, storageOf(treeUri), available && tree.canWrite(treeUri))
+
+    /** S8-A143 T7: the storage [treeUri] is on, in words; the source app's name for another app's folder. */
+    private fun storageOf(treeUri: Uri): String? {
+        val rootId = runCatching { tree.rootId(treeUri) }.getOrNull() ?: return null
+        return when (FolderLabels.storageHint(treeUri.authority, rootId)) {
+            ParentHint.InternalStorage -> resources.getString(R.string.folder_source_internal)
+            ParentHint.SdCard -> resources.getString(R.string.folder_source_sd)
+            else -> treeUri.authority?.takeIf { it != DocumentFolders.EXTERNAL_STORAGE }?.let(tree::providerLabel)
+        }
+    }
+
     private fun sameFolder(a: Uri, b: Uri): Boolean = a.authority == b.authority &&
         runCatching { tree.rootId(a) == tree.rootId(b) }.getOrDefault(false)
 
     private fun grants(): Set<Uri> = runCatching { tree.persistedTrees().toSet() }.getOrDefault(emptySet())
 }
 
-private fun StoredFolder.toNotesFolder(available: Boolean) = NotesFolder(treeUri, name, parentHint, available)
+/** S8-A143 T9: the type a new note is made with; the name carries the `.md`. */
+private const val NOTE_MIME_TYPE = "text/markdown"

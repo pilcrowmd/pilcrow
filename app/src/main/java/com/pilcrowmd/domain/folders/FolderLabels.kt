@@ -42,6 +42,17 @@ object FolderLabels {
             else -> ParentHint.SdCard
         }
     }
+
+    /**
+     * S8-A143 T7: the storage a phone storage or SD card folder is on, from its document ID, for the
+     * file panel's "storage · N files" line: `primary:…` is internal storage, any other volume an SD
+     * card. [ParentHint.Unknown] for any other provider, which is named after its app instead.
+     */
+    fun storageHint(authority: String?, documentId: String): ParentHint = when {
+        authority != EXTERNAL_STORAGE || ':' !in documentId -> ParentHint.Unknown
+        documentId.substringBefore(':') == PRIMARY_VOLUME -> ParentHint.InternalStorage
+        else -> ParentHint.SdCard
+    }
 }
 
 /** Where an added folder sits, before it is put into words (the data layer holds the text). */

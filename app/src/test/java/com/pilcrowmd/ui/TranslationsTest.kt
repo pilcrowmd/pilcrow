@@ -17,7 +17,8 @@ import javax.xml.parsers.DocumentBuilderFactory
  * plurals block has exactly the quantities the language needs, every text keeps the English
  * placeholders (`%1$s`, `%d`, `%%`, `\n`), no text is left in English unless it is in
  * [IDENTICAL_OK], and no text contains an em or en dash (house style). Parsing the file is the
- * XML validity check.
+ * XML validity check. A key marked `tools:ignore="MissingTranslation"` may be absent (it falls back to
+ * English until the next word list); when present it is checked like any other.
  */
 class TranslationsTest {
 
@@ -39,7 +40,8 @@ class TranslationsTest {
         if (!file.isFile) return listOf("$folder: file missing")
         val translated = read(file)
         val problems = mutableListOf<String>()
-        (english.keys - translated.keys).forEach { problems += "$folder: missing key $it" }
+        (english.filterValues { !it.englishOnlyForNow }.keys - translated.keys)
+            .forEach { problems += "$folder: missing key $it" }
         (translated.keys - english.keys).forEach { problems += "$folder: unknown key $it" }
         for ((key, entry) in translated) {
             val source = english[key] ?: continue
@@ -67,7 +69,12 @@ class TranslationsTest {
             if (key in LETTERS && text != reference) add("$folder: $key must stay '$reference' (D4), is '$text'")
         }
 
-    private class Entry(val texts: List<String>, val quantities: List<String>?, val untranslatable: Boolean)
+    private class Entry(
+        val texts: List<String>,
+        val quantities: List<String>?,
+        val untranslatable: Boolean,
+        val englishOnlyForNow: Boolean = false,
+    )
 
     private fun read(file: File): Map<String, Entry> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
@@ -79,13 +86,15 @@ class TranslationsTest {
             when (node.tagName) {
                 "string" -> {
                     val untranslatable = node.getAttribute("translatable") == "false"
-                    out[name] = Entry(listOf(node.textContent), null, untranslatable)
+                    val englishOnly = node.getAttribute("tools:ignore") == "MissingTranslation"
+                    out[name] = Entry(listOf(node.textContent), null, untranslatable, englishOnly)
                 }
                 "plurals" -> {
                     val items = node.getElementsByTagName("item")
                     val quantities = (0 until items.length).map { (items.item(it) as Element).getAttribute("quantity") }
                     val texts = (0 until items.length).map { items.item(it).textContent }
-                    out[name] = Entry(texts, quantities, false)
+                    val englishOnly = node.getAttribute("tools:ignore") == "MissingTranslation"
+                    out[name] = Entry(texts, quantities, false, englishOnly)
                 }
             }
         }
@@ -110,6 +119,7 @@ class TranslationsTest {
             "values-it" to listOf("one", "many", "other"),
             "values-uk" to listOf("one", "few", "many", "other"),
             "values-hi" to listOf("one", "other"),
+            "values-pl" to listOf("one", "few", "many", "other"),
         )
 
         const val ALL = "*"
@@ -135,12 +145,13 @@ class TranslationsTest {
             "callout_title_note" to setOf("values-fr"), "callout_title_important" to setOf("values-fr"),
             "render_image_label_no_alt" to setOf("values-fr"), "files_minutes_long" to setOf("values-fr"),
             "files_days_short" to setOf("values-es"),
-            "format_link" to setOf("values-de", "values-it"),
+            "format_link" to setOf("values-de", "values-it", "values-pl"),
             "main_pane_editor" to setOf("values-de", "values-es", "values-it"),
             "settings_section_feedback" to setOf("values-de", "values-it"),
             "main_open_file_description" to setOf("values-it"),
             "main_open_file_description_plain" to setOf("values-it"),
             "details_default_summary" to setOf("values-de"), "render_font_set_modern" to setOf("values-de"),
+            "file_panel_new_file_name" to setOf("values-de"), "file_panel_folder_files" to setOf("values-it"),
         )
     }
 }

@@ -12,6 +12,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -186,6 +187,9 @@ fun MarkdownPreview(
     onLanded: () -> Unit = {},
     // The line that names the open file, above the first block; scrolls away with the text. Null shows none.
     openFile: OpenFileLine? = null,
+    // S8-A144 T10, S8-A159: the width of the text, in dp, on a wide screen; the list keeps its whole width
+    // (a swipe in the margins still scrolls) and the text is centred in it. Null: the full width.
+    maxTextWidthDp: Int? = null,
 ) {
     val currentOnImageTap = rememberUpdatedState(onImageTap)
     val currentOnNoteLink = rememberUpdatedState(onNoteLink)
@@ -280,6 +284,12 @@ fun MarkdownPreview(
     // Runs at the first layout of a document or text size (the first scroll callback), whenever the
     // list starts to scroll and when its size changes, so a section opened or closed, a changed
     // font or a rotation is picked up. Not per frame.
+    val metricsFor = { context: Context ->
+        val font = currentFontSet.value
+        val scale = liveFontScale.value
+        textMetrics.value?.takeIf { it.matches(font, scale) }
+            ?: ReaderTextMetrics.measure(context, font, scale).also { textMetrics.value = it }
+    }
     val refreshLongDocument = { rv: RecyclerView, shown: ReaderModel ->
         val blocks = shown.textStarts.size - 1
         val closed = if (detailsState.sections.isEmpty()) null else BooleanArray(blocks) { detailsState.isHidden(it) }
@@ -288,11 +298,36 @@ fun MarkdownPreview(
         effectiveStarts.value = starts
         val font = currentFontSet.value
         val scale = liveFontScale.value
-        val metrics = textMetrics.value?.takeIf { it.matches(font, scale) }
-            ?: ReaderTextMetrics.measure(rv.context, font, scale).also { textMetrics.value = it }
-        decideLongDocument(rv, shown.rowCounts, isHidden, metrics)?.let {
+        decideLongDocument(rv, shown.rowCounts, isHidden, metricsFor(rv.context))?.let {
             longDocument.value = it
             decided.record(shown, scale, font.id, detailsState.version, rv)
+        }
+    }
+
+    // S8-A144 T10, S8-A159: the text column. Side padding that centres [maxTextWidthDp] of text (and the
+    // page margins around them) in a list [listWidth] px wide, set again when the list changes size (its
+    // onMeasure, below), the font or the scale. `clipToPadding` is off so the margins still scroll and fling;
+    // the padding is written only when it changes. The open-file line is a sibling of the list, so it gets
+    // the same margin to start with the text.
+    val currentMaxTextWidthDp = rememberUpdatedState(maxTextWidthDp)
+    val applyTextColumn = { rv: RecyclerView, listWidth: Int ->
+        val textWidthDp = currentMaxTextWidthDp.value
+        val side = if (textWidthDp == null) {
+            0
+        } else {
+            val density = rv.resources.displayMetrics.density
+            val margin = (READER_PAGE_MARGIN_DP * density).roundToInt()
+            readerSidePaddingPx(listWidth, (textWidthDp * density).roundToInt(), margin)
+        }
+        if (rv.paddingLeft != side) {
+            rv.clipToPadding = side == 0
+            rv.setPadding(side, rv.paddingTop, side, rv.paddingBottom)
+            (rv.parent as? ReaderFrame)?.caption?.let { caption ->
+                val params = caption.layoutParams as FrameLayout.LayoutParams
+                params.marginStart = side
+                params.marginEnd = side
+                caption.layoutParams = params
+            }
         }
     }
 
@@ -302,7 +337,15 @@ fun MarkdownPreview(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
-                RecyclerView(context).apply {
+                // S8-A144 T10: the text column is set from the width the list is about to be measured at. Not
+                // from a layout listener: a layout asked for inside a layout is dropped, and the blocks
+                // would stay at the old width.
+                object : RecyclerView(context) {
+                    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                        applyTextColumn(this, MeasureSpec.getSize(widthSpec))
+                        super.onMeasure(widthSpec, heightSpec)
+                    }
+                }.apply {
                     recyclerView.value = this // Capture the handle once (factory runs once)
                     layoutManager = ReaderLayoutManager(context) // M-157: no jump when a tap focuses a block
                     setBackgroundColor(c.primaryBackground.toArgb())
@@ -528,6 +571,7 @@ fun MarkdownPreview(
                 // be read while the room still has the size the list was laid out with. The place the rebuild
                 // asked for is the top of the room, so it lands right once the room has its new size.
                 frame.showOpenFile(openFile, c, liveFontScale.value)
+                applyTextColumn(rv, rv.width) // S8-A144 T10, S8-A159: also when only the reading width changed
 
                 val adapter = rv.adapter as MarkwonAdapter
 
@@ -1015,6 +1059,20 @@ private fun shortestLineHeightPx(bodyLineHeightPx: Int): Int =
 
 private val NONE_HIDDEN: (Int) -> Boolean = { false }
 
+/** The side padding of a prose block, in dp: adapter_default_prose.xml's paddingStart and paddingEnd. */
+internal const val READER_PAGE_MARGIN_DP = 20f
+
+/**
+ * S8-A144 T10, S8-A159: the padding, in px, to put on each side of a list [listWidthPx] wide so that
+ * [textWidthPx] of text, plus the [pageMarginPx] a block keeps on both sides of its text, are centred in
+ * it. 0 when the list is no wider than that column. The font is not an input: a smaller or larger text
+ * changes how many words fit on a line, never the column's width.
+ */
+internal fun readerSidePaddingPx(listWidthPx: Int, textWidthPx: Int, pageMarginPx: Int): Int {
+    val column = textWidthPx + 2 * pageMarginPx
+    return ((listWidthPx - column) / 2).coerceAtLeast(0)
+}
+
 /**
  * What the long-document decision was made for. Plain fields, read only from the list's scroll
  * callbacks; [matches] is the per-frame check, with no allocation.
@@ -1026,6 +1084,7 @@ private class LongDocumentDecision {
     private var detailsVersion = -1
     private var width = 0
     private var height = 0
+    private var sidePadding = 0
 
     fun record(model: ReaderModel, scale: Float, fontSetId: String, detailsVersion: Int, rv: RecyclerView) {
         this.model = model
@@ -1034,12 +1093,13 @@ private class LongDocumentDecision {
         this.detailsVersion = detailsVersion
         width = rv.width
         height = rv.height
+        sidePadding = rv.paddingLeft // S8-A159: a new Reading width changes only the text column's padding
     }
 
     fun matches(model: ReaderModel, scale: Float, fontSetId: String, detailsVersion: Int, rv: RecyclerView): Boolean {
         if (this.model !== model || this.scale != scale) return false
         if (this.fontSetId != fontSetId || this.detailsVersion != detailsVersion) return false
-        return width == rv.width && height == rv.height
+        return width == rv.width && height == rv.height && sidePadding == rv.paddingLeft
     }
 }
 

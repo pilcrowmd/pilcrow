@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.ui.theme.FontSet
 import com.pilcrowmd.ui.theme.FontSets
@@ -107,6 +108,10 @@ fun SettingsScreen(
     onFontSetSelected: (String) -> Unit = {},
     previewFontScale: Float = 1.0f,
     onPreviewFontScaleChanged: (Float) -> Unit = {},
+    /** S8-A159: a tablet with the file panel; false by default, so every existing golden is unchanged. */
+    showReadingWidth: Boolean = false,
+    readingWidth: ReadingWidth = ReadingWidth.MEDIUM,
+    onReadingWidthSelected: (ReadingWidth) -> Unit = {},
     editorFontScale: Float = 1.0f,
     onEditorFontScaleChanged: (Float) -> Unit = {},
     lineNumbersEnabled: Boolean = true,
@@ -240,9 +245,19 @@ fun SettingsScreen(
         SettingsCard {
             CardTitle(stringResource(R.string.settings_reading_font))
             Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontSets.ALL.forEach { set ->
-                    FontPill(set = set, selected = set.id == fontSetId, onClick = { onFontSetSelected(set.id) })
+            // GitHub #39: four sets as a 2 x 2 grid (Classic | Book / Modern | Roboto), so each pill
+            // keeps the width it had in one row of three.
+            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FONT_SET_ROWS.forEach { pair ->
+                    // Equal heights in a row, as in the theme pills: each label's font has its own metrics.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { set ->
+                            FontPill(set = set, selected = set.id == fontSetId, onClick = { onFontSetSelected(set.id) })
+                        }
+                    }
                 }
             }
         }
@@ -259,6 +274,27 @@ fun SettingsScreen(
                 family = FontSets.byId(fontSetId).readingFamily,
                 sizeSp = PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * previewFontScale,
             )
+        }
+
+        // S8-A159: the tablet reader's text column. Hidden, not greyed, where it would change nothing.
+        if (showReadingWidth) {
+            CardGap()
+            SettingsCard {
+                CardTitle(stringResource(R.string.settings_reading_width))
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    READING_WIDTH_CHOICES.forEach { (width, labelRes) ->
+                        ChoicePill(
+                            label = stringResource(labelRes),
+                            selected = width == readingWidth,
+                            onClick = { onReadingWidthSelected(width) },
+                        )
+                    }
+                }
+            }
         }
 
         CardGap()
@@ -761,10 +797,29 @@ private fun ThemeOption(
 /** A selectable font pill; its label is shown in that set's own reading font. */
 @Composable
 private fun RowScope.FontPill(set: FontSet, selected: Boolean, onClick: () -> Unit) {
+    ChoicePill(
+        label = stringResource(set.displayNameRes),
+        selected = selected,
+        onClick = onClick,
+        fontFamily = set.readingFamily,
+    )
+}
+
+/** S8-A159: the Reading width choices, in the order shown. */
+private val READING_WIDTH_CHOICES = listOf(
+    ReadingWidth.NARROW to R.string.settings_reading_width_narrow,
+    ReadingWidth.MEDIUM to R.string.settings_reading_width_medium,
+    ReadingWidth.WIDE to R.string.settings_reading_width_wide,
+)
+
+/** A selectable pill, one of a row that shares its width; [fontFamily] null is the app's own font. */
+@Composable
+private fun RowScope.ChoicePill(label: String, selected: Boolean, onClick: () -> Unit, fontFamily: FontFamily? = null) {
     val c = mdColors()
     Box(
         modifier = Modifier
             .weight(1f)
+            .fillMaxHeight()
             // A floor, not a fixed height: at large system font scales the label outgrows 34 dp
             // and a fixed box cut it off at the bottom.
             .heightIn(min = 34.dp)
@@ -781,14 +836,17 @@ private fun RowScope.FontPill(set: FontSet, selected: Boolean, onClick: () -> Un
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = stringResource(set.displayNameRes),
+            text = label,
             color = if (selected) c.primaryBackground else c.primaryText,
-            fontFamily = set.readingFamily,
+            fontFamily = fontFamily,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
     }
 }
+
+/** The Reading font pills, two per row (GitHub #39). */
+private val FONT_SET_ROWS = FontSets.ALL.chunked(2)
 
 private const val SCALE_MIN_PCT = 85
 private const val SCALE_MAX_PCT = 160

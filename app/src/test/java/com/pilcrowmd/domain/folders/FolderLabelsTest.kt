@@ -39,6 +39,15 @@ class FolderLabelsTest {
     }
 
     @Test
+    fun `S8-A143 T7 - the storage a folder is on, at any depth`() {
+        assertEquals(ParentHint.InternalStorage, FolderLabels.storageHint(STORAGE, "primary:Work/Notes"))
+        assertEquals(ParentHint.InternalStorage, FolderLabels.storageHint(STORAGE, "primary:"))
+        assertEquals(ParentHint.SdCard, FolderLabels.storageHint(STORAGE, "1234-ABCD:Notes/Sub"))
+        assertEquals(ParentHint.Unknown, FolderLabels.storageHint(STORAGE, "Notes"))
+        assertEquals(ParentHint.Unknown, FolderLabels.storageHint("com.google.android.apps.docs.storage", "primary:x"))
+    }
+
+    @Test
     fun `a folder at the top of internal storage`() {
         assertEquals(ParentHint.InternalStorage, FolderLabels.parentHintFromDocumentId(STORAGE, "primary:Notes"))
     }

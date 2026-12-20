@@ -41,11 +41,23 @@ data class StrandedSlot(val key: String, val uri: Uri, val displayName: String)
 data class FileText(val content: String, val isUtf8: Boolean)
 
 /**
+ * S8-A142 T5: what asking the provider about a file found. [Missing] is the provider saying the
+ * document is not there (gone, moved, renamed); [Unknown] is anything else that stopped the answer
+ * (no grant, a provider error), which is NOT a reason to call the file missing.
+ */
+sealed interface FileCheck {
+    data class Present(val lastModified: Long?) : FileCheck
+    data object Missing : FileCheck
+    data object Unknown : FileCheck
+}
+
+/**
  * Abstraction for file access. v1 implements single-file via ContentResolver.
  * vNext hook: tree-URI (Obsidian-style vault) can be added later without ViewModel changes.
  */
-// One over the threshold since S8-A55 (releasePersistableUriPermission, the counterpart of the take):
+// Over the threshold since S8-A55 (releasePersistableUriPermission, the counterpart of the take):
 // the grant calls belong with the file they grant, and splitting the interface would touch every fake.
+// S8-A142 T5 adds checkFile, a default method, for the same reason.
 @Suppress("TooManyFunctions")
 interface FileRepository {
     /**
@@ -95,6 +107,12 @@ interface FileRepository {
      * for "Allow editing" that was not the open one). Best-effort; the default does nothing.
      */
     suspend fun releasePersistableUriPermission(uri: Uri) {}
+
+    /**
+     * S8-A142 T5: whether [uri] still names a file, and when it was last changed, asked of the
+     * provider off the main thread. Opens nothing and touches no content. The default knows nothing.
+     */
+    suspend fun checkFile(uri: Uri): FileCheck = FileCheck.Unknown
 
     /**
      * The WAL slots still pending after launch recovery — i.e. saves that could not be committed and

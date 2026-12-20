@@ -11,7 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 /** App languages that write a month in lowercase mid-sentence (S8-A113). */
-private val LOWERCASE_MONTH_LANGUAGES = setOf("it", "fr", "es", "uk")
+private val LOWERCASE_MONTH_LANGUAGES = setOf("it", "fr", "es", "uk", "pl")
 
 /**
  * The release month and year for Settings → About, e.g. `dicembre 2026`, in UTC. Standalone month

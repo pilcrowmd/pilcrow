@@ -69,7 +69,18 @@ object FontSets {
         monoBold = R.font.jetbrains_mono_bold,
     )
 
-    val ALL = listOf(CLASSIC, BOOK, MODERN)
+    // GitHub #39: Roboto bundled (Roboto 3 static, OFL-1.1), not the system font: Samsung and other
+    // makers replace the system sans, so only the bundled file is the same on every phone.
+    val ROBOTO = FontSet(
+        id = "roboto",
+        displayNameRes = R.string.render_font_set_roboto,
+        readingRegular = R.font.roboto_regular,
+        readingBold = R.font.roboto_bold,
+        monoRegular = R.font.jetbrains_mono_regular,
+        monoBold = R.font.jetbrains_mono_bold,
+    )
+
+    val ALL = listOf(CLASSIC, BOOK, MODERN, ROBOTO)
     val DEFAULT = CLASSIC
 
     // Old ids ("literata", "inter") fall back to DEFAULT after the E1 lineup swap.

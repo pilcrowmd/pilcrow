@@ -148,6 +148,18 @@ class SettingsAccessibilityTest {
         composeRule.onNode(hasText("Book") and isRadio).assertIsSelected()
         composeRule.onNode(hasText("Classic") and isRadio).assertIsNotSelected()
         composeRule.onNode(hasText("Modern") and isRadio).assertIsNotSelected()
+        composeRule.onNode(hasText("Roboto") and isRadio).assertIsNotSelected()
+    }
+
+    /** GitHub #39: the 2 x 2 font grid is still one radio group of four, with no group nested in it. */
+    @Test
+    fun fontGridIsOneRadioGroupOfFourOptions() {
+        show(fontSetId = "roboto")
+        composeRule.onNode(hasText("Roboto") and isRadio).assertIsSelected()
+        val roboto = composeRule.onNode(hasText("Roboto") and isRadio).fetchSemanticsNode()
+        val group = generateSequence(roboto.parent) { it.parent }.first { it.isSelectableGroup() }
+        assertEquals("radios in the group", 4, group.descendants().count { it.isRadio() })
+        assertEquals("groups nested in it", 0, group.descendants().count { it.isSelectableGroup() })
     }
 
     @Test

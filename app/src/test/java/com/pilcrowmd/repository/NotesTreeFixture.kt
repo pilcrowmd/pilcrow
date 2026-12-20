@@ -80,11 +80,14 @@ internal object NotesTreeFixture {
         override val folders = MutableStateFlow(added.toList())
         override suspend fun add(treeUri: Uri): AddFolderResult = error("unused")
         override suspend fun remove(treeUri: Uri) = error("unused")
+        override fun recheckGrants() = error("unused")
         override suspend fun findAgain(old: Uri, picked: Uri): AddFolderResult = error("unused")
         override suspend fun list(treeUri: Uri): FolderListing = error("unused")
         override fun changes(treeUri: Uri, folderIds: Set<String>) = error("unused")
         override fun noteUri(treeUri: Uri, documentId: String): Uri = error("unused")
         override fun documentIdOf(documentUri: Uri): String? = error("unused")
         override suspend fun noteStats(documentUri: Uri): DocumentStats? = error("unused")
+        override suspend fun createNote(treeUri: Uri, folderId: String, fileName: String): NewNoteResult =
+            error("unused")
     }
 }

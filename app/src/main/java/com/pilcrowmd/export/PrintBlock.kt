@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 pleree
+
+package com.pilcrowmd.export
+
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+
+/**
+ * One top-level block as pagination sees it (issue #43).
+ *
+ * @property top Y of the block's top in the measured layout, px
+ * @property bottom Y of the block's bottom, px
+ * @property breaks Y positions inside the block where a page may end cleanly, between two lines of text,
+ *   in ascending order. Empty for a block that cannot be cut (a picture), or when they are not known.
+ *   An [IntArray]: a long plain-text block holds one per line, so a page break is a binary search.
+ * @property keepWithNext A heading: it must not end a page, so it moves when the next block's first
+ *   lines move. Only the first lines: a block that can be cut still starts on the heading's page. A
+ *   heading has no [breaks], so a heading that wraps onto two lines is never split between pages.
+ */
+internal class PrintBlock(
+    val top: Int,
+    val bottom: Int,
+    val breaks: IntArray = IntArray(0),
+    val keepWithNext: Boolean = false,
+)
+
+/**
+ * Page starts for blocks that may be cut between their lines (issue #43; PURE). A block that
+ * overflows the page is cut at its last [PrintBlock.breaks] that still fits, so the page is filled
+ * to its last whole line and the rest flows on: a long list under a heading no longer leaves the
+ * heading's page mostly blank. A block whose first lines do not fit moves whole, and takes with it
+ * the headings ([PrintBlock.keepWithNext]) right above it, so a heading never ends a page, as long
+ * as those headings and that first chunk fit on one page together; when they do not, the headings
+ * stay where they are rather than take a page of their own. A block with no break that fits (a
+ * picture, or one line taller than the page) behaves as before: moved whole, or sliced at the page
+ * height when it is taller than a page. Always returns at least [0].
+ */
+internal fun pageStartsFor(blocks: List<PrintBlock>, contentHeightPx: Int): List<Int> {
+    require(contentHeightPx > 0) { "page content height must be positive: $contentHeightPx" }
+    val pageStarts = mutableListOf(0)
+    var pageStartY = 0
+    for ((index, block) in blocks.withIndex()) {
+        // Each pass moves pageStartY strictly down, so the loop ends.
+        while (block.bottom - pageStartY > contentHeightPx) {
+            val pageEndY = pageStartY + contentHeightPx
+            val cut = lastBreakAtOrAbove(block.breaks, pageEndY)?.takeIf { it > pageStartY && it > block.top }
+            pageStartY = when {
+                cut != null -> cut
+                block.top > pageStartY -> keptWithHeadings(blocks, index, pageStartY, contentHeightPx)
+                else -> pageEndY
+            }
+            pageStarts.add(pageStartY)
+        }
+    }
+    return pageStarts
+}
+
+/** The largest of the ascending [breaks] that is at most [limit], or null. */
+private fun lastBreakAtOrAbove(breaks: IntArray, limit: Int): Int? {
+    val found = breaks.binarySearch(limit)
+    val index = if (found >= 0) found else -found - 2 // -(insertion point) - 1, then one before it
+    return breaks.getOrNull(index)
+}
+
+/**
+ * Where the page that block [index] moves to starts: the top of the headings right above it that are
+ * below [pageStartY], when they fit on that page with the block's first chunk (up to its first break,
+ * or all of it); otherwise the block's own top, so no page holds only headings.
+ */
+private fun keptWithHeadings(blocks: List<PrintBlock>, index: Int, pageStartY: Int, contentHeightPx: Int): Int {
+    val block = blocks[index]
+    var start = block.top
+    var i = index - 1
+    while (i >= 0 && blocks[i].keepWithNext && blocks[i].top > pageStartY) {
+        start = blocks[i].top
+        i--
+    }
+    val firstChunkEnd = block.breaks.firstOrNull { it > block.top } ?: block.bottom
+    return if (firstChunkEnd - start <= contentHeightPx) start else block.top
+}
+
+/**
+ * Where a measured block view may be cut between pages, as Y offsets from its own top (issue #43).
+ *
+ * Every line bottom of every [TextView] in the tree is a candidate. A candidate is kept only when it
+ * falls inside no line of text and no other drawn leaf (a picture, a rule): so a table row whose cells
+ * have lines of different heights is not cut through its taller cell, and a picture is never cut. A
+ * candidate with nothing drawn below it is dropped too: it would start the next page with only the
+ * block's bottom padding (a strip of code background, or a page of its own at the document's end).
+ * A full-height leaf beside the text, such as a footnote's leading rule, leaves no candidate, so that
+ * block keeps the old rule and moves whole: safe for a short block.
+ */
+internal fun lineBreaksOf(root: View): IntArray {
+    val atoms = mutableListOf<Pair<Int, Int>>() // [top, bottom) spans a cut may not go through
+    val candidates = mutableListOf<Int>()
+
+    fun walk(view: View, y: Int) {
+        if (view.visibility != View.VISIBLE || view.height <= 0) return
+        val layout = (view as? TextView)?.layout
+        when {
+            view is TextView && layout != null -> {
+                val textTop = y + view.totalPaddingTop // includes the vertical gravity offset
+                for (line in 0 until layout.lineCount) {
+                    val lineTop = textTop + layout.getLineTop(line)
+                    val lineBottom = textTop + layout.getLineBottom(line)
+                    atoms += lineTop to lineBottom
+                    candidates += lineBottom
+                }
+            }
+            view is ViewGroup -> for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                walk(child, y + child.top - view.scrollY)
+            }
+            else -> atoms += y to y + view.height
+        }
+    }
+    walk(root, 0)
+
+    // One sweep, so a block of many thousand lines costs n log n, not n²: a candidate is inside an
+    // atom exactly when some atom that starts above it ends below it.
+    atoms.sortBy { it.first }
+    val lastContent = atoms.maxOfOrNull { it.second } ?: return IntArray(0)
+    var next = 0
+    var furthestEnd = Int.MIN_VALUE
+    return candidates.distinct().sorted().filter { cut ->
+        while (next < atoms.size && atoms[next].first < cut) {
+            furthestEnd = maxOf(furthestEnd, atoms[next].second)
+            next++
+        }
+        furthestEnd <= cut && cut < lastContent
+    }.toIntArray()
+}

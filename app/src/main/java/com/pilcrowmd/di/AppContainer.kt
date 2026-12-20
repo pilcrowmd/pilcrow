@@ -16,8 +16,12 @@ import com.pilcrowmd.repository.FolderAccessRepository
 import com.pilcrowmd.repository.NoteLinkRepository
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.AppLanguageStore
+import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileAliases
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.PanelHintStore
+import com.pilcrowmd.storage.ProviderLabels
 import com.pilcrowmd.storage.StorageManager
 import kotlinx.coroutines.flow.Flow
 
@@ -51,6 +55,18 @@ interface AppContainer {
 
     /** M-162b: what the notes-folder list remembers (folders, tick, open subfolders). */
     val notesFolderStore: NotesFolderStore
+
+    /** S8-A139 T2: the files the user starred (its own preferences file, apart from recents). */
+    val favoritesStore: FavoritesStore
+
+    /** S8-A149: the same file under another provider's URI, so a favorite matches either. */
+    val fileAliases: FileAliases
+
+    /** S8-A152: the file panel's one-time hints. None by default: a test container shows no hint. */
+    val panelHintStore: PanelHintStore get() = PanelHintStore.NONE
+
+    /** S8-A152: a provider's name, for a row whose URI does not name its folder. */
+    val providerLabels: ProviderLabels get() = ProviderLabels.NONE
 
     /** M-162b (M4): each document the app has just saved in place, from [fileRepository]. */
     val savedDocuments: Flow<Uri>

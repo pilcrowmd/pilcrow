@@ -376,8 +376,10 @@ render to a native `PdfDocument`, reusing the same Markwon instance and block en
    type-pooled holder is rebound per block), so peak memory stays bounded regardless of document
    size – a ~5,000-line document is never inflated all at once. The document is parsed once; Pass 1
    measures each block at A4 content width to compute its bounds.
-2. Compute page breaks at block boundaries so blocks are not split across pages where avoidable
-   (a single over-tall block is sliced as a last resort).
+2. Compute page breaks between lines (#43): a block that does not fit in the rest of a page is cut
+   after its last whole line that fits, never through a line or a picture, and a heading moves to the
+   next page only with the first line under it. A block with no such break (a picture, a diagram) moves
+   whole, and one taller than a page is sliced as a last resort.
 3. Draw each A4 page (595×842 pt) – Pass 2 – inflating only the blocks that fall on that page, at a
    print scale that lands body text near 11 pt, with a page-number footer.
 4. Resolve LaTeX synchronously during the measure pass so detached views show formulas, not raw

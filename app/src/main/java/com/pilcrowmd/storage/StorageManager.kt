@@ -5,6 +5,7 @@ package com.pilcrowmd.storage
 
 import android.net.Uri
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.RenderMode
 import com.pilcrowmd.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +49,8 @@ interface StorageManager {
     val openInEditMode: Flow<Boolean>
 
     /**
-     * Flow of recently-opened files, most-recent first, capped at 8.
+     * Flow of recently-opened files, most-recent first, capped at the manager's `maxRecents`
+     * (8, or 30 with the file panel on).
      */
     val recentFiles: Flow<List<RecentFile>>
 
@@ -84,7 +86,7 @@ interface StorageManager {
     /** Persist the "open documents in edit mode" preference. */
     suspend fun setOpenInEditMode(enabled: Boolean)
 
-    /** Add (or move to top, updating timestamp) a recent file. Caps the list at 8. */
+    /** Add (or move to top, updating timestamp) a recent file. Caps the list at `maxRecents`. */
     suspend fun addRecent(file: RecentFile)
 
     /** Remove a single recent entry. */
@@ -174,6 +176,12 @@ interface StorageManager {
 
     /** Persist the "PDF colors" setting. */
     suspend fun setPdfColors(colors: PdfColors)
+
+    /** Flow of the tablet reader's "Reading width" setting. Default: Medium (S8-A159). */
+    val readingWidth: Flow<ReadingWidth>
+
+    /** Persist the "Reading width" setting. */
+    suspend fun setReadingWidth(width: ReadingWidth)
 
     /** Flow of the editor's "Show formatting bar" setting. Default: true (M-217). */
     val formattingBarEnabled: Flow<Boolean>

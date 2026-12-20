@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">PilcrowMD</string>
     <!-- Talkback label for the arrow on a footnote definition that returns to its first reference. -->
     <string name="footnote_back_link">Back to the footnote reference</string>
@@ -155,6 +155,8 @@
     <string name="toolbar_contents">Contents</string>
     <!-- Toolbar button (top bar, editing mode), saves the open file. Verb, icon button TalkBack label. -->
     <string name="toolbar_save">Save</string>
+    <!-- Toolbar button (top bar, editing mode), TalkBack label of Save while the file has unsaved edits (the file name then ends in "*"). "Save" as in toolbar_save, then the state. Comma-separated phrase. English only for now (S8-A136): other languages fall back to it until the next word list. -->
+    <string name="toolbar_save_unsaved" tools:ignore="MissingTranslation">Save, unsaved changes</string>
     <!-- Toolbar button (top bar) while a save is in progress. Gerund used as a state label. -->
     <string name="toolbar_saving">Saving</string>
     <!-- Toolbar button (top bar, editing mode), undoes the last edit. Verb, icon button TalkBack label. -->
@@ -252,6 +254,120 @@
     <string name="welcome_supports_md">Supports .md files</string>
     <!-- Content description (spoken by TalkBack) of the gear icon that opens app Settings. Noun. -->
     <string name="welcome_settings_description">Settings</string>
+
+    <!-- S8-A139: the file panel (behind a build flag), which will replace the Welcome screen. Translated in S8-A145 (T12). -->
+    <!-- File panel, top bar: the brand name, the same in every language. Not app_name, which the debug build suffixes. -->
+    <string name="file_panel_title" translatable="false">PilcrowMD</string>
+    <!-- File panel, bottom navigation tab: the files the reader starred. Plural noun, short. -->
+    <string name="file_panel_tab_favorites">Favorites</string>
+    <!-- File panel, bottom navigation tab: the files opened lately. Adjective used as a noun, short. -->
+    <string name="file_panel_tab_recent">Recent</string>
+    <!-- File panel, bottom navigation tab: the folders the reader added. Plural noun phrase, short. -->
+    <string name="file_panel_tab_folders">My folders</string>
+    <!-- File panel, Favorites tab with nothing in it yet. A statement. -->
+    <string name="file_panel_empty_favorites">Star a file to keep it here.</string>
+    <!-- File panel, Recent tab with nothing in it yet. A statement. -->
+    <string name="file_panel_empty_recent">Files you open show up here.</string>
+    <!-- File panel, My folders tab with nothing in it yet. A statement. -->
+    <string name="file_panel_empty_folders">Add the folders you use most. They stay one tap away.</string>
+    <!-- S8-A142 T4: the Recent tab's rows, menus and sheets. -->
+    <!-- File panel row, second line. %1$s is the folder the file is in, %2$s how long ago it was opened, already worded by Android (for example "2 hr. ago"). Keep the middle dot. -->
+    <string name="file_panel_recent_line_folder">%1$s · opened %2$s</string>
+    <!-- File panel row, second line, when the folder is not known. %1$s is how long ago the file was opened, already worded by Android (for example "2 hr. ago"). -->
+    <string name="file_panel_recent_line">Opened %1$s</string>
+    <!-- Spoken by TalkBack for the ⋮ button on a file panel row. %1$s is the file name. -->
+    <string name="file_panel_row_more">More options for %1$s</string>
+    <!-- Menu item on a file panel row: star the file. Imperative. Spec word list. -->
+    <string name="file_panel_add_favorite">Add to Favorites</string>
+    <!-- Title of the sheet that asks before a file leaves the Recent list. %1$s is the file name. A question. -->
+    <string name="file_panel_remove_recent_title">Remove %1$s from Recent?</string>
+    <!-- Body of every remove sheet in the file panel: removing only takes the file off the list. -->
+    <string name="file_panel_remove_note">This only removes it from the list. The file stays on your device.</string>
+    <!-- Button that closes a file panel sheet without doing anything. -->
+    <string name="file_panel_cancel">Cancel</string>
+    <!-- S8-A142 T5: second line of a file panel row whose file is no longer where it was (deleted, moved or renamed). Not the lost-permission case, which says "needs reopening". -->
+    <string name="file_panel_file_missing">Can\'t find this file</string>
+    <!-- S8-A142 T6: the Favorites tab and the reader star. -->
+    <!-- File panel Favorites row, second line. %1$s is the folder the file is in, %2$s how long ago the file was last changed, already worded by Android (for example "1 hr. ago"). Keep the middle dot. -->
+    <string name="file_panel_favorite_line_folder">%1$s · edited %2$s</string>
+    <!-- File panel Favorites row, second line, when the folder is not known; also the second line of a file inside a folder of My folders. %1$s is how long ago the file was last changed, already worded by Android. -->
+    <string name="file_panel_favorite_line">Edited %1$s</string>
+    <!-- File panel Favorites row, second line, when neither the folder nor the change time is known. %1$s is how long ago the file was starred, already worded by Android. -->
+    <string name="file_panel_favorite_added">Added %1$s</string>
+    <!-- Menu item on a Favorites row, and the button of its sheet: un-star the file. Imperative. Spec word list. -->
+    <string name="file_panel_remove_favorite">Remove from Favorites</string>
+    <!-- Title of the sheet that asks before a file leaves Favorites. %1$s is the file name. A question. -->
+    <string name="file_panel_remove_favorite_title">Remove %1$s from Favorites?</string>
+    <!-- Reader top bar: the star button, spoken by TalkBack together with its on/off state below. Noun. -->
+    <string name="toolbar_favorite">Favorite</string>
+    <!-- TalkBack state of the reader star when the open file is in Favorites. -->
+    <string name="file_panel_star_on">In Favorites</string>
+    <!-- TalkBack state of the reader star when the open file is not in Favorites. -->
+    <string name="file_panel_star_off">Not in Favorites</string>
+    <!-- S8-A152: one-time tip above a list of the file panel (S8-A154: whichever tab first has a row), shown once ever; a tap closes it. -->
+    <string name="file_panel_swipe_hint">Swipe a row left to remove it from this list.</string>
+    <!-- S8-A152: snackbar after a swipe removed a file from the Recent list; its action is Undo. -->
+    <string name="file_panel_removed_recent">Removed from Recent</string>
+    <!-- S8-A154: File panel, empty Favorites tab, smaller second line under the main line. A statement. -->
+    <string name="file_panel_empty_favorites_hint">Swipe left or tap the star to remove.</string>
+    <!-- S8-A154: File panel, empty Recent tab, smaller second line. "it" is a file in the list. A statement. -->
+    <string name="file_panel_empty_recent_hint">Swipe left to clear it from this list. The file is not deleted.</string>
+    <!-- S8-A154: File panel, empty My folders tab, smaller second line. "it" is a folder in the list. A statement. -->
+    <string name="file_panel_empty_folders_hint">Swipe left to clear it from this list. Nothing is deleted.</string>
+    <!-- S8-A157: File panel, empty Recent tab: short label beside the Open file and New file buttons, with an arrow into them. About three short lines. No final full stop. -->
+    <string name="file_panel_add_hint_recent">Open a Markdown file or start a new one</string>
+    <!-- S8-A157: File panel, empty My folders tab: short label beside the Add folder button, with an arrow into it. About three short lines. No final full stop. -->
+    <string name="file_panel_add_hint_folders">Add a folder to see all its Markdown files</string>
+    <!-- S8-A154: snackbar after a swipe removed a file from Favorites; its action is Undo. -->
+    <string name="file_panel_removed_favorite">Removed from Favorites</string>
+    <!-- S8-A154: snackbar after a swipe removed a folder from My folders; its action is Undo. -->
+    <string name="file_panel_removed_folder">Removed from My folders</string>
+    <!-- S8-A154: tablet, the reading pane while no file is open: the large serif line under the pilcrow mark. -->
+    <string name="reading_pane_empty_title">A calm, private Markdown reader.</string>
+    <!-- S8-A154: tablet, empty reading pane: how to start. The file panel is on the left. -->
+    <string name="reading_pane_empty_start">Open a file on the left to start reading.</string>
+    <!-- S8-A154: tablet, empty reading pane: three short statements, secondary text. -->
+    <string name="reading_pane_empty_promise">No account. No ads. Works offline.</string>
+    <!-- S8-A154: tablet, empty reading pane: a line at the top, next to the Settings gear of the file panel. -->
+    <string name="reading_pane_settings_hint">Set up your reading and editing preferences here.</string>
+    <!-- S8-A144 T11: reader top bar on a tablet held upright: the button that shows the file panel beside the open file. Spoken by TalkBack as the button name. Imperative. -->
+    <string name="file_panel_show_files">Show files</string>
+    <!-- S8-A144 T11: the same button while the file panel is shown: it hides the panel again. Imperative. -->
+    <string name="file_panel_hide_files">Hide files</string>
+    <!-- S8-A143 T7: the My folders tab. -->
+    <!-- File panel My folders row, second line, after the storage the folder is on (for example "Internal storage · 12 files"): how many Markdown files the folder and its subfolders hold. -->
+    <plurals name="file_panel_folder_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <!-- File panel My folders row, second line, for a folder the app can no longer read (moved, or its permission was removed). Its menu offers Find again. -->
+    <string name="file_panel_folder_unavailable">Can\'t open this folder</string>
+    <!-- Menu item on a My folders row, and the button of its sheet: take the folder off the list. Imperative. Spec word list. -->
+    <string name="file_panel_remove_folder">Remove from My folders</string>
+    <!-- Title of the sheet that asks before a folder leaves My folders. %1$s is the folder name. A question. -->
+    <string name="file_panel_remove_folder_title">Remove %1$s from My folders?</string>
+    <!-- Body of that sheet: removing only takes the folder off the list. -->
+    <string name="file_panel_remove_folder_note">This only removes it from the list. The folder and its files stay on your device.</string>
+    <!-- S8-A143 T8: inside a folder of My folders. -->
+    <!-- Spoken by TalkBack for the back arrow at the top of a folder in the file panel, which goes to the folder above (or back to the list of folders). -->
+    <string name="file_panel_up">Up a level</string>
+    <!-- Spoken by TalkBack for the dot on a file panel row: the file is new or was changed since it was last opened (for a folder: it holds such a file). -->
+    <string name="file_panel_marked">New or changed</string>
+    <!-- File panel, inside a folder that holds no Markdown files at this level (S8-A157: whether or not new files can be made there; the New file here button says the rest). A statement. -->
+    <string name="file_panel_empty_folder">No Markdown files in this folder yet.</string>
+    <!-- S8-A143 T9: New file here, the button inside a folder of My folders (S8-A157: labelled, was a +). -->
+    <!-- The label of the button inside a folder, and the title of its dialog. Spec word list. -->
+    <string name="file_panel_new_file_here">New file here</string>
+    <!-- Label of the name field in the New file here dialog. ".md" is added after the name when it has no Markdown ending. -->
+    <string name="file_panel_new_file_name">Name</string>
+    <!-- Button of the New file here dialog that makes the file. Imperative. -->
+    <string name="file_panel_new_file_create">Create</string>
+    <!-- Under the name field: the folder already holds a file of that name (capitals do not count). -->
+    <string name="file_panel_new_file_taken">A file with this name is already here.</string>
+    <!-- Under the name field: the file could not be made as named (for example a character the storage does not allow); nothing was left behind. -->
+    <string name="file_panel_new_file_failed">Couldn\'t create the file. Try another name.</string>
+    <!-- Under the path inside a folder whose access is read only, saying why New file here is off. -->
+    <string name="file_panel_read_only">This folder is read only, so new files can\'t be made here.</string>
 
     <!-- Confirm dialog for clearing the Recent list. -->
     <string name="welcome_clear_recents_title">Clear recent files?</string>
@@ -380,6 +496,12 @@
     <string name="settings_reading_font">Reading &amp; code font</string>
     <!-- SettingsScreen: card title for the reading text size slider (noun phrase). -->
     <string name="settings_reading_text_size">Reading text size</string>
+    <!-- SettingsScreen: card title for the width of the reader's text column on a tablet (noun phrase). -->
+    <string name="settings_reading_width">Reading width</string>
+    <!-- SettingsScreen: Reading width choices, one short word each (they share one row of three pills). -->
+    <string name="settings_reading_width_narrow">Narrow</string>
+    <string name="settings_reading_width_medium">Medium</string>
+    <string name="settings_reading_width_wide">Wide</string>
     <!-- SettingsScreen: card title for the editor text size slider (noun phrase). -->
     <string name="settings_edit_text_size">Edit text size</string>
 
@@ -463,7 +585,7 @@
     <string name="settings_credit_prism4j">Prism4j — syntax highlighting (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor — code editor (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath — math rendering (GPL w/ classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <!-- Settings > About > Built with: the bullet in front of each line. %1$s is the credit line. -->
     <string name="settings_credit_bullet" translatable="false">• %1$s</string>
     <!-- SettingsScreen: row inside the About card that opens the licenses screen (noun phrase). -->
@@ -537,6 +659,8 @@
     <string name="render_font_set_book">Book</string>
     <!-- Name of the Modern reading font set, shown on its option in Settings. Adjective, a font-set name. -->
     <string name="render_font_set_modern">Modern</string>
+    <!-- GitHub #39: a font name, the same in every language. -->
+    <string name="render_font_set_roboto" translatable="false">Roboto</string>
     <!-- Grey text after a notes folder's name when two added folders share a name and the
          folder sits at the top of a storage volume. -->
     <string name="folder_source_internal">Internal storage</string>

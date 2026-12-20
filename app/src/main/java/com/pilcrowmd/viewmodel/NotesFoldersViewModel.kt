@@ -11,6 +11,7 @@ import com.pilcrowmd.di.AppContainer
 import com.pilcrowmd.domain.folders.FolderEntry
 import com.pilcrowmd.domain.folders.FolderIdentity
 import com.pilcrowmd.domain.folders.FolderLabels
+import com.pilcrowmd.domain.folders.NewNoteName
 import com.pilcrowmd.domain.folders.NoteMark
 import com.pilcrowmd.domain.folders.NoteMarks
 import com.pilcrowmd.domain.folders.OwnSave
@@ -18,6 +19,7 @@ import com.pilcrowmd.domain.folders.SeenRecord
 import com.pilcrowmd.domain.folders.shownOpenFolderIds
 import com.pilcrowmd.repository.AddFolderResult
 import com.pilcrowmd.repository.FolderListing
+import com.pilcrowmd.repository.NewNoteResult
 import com.pilcrowmd.repository.NotesFolder
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.NoteMarksStore
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -58,7 +61,25 @@ data class FolderRowUi(
     val available: Boolean,
     val selected: Boolean,
     val markCount: Int? = null,
+    /** S8-A143 T7: the storage the folder is on, for the file panel's row; null when unknown. */
+    val storage: String? = null,
+    /** S8-A143 T9: a new note can be made in the folder (its grant includes write). */
+    val writable: Boolean = false,
 )
+
+/** S8-A143 T9: where New file here stands. */
+sealed interface NewNoteState {
+    data object Idle : NewNoteState
+
+    data object Creating : NewNoteState
+
+    data object NameTaken : NewNoteState
+
+    data object Failed : NewNoteState
+
+    /** Made: the panel opens [uri] in the editor, then calls [NotesFoldersViewModel.newNoteHandled]. */
+    data class Created(val uri: Uri) : NewNoteState
+}
 
 sealed interface ListingUi {
     /** F6: no folder added yet. */
@@ -124,6 +145,15 @@ class NotesFoldersViewModel(
     private val expandedEdits = Mutex()
     private var watchJob: Job? = null
     private var recheckJob: Job? = null
+    private var countJob: Job? = null
+    private val counts = MutableStateFlow<Map<Uri, Int>>(emptyMap())
+
+    /**
+     * S8-A143 T7: the notes in each added folder and all its subfolders, for the file panel's "N files".
+     * A folder has a count once [countNotes] has listed it; until then it has none, and the row shows
+     * without it.
+     */
+    val noteCounts: StateFlow<Map<Uri, Int>> = counts.asStateFlow()
 
     /** The ticked folder, only while it is in the list. */
     private val selected: StateFlow<Uri?> = combine(repo.folders, store.selectedFolder) { folders, uri ->
@@ -207,6 +237,7 @@ class NotesFoldersViewModel(
 
     /** F5/P12: the tick moves to the first remaining folder (see init). */
     fun remove(uri: Uri) {
+        counts.update { it - uri }
         viewModelScope.launch {
             repo.remove(uri)
             marks.drop(uri)
@@ -223,6 +254,7 @@ class NotesFoldersViewModel(
                     // notes start from a fresh baseline (M3).
                     if (old != picked) editExpanded { withoutFolder(it, old) }
                     marks.drop(old)
+                    counts.update { it - old }
                     refresh()
                 }
                 else -> message.value = messageFor(result)
@@ -300,6 +332,9 @@ class NotesFoldersViewModel(
         return repo.documentIdOf(documentUri)
     }
 
+    /** S8-A143 T8: the URI the reader opens for the note [documentId] of the folder [treeUri]. */
+    fun noteUriIn(treeUri: Uri, documentId: String): Uri = repo.noteUri(treeUri, documentId)
+
     /** The URI the reader opens for the note [documentId] of the ticked folder. */
     fun noteUri(documentId: String): Uri? = selected.value?.let { repo.noteUri(it, documentId) }
 
@@ -307,20 +342,85 @@ class NotesFoldersViewModel(
         message.value = null
     }
 
+    private val panelLevel = MutableStateFlow<String?>(null)
+
+    /**
+     * S8-A143 T8: the subfolder of the ticked folder the file panel shows ([documentId]; null for none,
+     * or for the folder itself, which is always watched). While watching runs it is watched too, as
+     * the Files screen's open subfolders are.
+     */
+    fun watchPanelLevel(documentId: String?) {
+        panelLevel.value = documentId
+    }
+
     /**
      * L6: while the list is on screen, a change in the ticked folder or a subfolder shown open lists it
      * again, 300 ms after the last change. Watching restarts when the tick or the open subfolders change.
+     * S8-A143 T8: the file panel's level ([watchPanelLevel]) counts as shown open.
      */
     fun startWatching() {
         if (watchJob?.isActive == true) return
         watchJob = viewModelScope.launch {
-            combine(selected, listing, store.expanded) { uri, shown, expanded -> watchTarget(uri, shown, expanded) }
+            combine(selected, listing, store.expanded, panelLevel, ::watchTarget)
                 .distinctUntilChanged()
                 .collectLatest { target ->
                     if (target == null) return@collectLatest
                     repo.changes(target.treeUri, target.folderIds).debounce(WATCH_DEBOUNCE_MS).collect { refresh() }
                 }
         }
+    }
+
+    /**
+     * S8-A143 T7: count the notes of every folder that still holds its grant, one after the other, each
+     * published as soon as it is known, so the list never waits for a slow (cloud) folder. A new call
+     * replaces a running one; [stopCountingNotes] ends it. Only counts: the marks are left to the
+     * folder's own listing. A folder removed or replaced loses its count.
+     */
+    fun countNotes() {
+        countJob?.cancel()
+        // Grants are looked at again first, so a folder that lost its grant shows as lost even when
+        // no folder is left to list.
+        repo.recheckGrants()
+        countJob = viewModelScope.launch {
+            for (folder in repo.folders.first().filter { it.available }) {
+                val listed = repo.list(folder.treeUri) as? FolderListing.Listed ?: continue
+                counts.update { it + (folder.treeUri to listed.root.noteCount) }
+            }
+        }
+    }
+
+    /** S8-A143 T7: the tab is left or the app paused: no more listings for counts until [countNotes]. */
+    fun stopCountingNotes() {
+        countJob?.cancel()
+        countJob = null
+    }
+
+    private val newNoteState = MutableStateFlow<NewNoteState>(NewNoteState.Idle)
+
+    /** S8-A143 T9: New file here, from the name typed to the note made (or why not). */
+    val newNote: StateFlow<NewNoteState> = newNoteState.asStateFlow()
+
+    /**
+     * S8-A143 T9: makes a new, empty note from the name [typed] in the folder [folderId] of [treeUri]
+     * ([NewNoteName] adds `.md`). Nothing for a name that cannot be a note, or while one is being made.
+     * A note made lists the folder again.
+     */
+    fun createNote(treeUri: Uri, folderId: String, typed: String) {
+        val fileName = NewNoteName.fileName(typed) ?: return
+        if (newNoteState.value == NewNoteState.Creating) return
+        newNoteState.value = NewNoteState.Creating
+        viewModelScope.launch {
+            newNoteState.value = when (val result = repo.createNote(treeUri, folderId, fileName)) {
+                is NewNoteResult.Created -> NewNoteState.Created(result.uri).also { refresh() }
+                NewNoteResult.NameTaken -> NewNoteState.NameTaken
+                NewNoteResult.ReadOnly, NewNoteResult.Failed -> NewNoteState.Failed
+            }
+        }
+    }
+
+    /** S8-A143 T9: the answer of [createNote] was acted on (opened, or the name edited): back to Idle. */
+    fun newNoteHandled() {
+        if (newNoteState.value != NewNoteState.Creating) newNoteState.value = NewNoteState.Idle
     }
 
     /** S8-A52: the app went to the background, or another save started: no more re-reads of the last save. */
@@ -362,18 +462,31 @@ private data class WatchTarget(val treeUri: Uri, val folderIds: Set<String>)
 
 // Pure helpers, top-level so the ViewModel keeps to its events (detekt TooManyFunctions).
 
-private fun watchTarget(uri: Uri?, shown: Listing?, expanded: Set<String>): WatchTarget? {
+private fun watchTarget(uri: Uri?, shown: Listing?, expanded: Set<String>, panelLevel: String?): WatchTarget? {
     if (uri == null || shown?.treeUri != uri) return null
     val root = (shown.result as? FolderListing.Listed)?.root ?: return null
-    return WatchTarget(uri, shownOpenFolderIds(root, expandedIds(uri, expanded)))
+    // S8-A143 T8: the panel's level, only while it is a folder of this tree.
+    val level = panelLevel?.takeIf { root.holdsFolder(it) }
+    return WatchTarget(uri, shownOpenFolderIds(root, expandedIds(uri, expanded)) + listOfNotNull(level))
 }
+
+private fun FolderEntry.holdsFolder(id: String): Boolean = folders.any { it.documentId == id || it.holdsFolder(id) }
 
 /** [markTotal]: the ticked folder's marked notes (M7), when it is listed. */
 private fun rowsFor(folders: List<NotesFolder>, selected: Uri?, markTotal: Int?): List<FolderRowUi> {
     val suffixes = FolderLabels.labels(folders.map { FolderIdentity(it.name, it.parentHint) })
     return folders.mapIndexed { i, folder ->
         val ticked = folder.treeUri == selected
-        FolderRowUi(folder.treeUri, folder.name, suffixes[i], folder.available, ticked, markTotal.takeIf { ticked })
+        FolderRowUi(
+            folder.treeUri,
+            folder.name,
+            suffixes[i],
+            folder.available,
+            ticked,
+            markTotal.takeIf { ticked },
+            folder.storage,
+            folder.writable,
+        )
     }
 }
 

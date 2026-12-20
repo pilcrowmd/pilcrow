@@ -1,0 +1,6 @@
+- Neuer Startbildschirm mit drei Tabs: Kürzlich geöffnet (die letzten 30 Dateien), Favoriten und Meine Ordner. Beschriftete Schaltflächen: Datei öffnen, Neue Datei, Ordner hinzufügen.
+- Tablets: Im Querformat bleiben die Dateien neben der Notiz. Neu: Lesebreite.
+- Neue Sprache: Polnisch.
+- Neue Leseschrift: Roboto.
+- Bearbeiten: Speichern zeigt ungespeicherte Änderungen in der Akzentfarbe.
+- PDF-Export: keine halb leeren Seiten mehr nach Überschriften.

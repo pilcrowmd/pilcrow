@@ -856,7 +856,7 @@ private fun RatingCard(onNotNow: () -> Unit, onRate: () -> Unit) {
  * passed both, the note still wins, as M-177 rules.
  */
 @Composable
-private fun PromptSlot(
+internal fun PromptSlot(
     showUpdateNote: Boolean,
     showRatingCard: Boolean,
     onDismissUpdateNote: () -> Unit,

@@ -64,4 +64,18 @@ class DocumentFoldersTest {
         assertNull(folder("primary:Notes/trip.md", authority = "com.example.fileprovider"))
         assertNull(folder("no-colon"))
     }
+
+    // S8-A142 T4: the folder name a file-panel row shows.
+    @Test
+    fun `a panel row names the folder the file sits in`() {
+        assertEquals("Notes", DocumentFolders.folderNameOf(EXTERNAL_STORAGE, "primary:Documents/Notes/trip.md"))
+        assertEquals("Download", DocumentFolders.folderNameOf(DOWNLOADS, "raw:/storage/emulated/0/Download/trip.md"))
+    }
+
+    @Test
+    fun `a panel row names no folder when the ID does not say`() {
+        assertNull(DocumentFolders.folderNameOf(EXTERNAL_STORAGE, "primary:trip.md"))
+        assertNull(DocumentFolders.folderNameOf(DOWNLOADS, "msf:42"))
+        assertNull(DocumentFolders.folderNameOf("com.google.android.apps.docs.storage", "doc=abc"))
+    }
 }

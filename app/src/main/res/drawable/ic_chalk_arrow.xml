@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- S8-A154: a hand-drawn chalk arrow, from the top-left curving down to the bottom-right, with a
+     loose open head. The line wobbles and breaks twice, like chalk. White here; the app tints it with
+     the theme's accent (Safeguard 4: no colour in the drawable). Decoration only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="64dp"
+    android:autoMirrored="true"
+    android:viewportWidth="96"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M6,3 C5.4,11 8.2,19.5 13.1,26.8 C16.8,32.1 21.9,36.6 27.4,40.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M30.2,41.9 C37.8,46.3 46.1,49.4 54.6,51.3 C60.9,52.6 66.4,53.4 71.3,53.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M74.4,53.8 C79.2,53.9 84.1,53.5 89.6,52.7"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M79.8,44.6 C83.6,47.4 87.3,50.1 90.4,52.6 C86.9,54.9 83.1,57.6 79.3,60.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

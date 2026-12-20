@@ -269,4 +269,72 @@ class BackNavigationTest {
         // THE CONTROL: a plain recreation (rotation, a dark-mode switch) keeps the open document and the flag.
         assertEquals(true, returnAfterCloseSaver { true }.restore(true)?.value)
     }
+
+    // ── S8-A143 T8 ──────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun insideAPanelFolderBackGoesUpInsteadOfArmingTheExit() {
+        val inside = root.copy(panelFolderOpen = true)
+        assertEquals(BackIntent.PanelFolderUp, resolveBackIntent(inside))
+        assertEquals(BackIntent.PanelFolderUp, resolveBackIntent(inside.copy(confirmExit = false)))
+        assertEquals("control: the list itself still arms the exit", BackIntent.ArmExit, resolveBackIntent(root))
+    }
+
+    @Test
+    fun anOpenDocumentAndOverlaysComeBeforeThePanelFolder() {
+        val inside = root.copy(panelFolderOpen = true)
+        assertEquals(BackIntent.CloseFile, resolveBackIntent(inside.copy(hasDocument = true)))
+        assertEquals(BackIntent.CloseSettings, resolveBackIntent(inside.copy(showSettings = true)))
+    }
+
+    @Test
+    fun fromANoteOpenedInsideAPanelFolderBackUnwindsNoteThenFolderThenExits() {
+        // S8-A148 T13: the panel is the home screen, so this is the order every Back press now walks
+        // from a note opened inside a folder of My folders. Each step is the state the previous one
+        // leaves; none of them may skip ahead to the exit.
+        val note = root.copy(hasDocument = true, panelFolderOpen = true)
+        assertEquals(BackIntent.CloseFile, resolveBackIntent(note))
+        val folder = note.copy(hasDocument = false)
+        assertEquals(BackIntent.PanelFolderUp, resolveBackIntent(folder))
+        val list = folder.copy(panelFolderOpen = false)
+        assertEquals(BackIntent.ArmExit, resolveBackIntent(list))
+        assertEquals(BackIntent.Exit, resolveBackIntent(list.copy(exitArmed = true)))
+    }
+
+    // ── S8-A144 T11 ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun backHidesThePanelBesideTheDocumentBeforeClosingTheDocument() {
+        val beside = root.copy(hasDocument = true, panelShownBeside = true)
+        assertEquals(BackIntent.HidePanel, resolveBackIntent(beside))
+        // Even a dirty document keeps its prompt for the press after the panel is gone.
+        assertEquals(BackIntent.HidePanel, resolveBackIntent(beside.copy(documentDirty = true)))
+        assertEquals(
+            "control: with the panel hidden the dirty document asks first",
+            BackIntent.PromptUnsavedClose,
+            resolveBackIntent(beside.copy(documentDirty = true, panelShownBeside = false)),
+        )
+    }
+
+    @Test
+    fun theOverlaysComeBeforeThePanelBesideTheDocument() {
+        val beside = root.copy(hasDocument = true, panelShownBeside = true)
+        assertEquals(BackIntent.CloseFiles, resolveBackIntent(beside.copy(showFiles = true)))
+        assertEquals(BackIntent.CloseSearch, resolveBackIntent(beside.copy(searchVisible = true)))
+        assertEquals(BackIntent.CloseDrawer, resolveBackIntent(beside.copy(drawerOpen = true)))
+        assertEquals(BackIntent.LicensesToSettings, resolveBackIntent(beside.copy(showLicenses = true)))
+        assertEquals(BackIntent.CloseSettings, resolveBackIntent(beside.copy(showSettings = true)))
+    }
+
+    @Test
+    fun hidingThePanelWorksDuringASaveAsTheOtherOverlaysDo() {
+        // Overlays come before isSaving today (a save cannot be hurt by closing a panel), so does this.
+        val saving = root.copy(hasDocument = true, panelShownBeside = true, isSaving = true)
+        assertEquals(BackIntent.HidePanel, resolveBackIntent(saving))
+    }
+
+    @Test
+    fun hidingThePanelIsAnActingPressForTheWaitingFlag() {
+        assertEquals(false, returnAfterCloseFor(BackIntent.HidePanel, handedOver = true, current = true))
+    }
 }

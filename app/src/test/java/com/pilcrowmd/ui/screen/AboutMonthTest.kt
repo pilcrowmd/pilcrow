@@ -44,6 +44,7 @@ class AboutMonthTest {
             "uk" to "грудень 2026",
             "zh-CN" to "十二月 2026",
             "hi" to "दिसंबर 2026",
+            "pl" to "grudzień 2026",
         )
         expected.forEach { (tag, month) ->
             assertEquals(tag, month, aboutMonthYear(dec, Locale.forLanguageTag(tag)))
@@ -62,6 +63,7 @@ class AboutMonthTest {
             "de" to ("Dezember 2026" to "Dezember 2026"),
             "zh-CN" to ("十二月 2026" to "十二月 2026"),
             "hi" to ("दिसंबर 2026" to "दिसंबर 2026"),
+            "pl" to ("Grudzień 2026" to "grudzień 2026"),
         )
         expected.forEach { (tag, case) ->
             assertEquals(tag, case.second, midSentenceCase(case.first, Locale.forLanguageTag(tag)))

@@ -505,7 +505,7 @@ private fun folderDescription(row: FileRowUi.Folder): String {
 }
 
 @Composable
-private fun LoadingItem() {
+internal fun LoadingItem() {
     val label = stringResource(R.string.files_loading)
     Box(
         modifier = Modifier.fillMaxWidth().padding(24.dp).clearAndSetSemantics { contentDescription = label },
@@ -556,7 +556,7 @@ private fun NoFoldersItem(onAddFolder: () -> Unit) {
 
 /** F4: the ticked folder cannot be read. */
 @Composable
-private fun UnavailableItem(onFindAgain: () -> Unit, onRemove: () -> Unit) {
+internal fun UnavailableItem(onFindAgain: () -> Unit, onRemove: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -588,7 +588,7 @@ private fun OutlinedAction(label: String, onClick: () -> Unit) {
 
 /** A refused pick, said in the middle of the screen like the app's error toast, then cleared. */
 @Composable
-private fun FolderMessageToast(message: FolderMessage?, onShown: () -> Unit, modifier: Modifier) {
+internal fun FolderMessageToast(message: FolderMessage?, onShown: () -> Unit, modifier: Modifier) {
     val c = mdColors()
     LaunchedEffect(message) {
         if (message != null) {

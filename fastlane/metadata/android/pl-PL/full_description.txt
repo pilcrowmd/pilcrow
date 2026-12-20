@@ -1,0 +1,50 @@
+PilcrowMD to piękny czytnik i edytor Markdown na Androida, bez rozpraszaczy. Otwórz plik .md i zobacz go jako czystą stronę: szeryfowa czcionka, spokojny ciemny motyw i dużo miejsca, więc nawet długie dokumenty dobrze się czyta na telefonie.
+
+Aplikacja powstała z myślą o Markdownie, który spotykasz na co dzień: odpowiedziach asystentów AI, plikach README, dokumentacji technicznej, notatkach i specyfikacjach. Zapisz odpowiedź z czatu AI jako Markdown, a PilcrowMD pokaże nagłówki, listy, tabele, kod i wzory czytelnie, a nie jako surowe znaczki.
+
+DLACZEGO PILCROWMD
+
+- Przede wszystkim przyjemne czytanie. Szeryfowa czcionka, spokojny ciemny motyw, ciepły kremowy jasny motyw i układ stworzony do czytania, a nie ciasny edytor kodu.
+- Za darmo, bez reklam, bez konta, bez śledzenia. Bez analityki i raportów o awariach. Open source (GPL-3.0).
+- Nie tracisz swojej pracy. Przy zapisie do pliku trafia dokładnie to, co napisano. Bez cichego przeformatowania, bez niedopisanych plików.
+- Czytaj i edytuj. Przełączaj się między czystym widokiem do czytania a prawdziwym edytorem źródła z podświetlaniem składni, numerami wierszy oraz cofaniem i ponawianiem.
+- Eksport do PDF. Zapisz dowolny dokument jako czysty PDF gotowy do druku. Bloki kodu drukują się w kolorze na jasnym tle.
+- Szybko i offline. Natywna aplikacja na Androida, działa bez połączenia. Diagramy Mermaid są rysowane na telefonie, offline, a aplikacja nie ma uprawnienia do internetu.
+- Twój język. Polski, angielski, niemiecki, francuski, hiszpański, chiński (uproszczony), włoski, ukraiński i hindi. Język jak w telefonie albo wybrany w Ustawieniach. Tłumaczenia przygotowano z pomocą AI. Błędy możesz zgłosić nam z Ustawień.
+
+WSZYSTKO, CO MARKDOWN
+
+- CommonMark + GitHub Flavored Markdown
+- Tabele, listy zadań, przekreślenie i linki
+- Bloki kodu z podświetlaniem składni
+- Wzory LaTeX ($$…$$)
+- Obrazy zapisane obok notatki pokazują się w dokumencie. Obrazy z sieci nigdy nie są pobierane
+- Front matter YAML
+- Ramki z uwagami (notatka, wskazówka, ostrzeżenie) i zwijane sekcje
+- Szerokie tabele i kod przewijają się w bok, nie rozbijając strony
+
+NARZĘDZIA CZYTNIKA
+
+- Wyszukiwanie w dokumencie z podświetlonymi wynikami i przejściem do następnego lub poprzedniego
+- Spis treści z twoich nagłówków. Dotknij, aby przejść do dowolnego nagłówka
+- Linki w dokumencie prowadzą do właściwego nagłówka, także chińskiego i w innych alfabetach niełacińskich
+- Przyciski przejścia na górę lub na dół pojawiają się podczas przewijania
+- Pamięta, gdzie przerwano czytanie, osobno dla każdego pliku
+- Otwieraj pliki .md prosto z menedżera plików lub z załącznika e-maila
+- Regulowany rozmiar tekstu i wybór czcionek do czytania
+- Czytanie na pełnym ekranie: ukryj górny pasek, pasek stanu i pasek nawigacji podczas czytania
+
+FOLDERY Z NOTATKAMI
+
+- Dodaj folder z notatkami i przeglądaj go w „Moich folderach”. Nowe lub zmienione notatki są oznaczone, dopóki ich nie otworzysz
+- Dotknij linku do innej notatki, aby ją otworzyć, i naciśnij „Wstecz”, aby wrócić
+- Przeglądanie nigdy nie modyfikuje twoich plików, nie zmienia ich nazw ani ich nie usuwa
+
+DLA KOGO
+
+- Do czytania i zapisywania odpowiedzi asystentów AI i dużych modeli językowych
+- Pliki README i dokumentacja projektów w drodze
+- Specyfikacje techniczne, notatki i dokumenty ze spotkań
+- Dla każdego, kto pracuje z plikami .md lub .markdown
+
+PilcrowMD otwiera pliki .md, .markdown i .txt. Bez rejestracji, bez reklam. Najprostszy sposób na czytanie i edycję Markdownu na Androidzie.

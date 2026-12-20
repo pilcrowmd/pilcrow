@@ -1,0 +1,6 @@
+- Nuova schermata iniziale con tre schede: Recenti (gli ultimi 30 file), Preferiti e Le mie cartelle. Pulsanti con etichetta: Apri file, Nuovo file, Aggiungi cartella.
+- Tablet: in orizzontale i file restano accanto alla nota. Novità: Larghezza di lettura.
+- Nuova lingua: polacco.
+- Nuovo carattere di lettura: Roboto.
+- Modifica: Salva prende il colore d'accento se ci sono modifiche non salvate.
+- Esporta PDF: niente più pagine mezze vuote dopo un titolo.

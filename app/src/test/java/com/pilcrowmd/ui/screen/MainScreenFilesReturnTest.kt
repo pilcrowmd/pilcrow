@@ -34,6 +34,7 @@ import com.pilcrowmd.repository.DocumentStats
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.FolderListing
+import com.pilcrowmd.repository.NewNoteResult
 import com.pilcrowmd.repository.NotesFolder
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.LocalStorageManager
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +64,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowToast
 import java.io.IOException
 
 /**
@@ -124,6 +127,7 @@ class MainScreenFilesReturnTest {
         override val folders = MutableStateFlow(listOf(NotesFolder(tree, "Notes", null, available = true)))
         override suspend fun add(treeUri: Uri) = AddFolderResult.NotAFolder
         override suspend fun remove(treeUri: Uri) = Unit
+        override fun recheckGrants() = Unit
         override suspend fun findAgain(old: Uri, picked: Uri) = AddFolderResult.NotAFolder
         override suspend fun list(treeUri: Uri) = FolderListing.Listed(
             FolderEntry(
@@ -139,6 +143,7 @@ class MainScreenFilesReturnTest {
         override fun documentIdOf(documentUri: Uri): String? =
             runCatching { DocumentsContract.getDocumentId(documentUri) }.getOrNull()
         override suspend fun noteStats(documentUri: Uri): DocumentStats? = null
+        override suspend fun createNote(treeUri: Uri, folderId: String, fileName: String) = NewNoteResult.Failed
     }
 
     private val folderStore = object : NotesFolderStore {
@@ -198,7 +203,7 @@ class MainScreenFilesReturnTest {
         assertTrue(message, condition())
     }
 
-    private fun showMainScreen(vm: MarkdownViewModel) {
+    private fun showMainScreen(vm: MarkdownViewModel, filePanel: Boolean = false) {
         compose.setContent {
             MaterialTheme {
                 MainScreen(
@@ -208,6 +213,7 @@ class MainScreenFilesReturnTest {
                     renderer = MarkwonRenderer(compose.activity),
                     mermaidRenderer = NullMermaidRenderer,
                     notesFoldersViewModel = remember { NotesFoldersViewModel(folderRepo, folderStore, marksStore) },
+                    filePanelEnabled = filePanel,
                 )
             }
         }
@@ -285,6 +291,47 @@ class MainScreenFilesReturnTest {
 
     private fun assertMyFoldersShown(shown: Boolean) {
         compose.onAllNodesWithContentDescription("Add folder").assertCountEquals(if (shown) 1 else 0)
+    }
+
+    /** S8-A143 T8: the file panel's My folders tab, then the folder Notes in it. */
+    private fun openNotesInThePanel() {
+        compose.onNodeWithText("My folders").performClick() // the bottom bar's tab
+        compose.waitForIdle()
+        compose.onNodeWithText("Notes").performClick()
+        awaitTrue("the folder's notes never showed in the panel") {
+            compose.onAllNodesWithText("plan.md").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun filePanelANoteOpenedInsideAFolderClosesBackToThatFolder() {
+        val vm = viewModel()
+        showMainScreen(vm, filePanel = true)
+        openNotesInThePanel()
+        compose.onNodeWithText("plan.md").performClick()
+        awaitNoteOpen(vm)
+
+        compose.runOnUiThread { vm.closeFile() }
+        awaitNoteClosed(vm)
+
+        compose.onNodeWithText("plan.md").assertExists() // still inside Notes, in the panel
+        compose.onNodeWithContentDescription("Up a level").assertExists()
+        assertMyFoldersShown(false) // not the Files screen
+    }
+
+    @Test
+    fun filePanelBackInsideAFolderGoesBackToTheListOfFolders() {
+        val vm = viewModel()
+        showMainScreen(vm, filePanel = true)
+        openNotesInThePanel()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("plan.md").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Up a level").assertDoesNotExist()
+        compose.onNodeWithText("Notes").assertExists() // the folder's row in the list
+        assertNull("Back went up, it did not arm the exit", ShadowToast.getTextOfLatestToast())
     }
 
     @Test
