@@ -3,7 +3,7 @@
 # ../phoneScreenshots/PROVENANCE.tsv; see docs/screenshot-capture-playbook.md.
 #
 # Shot 21 Dec 2026 from rc126 (the build 1.1.7 was cut from) with the fixed demo files.
-b01-two-pane-dark.png	cd4f5a31ad6a2b80d7d5bf67e83757ead1d6713cf38a61b2340df29baee1690e	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
-b04-reading-width-wide.png	aafb51280adb6eb01c8287a42a6008fe8909310bebaae4d14bdbc592f728f252	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
-b06-portrait-panel-open.png	3cada3318ff7428c9dbc7b1b4dddcaaaf7211a91457940b2d7ae9ec4279758f7	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
-b08-mermaid-two-pane.png	38a8ff45a2303ae3cec017306b9e9e7e2abbe808613f248ab79596a594b6d0d5	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+b01-two-pane-dark.png	cd4f5a31ad6a2b80d7d5bf67e83757ead1d6713cf38a61b2340df29baee1690e	rc	6cba26c9957ce598137c9540f26dd3db9a302b8c	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+b04-reading-width-wide.png	aafb51280adb6eb01c8287a42a6008fe8909310bebaae4d14bdbc592f728f252	rc	6cba26c9957ce598137c9540f26dd3db9a302b8c	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+b06-portrait-panel-open.png	3cada3318ff7428c9dbc7b1b4dddcaaaf7211a91457940b2d7ae9ec4279758f7	rc	6cba26c9957ce598137c9540f26dd3db9a302b8c	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+b08-mermaid-two-pane.png	38a8ff45a2303ae3cec017306b9e9e7e2abbe808613f248ab79596a594b6d0d5	rc	6cba26c9957ce598137c9540f26dd3db9a302b8c	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
