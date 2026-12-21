@@ -5,10 +5,15 @@
 # down and checksummed. See docs/screenshot-capture-playbook.md.
 #
 # FORMAT (tab-separated):  filename <TAB> sha256 <TAB> buildType <TAB> commit
+#   an `rc` row adds three fields: <TAB> rc package <TAB> app build commit <TAB> release tag
 #
 # buildType values and what the gate does with each:
 #   release            captured from a release build  -> pass, silently
 #   unverified-legacy  provenance never established    -> pass, but named loudly
+#   rc                 captured from the release-candidate build the release is cut from
+#                      (since 1.1.7) -> pass, only when fields 5-7 name the rc package
+#                      (com.pilcrowmd.debug.rcN), the full app build commit and the release
+#                      tag (vX.Y.Z); without them it is a plain debug capture and FAILS
 #   debug              captured from a debug build     -> FAIL
 # There is no buildType for artwork with no build behind it — a former `designed` value was
 # removed because nothing ever checked the evidence it claimed to require. See
@@ -36,12 +41,12 @@
 # as public evidence. Stated explicitly because an unverifiable field that LOOKS
 # checkable is the same decoration this manifest removed the `designed` buildType for.
 #
-01-reader-dark.png	1813a7dfafff7511098f1d06fcdcdc078c0df6cc48b47c7322c5c0bda8d3baa8	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-02-code-blocks-dark.png	eb493477f1f56285234cf865edce71ede1103791f1983d68ed4626010313d6d1	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-03-math-table-chemistry-dark.png	6fb8f136bba54d3bfb04da3ffb232cedd506e7bc98c68cf4c0577b1d66f52054	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-04a-same-doc-light.png	72b10c69bc4040c536f96accbbdfd5aed335f43e6f6a42bb7a1eb57b87e2ea60	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-04b-same-doc-dark.png	1813a7dfafff7511098f1d06fcdcdc078c0df6cc48b47c7322c5c0bda8d3baa8	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-05-editor-dark.png	6b858e4edabf323ed34f4742cb5d70a8d8d20b42fdf0400091bb0fd04da3ff6b	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-06-pdf-export.png	615ad35693e2489f18501c7a32ff9e3988fa4e3b9bd33703edddb24a709cfa93	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-07-mermaid-dark.png	12ac440411139faef0aee9d0f23297c2f92583fc1c5ea0ee734fe01e5e127633	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
-08-welcome.png	2d2cda22c794d36cacb6c8c5c360e1b685dbe0d2a083eb2bea4819b1513162de	release	ffbf598b2cb2f1079e707460a0ef565fae3cfef4
+01-reader-dark.png	3b371ecfe16d65e0424900c9e842bfa640a9be6b04acca638fdfe758b83f39a3	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+02-code-blocks-dark.png	592036d0c17fae04e31c707725ddb6a3a84f27f0dec8c8e9259919efd968142a	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+03-math-table-chemistry-dark.png	a6d413b309c672e0b707b8356cfe52df8df56d310937633d8bd1551a478c02c5	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+04a-same-doc-light.png	2444335b5814ff3188bb8a55e5262d6d09ebb072ff90520a7716f96a11578bcf	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+04b-same-doc-dark.png	d9b3555bf5288e709f395409d6f512765258d31a9f0567b073e8ede49de2e451	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+05-editor-dark.png	ca8d320296c82133dfd6311e24ab7648afb16bb7614b09af922b5e90f3fc2bd7	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+06-pdf-export.png	bdde8bdf6e80ca2d61eec06f93c530798467a4630741443c62e499256e5c56df	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+07-mermaid-dark.png	98eadf1d79706e018b5d8088ff971a828d144068babef8a98dcd343abe21a858	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7
+08-file-panel-recent-dark.png	63422506c974ec97df816fcdc520fe5eddb66588eb8a9c83b4e7ebf79036dcbb	rc	46783c40097bde89a58dbc0b1b4c9a8fec1ff633	com.pilcrowmd.debug.rc126	9dcb392db3453d13ea2d2cde345c9d3d96bbc78c	v1.1.7

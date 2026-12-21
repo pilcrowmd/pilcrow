@@ -1,7 +1,8 @@
 # Where the tablet pictures come from
 
-The three `tablet-*.png` pictures in this folder are shown in the project README. They are not
-store screenshots and are not used by Google Play or F-Droid.
+The three `tablet-*.png` pictures in this folder are shown in the project README. The same
+frames are also in the store folder `fastlane/metadata/android/en-US/images/tenInchScreenshots/`,
+whose `PROVENANCE.tsv` records them for the publish check.
 
 | File | What it shows |
 |---|---|
@@ -10,10 +11,10 @@ store screenshots and are not used by Google Play or F-Droid.
 | `tablet-portrait-files-open.png` | Portrait, Dark theme, Reading width Medium: the file panel opened from the toolbar |
 
 - **Device:** Samsung Galaxy Tab S9+ (SM-X816B), a real tablet, not an emulator.
-- **Build:** a **debug build** (package `com.pilcrowmd.debug.rc126`) made from commit `9dcb392d`.
-  It has the same screens as release 1.1.7, but it is not the signed release build, so the
-  pictures can differ from the release in ways no one has measured.
-- **Date:** 20 December 2026, 20:18 to 20:21 local time.
+- **Build:** release candidate rc126 (package `com.pilcrowmd.debug.rc126`), made from commit
+  `9dcb392d`. Release 1.1.7 was cut from that commit, with only the docs and the date added, so
+  the screens are the same. The rc is debug-signed, not the signed release build.
+- **Date:** 21 December 2026, 09:53 to 09:55 local time, retaken with the corrected demo file.
 - **Content:** demo files only. The open note is `samples/showcase-everything.md` from this
   repository; the file names in the panel belong to demo notes made for these pictures.
 - **Changes:** none. Each file is the unedited screen capture (2800 x 1752 landscape,

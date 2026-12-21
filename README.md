@@ -19,7 +19,7 @@
 
 **Also for Mac (beta):** a separate app, not open source – [pilcrowmd.com/mac](https://pilcrowmd.com/mac)
 
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-reader-dark.png" alt="PilcrowMD rendering a Markdown document – headings, prose, lists, and a blockquote, all rendered natively" width="320">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-reader-dark.png" alt="PilcrowMD rendering a Markdown document natively: a metadata card, a heading, prose and a code block" width="320">
 
 </div>
 
@@ -123,7 +123,7 @@ PilcrowMD 1.1.7 makes room for a tablet screen:
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-reader-dark.png" width="190" alt="Reader: headings, lists and a blockquote"><br><sub>Reader: headings, lists and a blockquote</sub></td>
+    <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-reader-dark.png" width="190" alt="Reader: metadata card, heading, prose and code"><br><sub>Reader: metadata card, heading, prose and code</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02-code-blocks-dark.png" width="190" alt="Syntax-highlighted code blocks"><br><sub>Syntax-highlighted code blocks</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03-math-table-chemistry-dark.png" width="190" alt="LaTeX math, chemical equations and a table"><br><sub>LaTeX math, chemical equations and a table</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04a-same-doc-light.png" width="190" alt="The same document in the warm-cream light theme"><br><sub>The same document in the warm-cream light theme</sub></td>
@@ -132,7 +132,7 @@ PilcrowMD 1.1.7 makes room for a tablet screen:
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05-editor-dark.png" width="190" alt="Source editor with line numbers"><br><sub>Source editor with line numbers</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/06-pdf-export.png" width="190" alt="Exporting the document to PDF"><br><sub>Exporting the document to PDF</sub></td>
     <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07-mermaid-dark.png" width="190" alt="Mermaid diagrams, drawn offline"><br><sub>Mermaid diagrams, drawn offline</sub></td>
-    <td width="25%"></td>
+    <td align="center" width="25%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/08-file-panel-recent-dark.png" width="190" alt="File panel: Recent, Favorites and My folders"><br><sub>File panel: Recent, Favorites and My folders</sub></td>
   </tr>
 </table>
 
