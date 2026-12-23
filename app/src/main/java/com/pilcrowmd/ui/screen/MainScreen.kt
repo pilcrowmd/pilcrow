@@ -90,6 +90,7 @@ import com.pilcrowmd.domain.markdown.PlainReason
 import com.pilcrowmd.domain.markdown.ReaderModel
 import com.pilcrowmd.domain.model.EditorSupport
 import com.pilcrowmd.domain.model.RenderMode
+import com.pilcrowmd.domain.model.StartTab
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.domain.model.effectiveTheme
 import com.pilcrowmd.domain.model.versionLabel
@@ -99,6 +100,7 @@ import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.FavoriteSet
 import com.pilcrowmd.ui.components.AccessibleCodeEditor
 import com.pilcrowmd.ui.components.AppLanguage
+import com.pilcrowmd.ui.components.ButtonName
 import com.pilcrowmd.ui.components.EditorController
 import com.pilcrowmd.ui.components.FileNameText
 import com.pilcrowmd.ui.components.FilePanel
@@ -114,7 +116,9 @@ import com.pilcrowmd.ui.components.PilcrowToolbar
 import com.pilcrowmd.ui.components.ReadingPaneEmpty
 import com.pilcrowmd.ui.components.SearchBar
 import com.pilcrowmd.ui.components.SettingsScreen
+import com.pilcrowmd.ui.components.StatisticsDialog
 import com.pilcrowmd.ui.components.WelcomeScreen
+import com.pilcrowmd.ui.components.launchPicker
 import com.pilcrowmd.ui.components.openEmailUs
 import com.pilcrowmd.ui.components.openIssueReport
 import com.pilcrowmd.ui.components.openStoreListing
@@ -123,6 +127,7 @@ import com.pilcrowmd.ui.theme.AmoledColorScheme
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.LightColorScheme
+import com.pilcrowmd.ui.theme.drawsCodeLigatures
 import com.pilcrowmd.ui.theme.mdColors
 import com.pilcrowmd.viewmodel.ExportState
 import com.pilcrowmd.viewmodel.FileLoadState
@@ -197,9 +202,12 @@ fun MainScreen(
     // Stranded WAL slots (escape hatch): non-empty → persistent indicator; dialog when visible.
     val strandedSlots = viewModel.strandedSlots.collectAsStateWithLifecycle()
     val strandedDialogVisible = viewModel.strandedDialogVisible.collectAsStateWithLifecycle()
+    val statistics = viewModel.statistics.collectAsStateWithLifecycle()
     val orphanDrafts = viewModel.orphanDrafts.collectAsStateWithLifecycle()
     // Unsaved edits found for the file just opened (crash recovery): a dialog until the user decides.
     val recoveryOffer = viewModel.recoveryOffer.collectAsStateWithLifecycle()
+    // S8-A178: the same question for a kept note that never had a file.
+    val newNoteOffer = viewModel.newNoteOffer.collectAsStateWithLifecycle()
     val lineNumbersEnabled = viewModel.lineNumbersEnabled.collectAsStateWithLifecycle()
     val openInEditMode = viewModel.openInEditMode.collectAsStateWithLifecycle()
     val fullScreenReading = viewModel.fullScreenReading.collectAsStateWithLifecycle()
@@ -213,6 +221,9 @@ fun MainScreen(
     val fontSetId = viewModel.fontSetId.collectAsStateWithLifecycle()
     val fontSet = FontSets.byId(fontSetId.value)
     val wrapCodeLines = viewModel.wrapCodeLines.collectAsStateWithLifecycle()
+    // GitHub #53: the stored choice; the screens draw ligatures only where the font set has them.
+    val codeLigatures = viewModel.codeLigatures.collectAsStateWithLifecycle()
+    val drawsCodeLigatures = fontSet.drawsCodeLigatures(codeLigatures.value)
     val formattingBarEnabled = viewModel.formattingBarEnabled.collectAsStateWithLifecycle()
     // Theme mode (Dark/Light)
     val themeMode = viewModel.themeMode.collectAsStateWithLifecycle()
@@ -224,10 +235,10 @@ fun MainScreen(
     val systemDark = isSystemInDarkTheme()
     val shownTheme = effectiveTheme(themeMode.value, followSystemTheme.value, nightTheme.value, systemDark)
     val pdfColors = viewModel.pdfColors.collectAsStateWithLifecycle()
+    val pdfMargins = viewModel.pdfMargins.collectAsStateWithLifecycle()
     val readingWidth = viewModel.readingWidth.collectAsStateWithLifecycle()
     // appInfo injected from ViewModel (PackageManager call deferred to AppContainer init)
     val appInfo = viewModel.appInfo
-    val previewScroll = viewModel.previewScroll.collectAsStateWithLifecycle()
     val editorScroll = viewModel.editorScroll.collectAsStateWithLifecycle()
     val editorCursor = viewModel.editorCursor.collectAsStateWithLifecycle()
     val imageFolder = imageFolderViewModel?.state?.collectAsStateWithLifecycle()
@@ -258,6 +269,7 @@ fun MainScreen(
     }
     val searchMatches = viewModel.searchMatches.collectAsStateWithLifecycle()
     val currentMatchIndex = viewModel.currentMatchIndex.collectAsStateWithLifecycle()
+    val matchStep = viewModel.matchStep.collectAsStateWithLifecycle()
     val searchVisible = viewModel.searchVisible.collectAsStateWithLifecycle()
     // M-301: bumped on every toolbar Search press, so pressing Search with the bar already open
     // puts focus back in the field (setSearchVisible(true) alone is then a no-op).
@@ -265,6 +277,9 @@ fun MainScreen(
 
     // Warm-intent file waiting on the unsaved-changes prompt
     val pendingOpenUri = viewModel.pendingOpenUri.collectAsStateWithLifecycle()
+    // S8-A176: shared text waiting behind the same prompt (F-17).
+    val pendingSharedText = viewModel.pendingSharedText.collectAsStateWithLifecycle()
+    val opensPending = pendingOpenUri.value != null || pendingSharedText.value != null
 
     // What the reader paints, prepared off Main by the ViewModel (M-172); null while it is prepared.
     val readerModel = viewModel.readerModel.collectAsStateWithLifecycle()
@@ -297,6 +312,7 @@ fun MainScreen(
     val changedOutside = viewModel.changedOutside.collectAsStateWithLifecycle()
     val updatedOutside = viewModel.updatedOutside.collectAsStateWithLifecycle()
     val goneOutside = viewModel.goneOutside.collectAsStateWithLifecycle()
+    val keptMine = viewModel.keptMine.collectAsStateWithLifecycle()
     val overwriteQuestion = viewModel.overwriteQuestion.collectAsStateWithLifecycle()
 
     // The ViewModel refused a close because the document has unsaved edits — typed after the UI
@@ -335,7 +351,15 @@ fun MainScreen(
 
     // S8-A139: the file panel's selected tab lives here, above the Settings chain, because the panel
     // leaves composition while Settings is open. Saved by name: a plain String in the saved state.
-    var filePanelTabName by rememberSaveable { mutableStateOf(FilePanelTab.RECENT.name) }
+    // S8-A171: a fresh start opens the "Start tab" of Settings. The setting is read from storage, so the tab
+    // is null until it lands (Recent shows, normally still under the splash), and is then set once: a later change of
+    // the setting, a rotation or a return to the app does not move the user to another tab.
+    val startTab = viewModel.startTab.collectAsStateWithLifecycle()
+    var chosenPanelTab by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(startTab.value) {
+        if (chosenPanelTab == null) chosenPanelTab = startTab.value?.name
+    }
+    val filePanelTabName = chosenPanelTab ?: startTab.value?.name ?: FilePanelTab.RECENT.name
     // S8-A143 T8: the folder open in the panel's My folders tab, and the level in it; null: the list.
     var panelFolder by rememberSaveable(stateSaver = PanelFolderPlaceSaver) { mutableStateOf<PanelFolderPlace?>(null) }
     // S8-A143 T9: the New file here dialog is up.
@@ -574,7 +598,8 @@ fun MainScreen(
 
     // Drive editor to the current search match when in Editor mode and match changes.
     // Delegate offset math + editor internals to EditorController.
-    androidx.compose.runtime.LaunchedEffect(currentMatchIndex.value, mode.value) {
+    // matchStep: Next or Previous in edited text can land on the same match number at new letters (S8-A179).
+    androidx.compose.runtime.LaunchedEffect(currentMatchIndex.value, mode.value, matchStep.value) {
         if (mode.value == ViewMode.EDITOR) {
             val matchOffset = viewModel.getCurrentMatchOffset()
             val match = searchMatches.value.getOrNull(currentMatchIndex.value)
@@ -732,6 +757,7 @@ fun MainScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.resumeChangeCheck() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viewModel.flushDraft()
+        viewModel.writeReadingPlace()
         viewModel.stopChangeCheck()
         notesFoldersViewModel?.stopSaveRecheck()
     }
@@ -741,7 +767,7 @@ fun MainScreen(
     androidx.compose.runtime.LaunchedEffect(imageFolderViewModel) {
         // The picker opens at the note itself, which Android shows as the note's own folder; at
         // Android's default when the note is no document (M-272: another app's share).
-        imageFolderViewModel?.pickFolder?.collect { start -> folderPickerLauncher.launch(start) }
+        imageFolderViewModel?.pickFolder?.collect { start -> folderPickerLauncher.launchPicker(context, start) }
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -782,8 +808,12 @@ fun MainScreen(
     var pendingRescueSlotKey by rememberSaveable { mutableStateOf<String?>(null) }
     // Same for "Save a copy" on the unsaved-edits dialog: the next picker result writes the kept draft.
     var pendingDraftCopy by rememberSaveable { mutableStateOf(false) }
-    // Same for "Save a copy" on an orphan draft (its file can no longer be opened): the draft's URI.
+    // Same for "Save a copy" on an orphan draft (its file can no longer be opened) or on a kept note that
+    // never had a file: the draft's URI.
     var pendingOrphanDraftUri by rememberSaveable { mutableStateOf<String?>(null) }
+    // S8-A178: which document a Save-As was asked for, so an answer that arrives after Android ended the
+    // app behind the picker still finds that document's kept text.
+    var pendingSaveAsFor by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Save-As / "Save a copy" launcher (ACTION_CREATE_DOCUMENT). Mirrors the PDF launcher. Dispatches
     // by what initiated the pick: a stranded-slot rescue (raw WAL bytes, never touches the open doc)
@@ -796,12 +826,13 @@ fun MainScreen(
                 rescueKey != null -> viewModel.rescueStrandedSlot(uri, rescueKey)
                 orphanUri != null -> viewModel.saveOrphanDraftAsCopy(uri, Uri.parse(orphanUri))
                 pendingDraftCopy -> viewModel.saveDraftAsCopy(uri)
-                else -> viewModel.saveActiveDocumentAs(uri)
+                else -> viewModel.saveActiveDocumentAs(uri, askedFor = pendingSaveAsFor?.let(Uri::parse))
             }
         }
         pendingRescueSlotKey = null // clear regardless (incl. picker cancel) so a later Save-As isn't misrouted
         pendingDraftCopy = false
         pendingOrphanDraftUri = null
+        pendingSaveAsFor = null
     }
     val saveAsLauncher = rememberLauncherForActivityResult(
         contract = remember(viewModel) { CreateDocumentFrom("text/markdown", viewModel::pickerStartUri) },
@@ -825,13 +856,15 @@ fun MainScreen(
         // A never-saved document (M-91) is NOT a copy — there is no source file it could collide
         // with, and "Copy of Untitled.md" would be nonsense offered to someone naming their first
         // file. It suggests its own name instead. Everything else keeps the "Copy of" safeguard.
-        if (currentDocument.value?.isUnsaved == true) {
-            saveAsLauncher.launch(NEW_DOCUMENT_NAME)
+        pendingSaveAsFor = currentDocument.value?.draftKey?.toString()
+        val opened = if (currentDocument.value?.isUnsaved == true) {
+            saveAsLauncher.launchPicker(context, NEW_DOCUMENT_NAME)
         } else if (plainToggleAvailable.value) {
-            saveAsPlainLauncher.launch("Copy of ${baseName ?: "document"}.txt")
+            saveAsPlainLauncher.launchPicker(context, "Copy of ${baseName ?: "document"}.txt")
         } else {
-            saveAsLauncher.launch("Copy of ${baseName ?: "document"}.md")
+            saveAsLauncher.launchPicker(context, "Copy of ${baseName ?: "document"}.md")
         }
+        if (!opened) pendingSaveAsFor = null
     }
     // S8-A55 "Allow editing": the picker opens at the document's folder. S8-A75: also for a MediaStore file
     // from Samsung My Files, via the folder MediaStore names (one local row, fine on this lambda's thread);
@@ -840,7 +873,7 @@ fun MainScreen(
     val allowEditingLauncher = rememberAllowEditingLauncher { uri -> viewModel.allowEditing(uri) }
     val launchAllowEditing = {
         val uri = currentDocument.value?.uri
-        allowEditingLauncher.launch(uri?.let { pickerStartFor(context, it) })
+        allowEditingLauncher.launchPicker(context, uri?.let { pickerStartFor(context, it) })
     }
     // Save on a read-only "Open with" document (transient, read as UTF-8, not a new one) asks first:
     // allow editing, or save a copy. Every other document that cannot save in place goes to Save-As.
@@ -861,21 +894,31 @@ fun MainScreen(
     val launchRescue = { slot: com.pilcrowmd.repository.StrandedSlot ->
         pendingRescueSlotKey = slot.key
         val baseName = slot.displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
-        saveAsLauncher.launch("Recovered ${baseName ?: "document"}.md")
+        // No picker opened: no answer is coming, so a later Save-As must not go here.
+        if (!saveAsLauncher.launchPicker(context, "Recovered ${baseName ?: "document"}.md")) {
+            pendingRescueSlotKey = null
+        }
     }
 
-    // Save an orphan draft as a copy: route the next picker result to saveOrphanDraftAsCopy.
-    val launchOrphanCopy = { orphan: OrphanDraft ->
-        pendingOrphanDraftUri = orphan.uri.toString()
-        val baseName = orphan.displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
-        saveAsLauncher.launch("Recovered ${baseName ?: "document"}.md")
+    // Save an orphan draft, or a kept note that never had a file, as a copy: route the next picker result
+    // to saveOrphanDraftAsCopy.
+    val launchOrphanCopy = { draftUri: Uri, displayName: String ->
+        pendingOrphanDraftUri = draftUri.toString()
+        val baseName = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
+        // No picker opened: no answer is coming, so a later Save-As must not go here.
+        if (!saveAsLauncher.launchPicker(context, "Recovered ${baseName ?: "document"}.md")) {
+            pendingOrphanDraftUri = null
+        }
     }
 
     // Save the kept draft of the file just opened as a copy: route the next picker result to it.
     val launchDraftCopy = { offer: RecoveryOffer ->
         pendingDraftCopy = true
         val baseName = offer.displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
-        saveAsLauncher.launch("Recovered ${baseName ?: "document"}.md")
+        // No picker opened: no answer is coming, so a later Save-As must not go here.
+        if (!saveAsLauncher.launchPicker(context, "Recovered ${baseName ?: "document"}.md")) {
+            pendingDraftCopy = false
+        }
     }
 
     // S8-A41: full-screen reading. Bars are hidden only while reading a document with the switch
@@ -890,9 +933,10 @@ fun MainScreen(
             searchVisible.value ||
             drawerState.isOpen ||
             showCloseConfirm ||
-            pendingOpenUri.value != null ||
+            opensPending ||
             (strandedDialogVisible.value && (strandedSlots.value.isNotEmpty() || orphanDrafts.value.isNotEmpty())) ||
-            recoveryOffer.value != null,
+            recoveryOffer.value != null ||
+            newNoteOffer.value != null,
     )
     val readingBars = rememberReadingBars(readingBarsOn)
 
@@ -963,6 +1007,7 @@ fun MainScreen(
                     null
                 },
                 onTogglePlainView = { viewModel.toggleRenderMode() },
+                onShowStatistics = { viewModel.showStatistics() },
                 onShowFolderPictures = if (imageFolder?.value?.canAskForFolder == true &&
                     mode.value == ViewMode.READER
                 ) {
@@ -991,12 +1036,12 @@ fun MainScreen(
                     val baseName = currentDocument.value?.displayName
                         ?.substringBeforeLast('.')
                         ?.takeIf { it.isNotBlank() }
-                    exportPdfLauncher.launch("${baseName ?: "document"}.pdf")
+                    exportPdfLauncher.launchPicker(context, "${baseName ?: "document"}.pdf")
                 },
                 isSaving = writeInFlight.value, // M-149: the CLAIM, never FileLoadState.Saving
                 // GitHub #19: greyed out while there is nothing to save. The temporary-file banner
                 // still offers Allow editing / Save a copy (S8-A55); only this button follows it.
-                saveEnabled = currentDocument.value?.hasSomethingToSave == true,
+                saveEnabled = currentDocument.value?.hasSomethingToSave == true || keptMine.value,
                 // GitHub #12 (a): the same state that ends the file name in "*".
                 unsaved = currentDocument.value?.dirty == true,
                 // S8-A144 T10: not beside the panel, which shows the same folders and would fight the
@@ -1026,6 +1071,7 @@ fun MainScreen(
             val favoriteRows = filePanelViewModel?.favoriteRows?.collectAsStateWithLifecycle()
             val providerLabels = filePanelViewModel?.providerLabels?.collectAsStateWithLifecycle()
             val swipeHintShown = filePanelViewModel?.swipeHintShown?.collectAsStateWithLifecycle()
+            val tappedButtons = filePanelViewModel?.tappedButtons?.collectAsStateWithLifecycle()
             // S8-A142 T5: ask whether each row's file is still there, on every resume and
             // whenever a list changes. Rows that lost their grant are not asked.
             LifecycleResumeEffect(recentFiles.value, favoriteUris?.value) {
@@ -1111,7 +1157,7 @@ fun MainScreen(
                 onSelect = {
                     // T8: My folders tapped again while it shows a folder: back to the list.
                     if (it.name == filePanelTabName && it == FilePanelTab.MY_FOLDERS) panelFolder = null
-                    filePanelTabName = it.name
+                    chosenPanelTab = it.name
                 },
                 modifier = panelModifier,
                 state = FilePanelState(
@@ -1119,6 +1165,8 @@ fun MainScreen(
                         panelRecentRows(recentFiles.value, fileChecks?.value.orEmpty(), providerLabels?.value.orEmpty())
                     },
                     swipeHintPending = swipeHintShown?.value == false,
+                    // No ViewModel, nothing remembers a tap: every label shows. Its null: not read yet.
+                    tappedButtons = if (tappedButtons == null) emptySet() else tappedButtons.value,
                     favoriteUris = favoriteUris?.value ?: FavoriteSet.EMPTY,
                     favoriteRows = favoriteRows?.value.orEmpty(),
                     isLoading = fileLoadState.value is FileLoadState.Loading,
@@ -1149,6 +1197,7 @@ fun MainScreen(
                     onAddFavorite = { uri, name -> filePanelViewModel?.addFavorite(uri, name) },
                     onRemoveFavorite = { uri -> filePanelViewModel?.removeFavorite(uri) },
                     onSwipeHintShown = { filePanelViewModel?.markSwipeHintShown() },
+                    onButtonTapped = { filePanelViewModel?.markButtonTapped(it) },
                     onNewFile = {
                         // S8-A144 T10: beside an open document, a New file over unsaved edits raises the close
                         // prompt and nothing more; once the document is closed the user taps New file again.
@@ -1162,11 +1211,12 @@ fun MainScreen(
                         }
                     },
                     onOpenFile = {
-                        filePickerLauncher.launch(
+                        filePickerLauncher.launchPicker(
+                            context,
                             arrayOf("text/markdown", "text/plain", "text/*"),
                         )
                     },
-                    onOpenAnyFile = { openAnyFileLauncher.launch(Unit) },
+                    onOpenAnyFile = { openAnyFileLauncher.launchPicker(context, Unit) },
                     onRatingNotNow = { prompts.dismissRatingCard() },
                     onRatingRate = {
                         openStoreListing(context)
@@ -1373,6 +1423,8 @@ fun MainScreen(
                             onOpenInEditModeChanged = { viewModel.setOpenInEditMode(it) },
                             wrapCodeLines = wrapCodeLines.value,
                             onWrapCodeLinesChanged = { viewModel.setWrapCodeLines(it) },
+                            codeLigatures = codeLigatures.value,
+                            onCodeLigaturesChanged = { viewModel.setCodeLigatures(it) },
                             formattingBarEnabled = formattingBarEnabled.value,
                             onFormattingBarChanged = { viewModel.setFormattingBarEnabled(it) },
                             fullScreenReading = fullScreenReading.value,
@@ -1387,6 +1439,11 @@ fun MainScreen(
                             onConfirmExitChanged = { viewModel.setConfirmExit(it) },
                             pdfColors = pdfColors.value,
                             onPdfColorsSelected = { viewModel.setPdfColors(it) },
+                            pdfMargins = pdfMargins.value,
+                            onPdfMarginsSelected = { viewModel.setPdfMargins(it) },
+                            showStartTab = filePanelEnabled,
+                            startTab = startTab.value ?: StartTab.RECENT,
+                            onStartTabSelected = { viewModel.setStartTab(it) },
                             appLanguage = AppLanguage.fromTag(appLanguageTag.value),
                             onAppLanguageSelected = { viewModel.setAppLanguage(it.tag) },
                             appVersion = aboutVersion,
@@ -1468,7 +1525,8 @@ fun MainScreen(
                                         // files surface and binaries (PNG/PDF) don't. Providers that
                                         // mislabel .md as application/octet-stream are served by the
                                         // "Browse all files" fallback below (onOpenAnyFile).
-                                        filePickerLauncher.launch(
+                                        filePickerLauncher.launchPicker(
+                                            context,
                                             arrayOf("text/markdown", "text/plain", "text/*"),
                                         )
                                     },
@@ -1480,7 +1538,7 @@ fun MainScreen(
                                         // Show-all fallback for a mislabeled .md (octet-stream/etc.).
                                         // Uses the no-MIME-filter contract so every file is selectable;
                                         // same read-only load path — opening never writes to the file.
-                                        openAnyFileLauncher.launch(Unit)
+                                        openAnyFileLauncher.launchPicker(context, Unit)
                                     },
                                     onOpenRecent = { uri -> viewModel.loadFile(uri) },
                                     onRemoveRecent = { uri -> viewModel.removeRecent(uri) },
@@ -1525,7 +1583,15 @@ fun MainScreen(
                                             ),
                                             mermaidRenderer = mermaidRenderer,
                                             wrapCodeLines = wrapCodeLines.value,
-                                            scrollPosition = previewScroll.value,
+                                            codeLigatures = drawsCodeLigatures,
+                                            // S8-A180: read when the reader comes on screen and for
+                                            // each document or file, as the reader itself does. Not
+                                            // collected: the reader reports its place on every frame of a
+                                            // scroll, and that composed this screen again each time.
+                                            scrollPosition = remember(
+                                                currentDocument.value!!.uri,
+                                                currentDocument.value!!.id,
+                                            ) { viewModel.previewScroll.value },
                                             onScrollChanged = { position ->
                                                 viewModel.updatePreviewScroll(position)
                                             },
@@ -1597,6 +1663,7 @@ fun MainScreen(
                                                 lineNumbersEnabled = lineNumbersEnabled.value,
                                                 fontScale = editorFontScale.value,
                                                 fontSet = fontSet,
+                                                codeLigatures = drawsCodeLigatures,
                                                 themeMode = shownTheme,
                                                 plainText = plainToggleAvailable.value,
                                                 scrollPosition = editorScroll.value,
@@ -1755,7 +1822,8 @@ fun MainScreen(
 
                     // Warm-intent open while the current file has unsaved edits. Same
                     // Save/Discard guard as Close, so switching files can't silently drop edits.
-                    if (pendingOpenUri.value != null) {
+                    // Shared text asks the same question with the same words: it opens as a new file.
+                    if (opensPending) {
                         AlertDialog(
                             onDismissRequest = {
                                 filesReturn.forget()
@@ -1790,6 +1858,12 @@ fun MainScreen(
                         )
                     }
 
+                    // S8-A177 (#51): the Statistics dialog. Nothing is drawn for the first 300 ms of a
+                    // count, so a small file opens with its numbers and a large one says "Counting…".
+                    statistics.value?.takeIf { it.stats != null || it.counting }?.let { shown ->
+                        StatisticsDialog(stats = shown.stats, onDismiss = { viewModel.dismissStatistics() })
+                    }
+
                     // Stranded-WAL-slot dialog (escape hatch): lists 1..N stranded slots, each with its
                     // own "Save a copy" (rescue raw bytes to a new file) and "Discard". Auto-popped on a
                     // cold launcher start with slots; otherwise opened from the persistent indicator.
@@ -1803,14 +1877,16 @@ fun MainScreen(
                             onDiscard = { slot -> viewModel.discardStrandedSlot(slot.key) },
                             onDismiss = { viewModel.dismissStrandedDialog() },
                             orphans = orphanDrafts.value,
-                            onRescueOrphan = { orphan -> launchOrphanCopy(orphan) },
+                            onRescueOrphan = { orphan -> launchOrphanCopy(orphan.uri, orphan.displayName) },
                             onDiscardOrphan = { orphan -> viewModel.discardOrphanDraft(orphan.uri) },
                         )
                     } else {
                         // Unsaved edits kept from before the app was ended. Modal on purpose: typing
                         // under it would start replacing the very text it asks about. One dialog at a
                         // time, so the stranded-slot one above goes first.
-                        recoveryOffer.value?.let { offer ->
+                        // S8-A178: a note with no file asks the same, after the open file's own question.
+                        val fileOffer = recoveryOffer.value
+                        (fileOffer ?: newNoteOffer.value)?.let { offer ->
                             val context = LocalContext.current
                             DraftRecoveryDialog(
                                 info = remember(offer) {
@@ -1820,9 +1896,19 @@ fun MainScreen(
                                         offer.diskChanged,
                                     )
                                 },
-                                onRestore = { viewModel.restoreDraft() },
-                                onSaveCopy = { launchDraftCopy(offer) },
-                                onDiscard = { viewModel.discardDraft() },
+                                onRestore = {
+                                    if (fileOffer != null) viewModel.restoreDraft() else viewModel.restoreNewNote(offer)
+                                },
+                                onSaveCopy = {
+                                    if (fileOffer != null) {
+                                        launchDraftCopy(offer)
+                                    } else {
+                                        launchOrphanCopy(offer.uri, offer.displayName)
+                                    }
+                                },
+                                onDiscard = {
+                                    if (fileOffer != null) viewModel.discardDraft() else viewModel.discardNewNote(offer)
+                                },
                             )
                         }
                     }
@@ -1930,12 +2016,14 @@ internal fun TransientBanner(
                 Text(text = text, color = c.primaryText.copy(alpha = dim), fontSize = 13.sp)
             }
             if (onClose != null) {
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.main_banner_close),
-                        tint = c.secondaryText,
-                    )
+                ButtonName(stringResource(R.string.main_banner_close)) {
+                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.main_banner_close),
+                            tint = c.secondaryText,
+                        )
+                    }
                 }
             }
         }

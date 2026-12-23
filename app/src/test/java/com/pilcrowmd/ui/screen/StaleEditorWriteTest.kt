@@ -53,9 +53,10 @@ import java.io.IOException
  *
  * The editor swaps documents only when `key(id)` recomposes, so for up to one frame after a load
  * publishes B the view still shows A and still carries A's content-change subscription. A change in
- * that window arrives as `updateContent(A's text)`, and the slot wrote it onto whatever document was
- * current — B. The editor then re-seeds from B's model, which now IS A's text, so nothing heals and
- * Save writes A's text into B's file.
+ * that window used to arrive as `updateContent(A's text)`, and the slot wrote it onto whatever document
+ * was current (B). The editor then re-seeded from B's model, which by then WAS A's text, so nothing
+ * healed and Save wrote A's text into B's file. It now arrives as `updateContent(expected, text)`, and
+ * the slot drops it when `expected` is not the current document.
  *
  * **The window is held open by pausing the Compose frame clock**, and the test proves it is open
  * before typing: after B's publish the view must still show A. Without the pause the frame runs

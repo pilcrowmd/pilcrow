@@ -117,7 +117,11 @@ class MarkdownViewModelChangedOutsideTest {
         override suspend fun takePersistableUriPermission(uri: Uri) = Result.success(Unit)
         override suspend fun displayName(uri: Uri): String = "note.md"
         override fun hasPersistedPermission(uri: Uri) = true
-        override fun hasPersistedWritePermission(uri: Uri) = true
+
+        /** Files with no write grant (read-only "Open with"). */
+        val readOnly: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
+
+        override fun hasPersistedWritePermission(uri: Uri) = uri !in readOnly
         override suspend fun strandedSlots() = Result.success(emptyList<com.pilcrowmd.repository.StrandedSlot>())
         override suspend fun saveStrandedSlotToTarget(slotKey: String, targetUri: Uri) = Result.success(Unit)
         override suspend fun discardSlot(key: String) = Result.success(Unit)
@@ -517,6 +521,84 @@ class MarkdownViewModelChangedOutsideTest {
         awaitValue("new line from the Mac\n", "the change made while away is read") {
             vm.currentDocument.value?.content
         }
+    }
+
+    /** The new file's check has its baseline: an answer after the [answered] ones has been taken in. */
+    private fun awaitBaseline(answered: Int) =
+        awaitValue(true, "the new file's check has its baseline") { provider.statsAnswered.get() > answered }
+
+    // S8-A168 (F-15): Save-As moved the document to another file, which ended the check for good.
+    @Test
+    fun `after Save as the new file is checked`() {
+        val copy = Uri.parse("content://com.example/document/copy")
+        provider.stats[copy] = DocumentStats(lastModified = 1_500L, size = 0L)
+        val vm = vm()
+        vm.opened(note)
+        vm.saveActiveDocumentAs(copy)
+        awaitValue(copy, "the document is the copy") { vm.currentDocument.value?.uri }
+        awaitBaseline(provider.statsAnswered.get())
+
+        provider.contents[copy] = "changed copy\n"
+        provider.stats[copy] = DocumentStats(lastModified = 2_000L, size = 13L)
+
+        awaitValue("changed copy\n", "read again by itself") { vm.currentDocument.value?.content }
+    }
+
+    @Test
+    fun `after Allow editing the picked file is checked`() {
+        val picked = Uri.parse("content://com.example/document/picked")
+        provider.contents[picked] = "old\n"
+        provider.stats[picked] = DocumentStats(lastModified = 1_000L, size = 4L)
+        provider.readOnly += shared
+        val vm = vm()
+        vm.opened(shared)
+        vm.allowEditing(picked)
+        awaitValue(picked, "the document is the picked file") { vm.currentDocument.value?.uri }
+        awaitBaseline(provider.statsAnswered.get())
+
+        provider.contents[picked] = "changed\n"
+        provider.stats[picked] = DocumentStats(lastModified = 2_000L, size = 8L)
+
+        awaitValue("changed\n", "read again by itself") { vm.currentDocument.value?.content }
+    }
+
+    /** S8-A168 (F-29): the other half of the Save button's state is `SaveAfterKeepMineTest`. */
+    @Test
+    fun `Keep mine lasts until a save answers it`() {
+        val vm = vm()
+        vm.opened(note)
+        vm.updateContent(vm.currentDocument.value!!.id, "mine\n")
+        changeOnAnotherDevice()
+        awaitValue(true, "the banner shows") { vm.changedOutside.value }
+        assertEquals("not answered yet", false, vm.keptMine.value)
+        vm.keepMyVersion()
+        vm.updateContent(vm.currentDocument.value!!.id, "old\n") // Undo, back to what was opened
+        assertEquals(false, vm.currentDocument.value!!.dirty)
+        assertTrue("the disk still holds the other version", vm.keptMine.value)
+
+        vm.saveFile(overwriteConfirmed = true)
+        awaitValue("old\n", "written over the other version") { provider.contents[note] }
+        awaitValue(false, "answered") { vm.keptMine.value }
+    }
+
+    /** Keep mine and Undo leave no unsaved edits, but the text is still the user's choice over the disk's. */
+    @Test
+    fun `after Keep mine and Undo a second change asks, and does not reload by itself`() {
+        val vm = vm()
+        vm.opened(note)
+        vm.updateContent(vm.currentDocument.value!!.id, "mine\n")
+        changeOnAnotherDevice()
+        awaitValue(true, "the banner shows") { vm.changedOutside.value }
+        val asked = provider.statsAsked.get()
+        vm.keepMyVersion()
+        vm.updateContent(vm.currentDocument.value!!.id, "old\n")
+        awaitValue(true, "the check has its new baseline") { provider.statsAsked.get() > asked }
+
+        provider.contents[note] = "third\n"
+        provider.stats[note] = DocumentStats(lastModified = 3_000L, size = 40L)
+
+        awaitValue(true, "the banner asks again") { vm.changedOutside.value }
+        assertEquals("the kept text stays", "old\n", vm.currentDocument.value?.content)
     }
 
     private companion object {

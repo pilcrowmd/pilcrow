@@ -6,13 +6,18 @@ package com.pilcrowmd.rendering
 import android.app.Activity
 import android.content.Intent
 import android.text.Spanned
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.pilcrowmd.R
 import io.noties.markwon.LinkResolver
+import io.noties.markwon.Markwon
 import io.noties.markwon.core.spans.LinkSpan
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -214,5 +219,72 @@ class ReaderLinkResolverTest {
         )
         resolver.resolve(TextView(activity), "https://example.com")
         assertEquals("the delegate was reached, so the catch is what held", 1, called)
+    }
+
+    // --- S8-A168 (F-22): only http, https and mailto leave the app ---
+
+    @Test
+    fun `web and mail schemes open in any letter case, as the platform matches them`() {
+        assertEquals("http://example.com/A", tapped("http://example.com/A")?.data.toString())
+        assertEquals("https://example.com/A", tapped("HTTPS://example.com/A")?.data.toString())
+        assertEquals("http://example.com/A", tapped("Http://example.com/A")?.data.toString())
+        assertEquals("mailto:A@example.com", tapped("MailTo:A@example.com")?.data.toString())
+    }
+
+    @Test
+    fun `any other scheme does nothing`() {
+        val links = listOf(
+            "tel:+48123456789",
+            "TEL:+48123456789",
+            "sms:+48123456789",
+            "geo:52.2,21.0",
+            "intent://x#Intent;scheme=myapp;end",
+            "content://com.example/doc/1",
+            "file:///sdcard/x.md",
+            "market://details?id=com.example",
+            "myapp://open/1",
+            "javascript:alert(1)",
+        )
+        for (link in links) assertNull(link, tapped(link))
+    }
+
+    /** Every way the reader paints a link reaches the same resolver. */
+    @Test
+    fun `an HTML link, a linked image and a table cell's link follow the same rule`() {
+        val shapes = listOf<(String) -> String>(
+            { "<a href=\"$it\">label</a>" },
+            { "[![alt](pic.png)]($it)" },
+            { "| H |\n|---|\n| [label]($it) |" },
+            { "<$it>" },
+        )
+        for (shape in shapes) {
+            for ((link, opens) in listOf("https://example.com" to true, "tel:+48123456789" to false)) {
+                val markdown = shape(link)
+                val textView = TextView(activity)
+                val markwon = buildPilcrowMarkwon(activity)
+                val inTable = markdown.startsWith("|")
+                textView.text = if (inTable) cellText(markwon, markdown) else markwon.toMarkdown(markdown)
+                val text = textView.text as Spanned
+                val spans = text.getSpans(0, text.length, LinkSpan::class.java)
+                assertEquals("one link in: $markdown", 1, spans.size)
+                spans.single().onClick(textView)
+                val started = shadowOf(activity).nextStartedActivity
+                assertEquals(markdown, if (opens) link else null, started?.data?.toString())
+            }
+        }
+    }
+
+    /** The last cell of [markdown]'s table, bound as the reader binds it. */
+    private fun cellText(markwon: Markwon, markdown: String): CharSequence {
+        val entry = TableBlockEntry(activity)
+        val holder = entry.createHolder(LayoutInflater.from(activity), FrameLayout(activity))
+        entry.bindHolder(markwon, holder, markwon.parse(markdown).firstChild as TableBlock)
+        var last: TextView? = null
+        fun walk(view: View) {
+            if (view is TextView) last = view
+            if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        walk(holder.table)
+        return last!!.text
     }
 }

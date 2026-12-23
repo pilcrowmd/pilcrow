@@ -3,6 +3,7 @@
 
 package com.pilcrowmd.domain.usecase
 
+import com.pilcrowmd.domain.markdown.DeepStack
 import com.pilcrowmd.domain.markdown.ImageDestination
 import com.pilcrowmd.domain.markdown.ReaderModel
 import org.commonmark.node.AbstractVisitor
@@ -15,7 +16,7 @@ import org.commonmark.node.Image
  *
  * Counted in the reader's own blocks (large-documents spec, Rule 5): no parse of its own, which on a
  * 20 MB file shown as plain text was a whole-document tree nobody looked at (S8-A93). A note shown
- * as plain text shows no pictures, so it has none to ask a folder for.
+ * as plain text shows no pictures, so it has none to ask a folder for. Blocking: call it off Main.
  */
 class CountRelativeImagesUseCase {
 
@@ -28,7 +29,7 @@ class CountRelativeImagesUseCase {
                 visitChildren(image)
             }
         }
-        model.blocks.forEach { it.accept(visitor) }
+        DeepStack.run { model.blocks.forEach { it.accept(visitor) } }
         return count
     }
 }

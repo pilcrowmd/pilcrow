@@ -232,24 +232,26 @@ private fun HeadingItem(
                 val state = stringResource(
                     if (fold) R.string.headings_state_collapsed else R.string.headings_state_expanded,
                 )
-                Icon(
-                    imageVector = if (fold) {
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight
-                    } else {
-                        Icons.Filled.KeyboardArrowDown
-                    },
-                    contentDescription = null,
-                    tint = c.secondaryText,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .focusProperties { canFocus = focusable() }
-                        .clickable(role = Role.Button, onClick = onToggleFold)
-                        .semantics {
-                            contentDescription = label
-                            stateDescription = state
-                        }
-                        .padding(4.dp),
-                )
+                ButtonName(label) {
+                    Icon(
+                        imageVector = if (fold) {
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight
+                        } else {
+                            Icons.Filled.KeyboardArrowDown
+                        },
+                        contentDescription = null,
+                        tint = c.secondaryText,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .focusProperties { canFocus = focusable() }
+                            .clickable(role = Role.Button, onClick = onToggleFold)
+                            .semantics {
+                                contentDescription = label
+                                stateDescription = state
+                            }
+                            .padding(4.dp),
+                    )
+                }
             }
         }
         Text(

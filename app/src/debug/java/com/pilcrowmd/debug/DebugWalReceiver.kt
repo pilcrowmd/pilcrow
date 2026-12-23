@@ -9,7 +9,6 @@ import android.content.Intent
 import android.util.Log
 import com.pilcrowmd.PilcrowApplication
 import com.pilcrowmd.repository.FileText
-import com.pilcrowmd.repository.LocalFileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +31,7 @@ import kotlinx.coroutines.withTimeout
 class DebugWalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? PilcrowApplication ?: return
-        val repo = app.container.fileRepository as? LocalFileRepository ?: return
+        val repo = app.container.fileRepository.journalOwner() ?: return
         val storage = app.container.storageManager
 
         val pending = goAsync() // keep the receiver alive across the suspend work

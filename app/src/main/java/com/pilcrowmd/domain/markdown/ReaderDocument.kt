@@ -41,8 +41,12 @@ object ReaderDocument {
         splitLongTables: Boolean = splitLongParagraphs,
         seams: ParagraphSeams? = null,
     ): Node {
-        if (splitLongParagraphs) ParagraphSplitter.split(document, inlineSource)
-        if (splitLongCodeBlocks) CodeBlockSplitter.split(document)
+        val split = if (splitLongParagraphs) ParagraphSplitter.split(document, inlineSource) else null
+        // S8-A173: a table in a list item is drawn as a table block at every site, the PDF included.
+        NestedFences.liftTables(document)
+        // S8-A167: the pieces of a long code block lifted out of a list keep its indent.
+        val lifted = split ?: seams
+        if (splitLongCodeBlocks) CodeBlockSplitter.split(document) { whole, pieces -> lifted?.inherit(whole, pieces) }
         if (splitLongTables) TableSplitter.split(document, inlineSource)
         return Callouts.transform(Footnotes.transform(document), inlineSource, seams)
     }

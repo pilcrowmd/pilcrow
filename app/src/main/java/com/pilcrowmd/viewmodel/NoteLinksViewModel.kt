@@ -89,6 +89,10 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
     private val _canGoBack = MutableStateFlow(false)
     val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
 
+    /** The notes Back can still return to: they are in use, though in no list (S8-A180). */
+    private val _backNotes = MutableStateFlow<Set<Uri>>(emptySet())
+    val backNotes: StateFlow<Set<Uri>> = _backNotes.asStateFlow()
+
     private val _landing = MutableStateFlow<NoteLanding?>(null)
     val landing: StateFlow<NoteLanding?> = _landing.asStateFlow()
 
@@ -168,6 +172,7 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
         _landing.value = opened?.takeIf { !it.back }?.let { NoteLanding(it.to, it.heading) }
         shownUri = uri
         _canGoBack.value = history.canGoBack(uri)
+        _backNotes.value = history.notes()
         _folder.value = null
         _folderPath.value = NoteFolderPath(uri, emptyList())
         _bareLinks.value = NoteBareLinks(uri, emptySet())

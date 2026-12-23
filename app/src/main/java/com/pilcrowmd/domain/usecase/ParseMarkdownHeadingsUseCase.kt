@@ -9,6 +9,8 @@ import com.pilcrowmd.domain.markdown.AdmonitionFences
 import com.pilcrowmd.domain.markdown.BlockLines
 import com.pilcrowmd.domain.markdown.CodeBlockPiece
 import com.pilcrowmd.domain.markdown.CodeBlockSplitter
+import com.pilcrowmd.domain.markdown.DeepStack
+import com.pilcrowmd.domain.markdown.EmojiShortcodes
 import com.pilcrowmd.domain.markdown.FootnoteBlockParserFactory
 import com.pilcrowmd.domain.markdown.FrontmatterBlockParserFactory
 import com.pilcrowmd.domain.markdown.FrontmatterDetector
@@ -16,6 +18,7 @@ import com.pilcrowmd.domain.markdown.HighlightDelimiterProcessor
 import com.pilcrowmd.domain.markdown.NestingLimit
 import com.pilcrowmd.domain.markdown.ReaderDocument
 import com.pilcrowmd.domain.model.HeadingNode
+import com.pilcrowmd.rendering.calloutTitleSource
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.node.AbstractVisitor
@@ -46,7 +49,16 @@ import org.commonmark.parser.Parser
  * commonmark-java 0.13.0 carries no source spans, so a search match's raw-source offset is
  * reconstructed by [SearchMarkdownUseCase] from the document this use case parses (see [parseDocument]).
  */
-class ParseMarkdownHeadingsUseCase {
+class ParseMarkdownHeadingsUseCase(
+    /**
+     * S8-A180: the reader's own parse of the start of a document, with the whole document's answer about
+     * which `:::` openers close (production: `MarkwonRenderer.parseStartForReader`). [readerBlockForOffset]
+     * and [offsetOfReaderBlock] count blocks with it. The parity parser reads a formula or an emoji name as
+     * plain text, so a paragraph of 80 formulas is one block to it and two to the reader, and every place
+     * after it was a block off. Null (tests): the parity parser.
+     */
+    private val readerParse: ((String, AdmonitionFences) -> Node)? = null,
+) {
 
     /**
      * A commonmark parser whose top-level block sequence matches the MarkwonAdapter's item list.
@@ -112,12 +124,12 @@ class ParseMarkdownHeadingsUseCase {
      * A caret on a GFM table header row that directly follows a paragraph (no blank line) maps to
      * that paragraph. Display math `$$…$$` containing a blank line counts as several blocks in the
      * parity parser (`parseDocument` omits ext-latex's block parser), so carets after it map too
-     * high; Contents and search inherit the same limit.
+     * high there; the reader's own parse ([readerParse]) reads it as the reader does.
      *
      * [blocks]: the document's adapter blocks when the caller already has them (the reader model).
      */
     fun readerBlockForOffset(content: String, offset: Int, blocks: List<Node>? = null): Int? {
-        val full = blocks ?: adapterBlocks(content)
+        val full = blocks ?: readerBlocks(content)
         if (full.isEmpty()) return null
         return BlockLookup(content, full).blockAt(offset)
     }
@@ -140,7 +152,7 @@ class ParseMarkdownHeadingsUseCase {
         blocks: List<Node>? = null,
         keepGoing: () -> Boolean = { true },
     ): Int? {
-        val full = blocks ?: adapterBlocks(content)
+        val full = blocks ?: readerBlocks(content)
         if (full.isEmpty()) return null
         val target = block.coerceIn(0, full.size - 1)
         if (target == 0) return 0
@@ -184,7 +196,7 @@ class ParseMarkdownHeadingsUseCase {
             val lineEnd = content.indexOf('\n', caret).let { if (it < 0) content.length else it }
             val prefix = content.substring(0, lineEnd)
             if (hasFrontmatter && !FrontmatterDetector.hasWellFormedFrontmatter(prefix)) return 0
-            val prefixBlocks = adapterBlocks(prefix, fences)
+            val prefixBlocks = readerBlocks(prefix, fences)
             return (codePieceForCaret(prefixBlocks, full) ?: (prefixBlocks.size - 1)).coerceIn(0, full.size - 1)
         }
     }
@@ -205,9 +217,24 @@ class ParseMarkdownHeadingsUseCase {
         return start + group.pieceAt(shown.length - 1)
     }
 
-    /** The reader adapter items [content] makes; empty for an empty, too-deep or unparseable document. */
-    private fun adapterBlocks(content: String, fences: AdmonitionFences = AdmonitionFences.scan(content)): List<Node> =
-        parseDocument(content, fences)?.let { AdapterBlocks.of(it) }.orEmpty()
+    /**
+     * The reader adapter items [content] makes; empty for an empty, too-deep or unparseable document. With
+     * [readerParse], from the tree and the cuts `PrepareReaderModelUseCase` takes the reader's blocks from,
+     * where [content] may hold something only that parse knows. Everywhere else the two give the same blocks
+     * (`ParseParityTest`), and the reader's takes several times as long, once for every step of a search.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // no answer rather than a crash, as parseDocument
+    private fun readerBlocks(content: String, fences: AdmonitionFences = AdmonitionFences.scan(content)): List<Node> {
+        val parse = readerParse?.takeIf { READER_ONLY_SYNTAX.containsMatchIn(content) }
+            ?: return parseDocument(content, fences)?.let { AdapterBlocks.of(it) }.orEmpty()
+        return try {
+            DeepStack.run {
+                AdapterBlocks.of(ReaderDocument.transform(parse(content, fences), inlineSource = ::calloutTitleSource))
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 
     /**
      * Extract all headings from markdown content.
@@ -270,3 +297,10 @@ class ParseMarkdownHeadingsUseCase {
         return sb.toString()
     }
 }
+
+/**
+ * What the reader's parse reads and the parity parser does not: `$` and bracket formulas, `:emoji:` names, and
+ * the `[ ]` of a task, which is no text to the reader, so a long checklist is cut at other items.
+ */
+private val READER_ONLY_SYNTAX =
+    Regex("""\$|\\[(\[]|:[a-z0-9_+-]{1,${EmojiShortcodes.MAX_ALIAS_LENGTH}}:|\[[ \txX]]""")

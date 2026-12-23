@@ -4,14 +4,19 @@
 package com.pilcrowmd.rendering
 
 import android.content.Context
+import android.graphics.Typeface
 import android.util.Log
+import androidx.annotation.FontRes
 import androidx.annotation.VisibleForTesting
+import androidx.core.content.res.ResourcesCompat
+import com.pilcrowmd.domain.markdown.AdmonitionFences
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.repository.RelativeImageResolver
 import com.pilcrowmd.ui.theme.AmoledColorScheme
 import com.pilcrowmd.ui.theme.DarkColorScheme
+import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.LightColorScheme
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
 import com.pilcrowmd.ui.theme.PilcrowTypography
@@ -28,6 +33,7 @@ import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.html.HtmlTag
 import io.noties.markwon.html.tag.SimpleTagHandler
+import io.noties.markwon.inlineparser.BackslashInlineProcessor
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.syntax.Prism4jSyntaxHighlight
 import io.noties.markwon.syntax.Prism4jTheme
@@ -59,7 +65,9 @@ import java.util.concurrent.ForkJoinPool
  *   [SingleDollarMathInlineProcessor]). Single-`$` uses currency-disambiguation
  *   rules so `$`-prices stay literal; `\$` escapes a literal `$`. Both delimiters emit the same
  *   `JLatexMathNode`, so render/theme/async/PDF are shared. Parse-time only — never mutates
- *   source (Safeguard 2; preserves search/editor offset parity).
+ *   source (Safeguard 2; preserves search/editor offset parity). `\(…\)` (inline) and `\[…\]`
+ *   (display) come from [BracketMathInlineProcessor] and [BracketMathPlugin], by the same rules object
+ *   (S8-A181).
  *
  * Copy affordance is NOT a plugin here — it is a pinned overlay button rendered by
  * FencedCodeBlockEntry. The old CodeBlockCopyPlugin overrode the FencedCodeBlock visitor and
@@ -133,12 +141,35 @@ class MarkwonRenderer(
     // The export's instance for the last "Match app theme" colours and size; one is enough, as above.
     private var themedPrint: Pair<Pair<PilcrowColorScheme, Float>, Markwon>? = null
 
+    // S8-A176: the export's instance for the last colours and size with code ligatures off, likewise.
+    private var plainCodePrint: Pair<Pair<PilcrowColorScheme, Float>, Markwon>? = null
+
     /**
      * The export's instance with its maths sized for [fontScale]. The plugin starts its own render of
      * each formula when a block is bound, and it can land after the export's synchronous one, so its
      * size must be the reading size too, or which of the two wins would decide the size in the PDF.
      */
-    fun printMarkwonFor(fontScale: Float, codeColors: PilcrowColorScheme = PrintCodeColorScheme): Markwon {
+    fun printMarkwonFor(
+        fontScale: Float,
+        codeColors: PilcrowColorScheme = PrintCodeColorScheme,
+        // S8-A176: false draws the code as typed, with no ligatures.
+        codeLigatures: Boolean = true,
+    ): Markwon {
+        if (!codeLigatures) {
+            val key = codeColors to fontScale
+            return synchronized(this) {
+                plainCodePrint?.takeIf { it.first == key }?.second
+                    ?: buildPrintMarkwon(
+                        context,
+                        fontScale,
+                        emoji,
+                        words,
+                        codeColors,
+                        printPictures,
+                        codeLigatures = false,
+                    ).also { plainCodePrint = key to it }
+            }
+        }
         if (codeColors !== PrintCodeColorScheme) {
             val key = codeColors to fontScale
             return synchronized(this) {
@@ -162,36 +193,50 @@ class MarkwonRenderer(
     }
 
     /**
-     * M-121: instances for reading sizes other than 100%, a few kept. JLatexMath takes its text size
-     * once, when the plugin is built, so an equation can only follow the reading size from an
-     * instance built for that size. Every other block sizes itself from the adapter's font scale and
-     * is unaffected by which instance renders it. Access-ordered, so the sizes in use stay cached.
+     * M-121: instances for reading sizes other than 100%, and for a code font other than the default
+     * set's (pilcrow#52), a few kept. JLatexMath takes its text size once, when the plugin is built, so an
+     * equation can only follow the reading size from an instance built for that size; the code font is
+     * baked in the same way. Every other block sizes itself from the adapter's font scale and is
+     * unaffected by which instance renders it. Access-ordered, so the ones in use stay cached.
      */
-    private val scaledInstances = object : LinkedHashMap<Pair<PilcrowColorScheme, Float>, Markwon>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<PilcrowColorScheme, Float>, Markwon>) =
-            size > SCALED_INSTANCES_KEPT
+    private val otherInstances = object : LinkedHashMap<InstanceKey, Markwon>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<InstanceKey, Markwon>) =
+            size > OTHER_INSTANCES_KEPT
     }
 
+    private data class InstanceKey(
+        val scheme: PilcrowColorScheme,
+        val fontScale: Float,
+        @FontRes val codeFont: Int,
+        val codeLigatures: Boolean,
+    )
+
     /**
-     * The instance whose code colours match [colorScheme] and whose maths is sized for [fontScale] —
-     * the reader's entry point. At 100% it is the same instance as before M-121. A scheme that is not
-     * one of the three screen schemes gets Dark's, as it always has.
+     * The instance whose code colours match [colorScheme], whose maths is sized for [fontScale] and whose
+     * code is in [codeFont], with its ligatures on or off ([codeLigatures], S8-A176) — the reader's entry
+     * point. At 100% in the default code font with ligatures on it is the same instance as before M-121. A
+     * scheme that is not one of the three screen schemes gets Dark's, as it always has.
      */
-    fun markwonFor(colorScheme: PilcrowColorScheme, fontScale: Float = 1f): Markwon {
+    fun markwonFor(
+        colorScheme: PilcrowColorScheme,
+        fontScale: Float = 1f,
+        @FontRes codeFont: Int = FontSets.DEFAULT.monoRegular,
+        codeLigatures: Boolean = true,
+    ): Markwon {
         val scheme = when {
             colorScheme === LightColorScheme -> LightColorScheme
             colorScheme === AmoledColorScheme -> AmoledColorScheme
             else -> DarkColorScheme
         }
-        if (fontScale == 1f) {
+        if (fontScale == 1f && codeFont == FontSets.DEFAULT.monoRegular && codeLigatures) {
             return when {
                 scheme === LightColorScheme -> lightMarkwon
                 scheme === AmoledColorScheme -> amoledMarkwon
                 else -> markwon
             }
         }
-        return synchronized(scaledInstances) {
-            scaledInstances.getOrPut(scheme to fontScale) {
+        return synchronized(otherInstances) {
+            otherInstances.getOrPut(InstanceKey(scheme, fontScale, codeFont, codeLigatures)) {
                 buildPilcrowMarkwon(
                     context,
                     scheme,
@@ -199,6 +244,8 @@ class MarkwonRenderer(
                     images = images,
                     emoji = emoji,
                     words = words,
+                    codeFont = codeFont,
+                    codeLigatures = codeLigatures,
                 )
             }
         }
@@ -216,7 +263,14 @@ class MarkwonRenderer(
     fun parseForReader(content: String): Node = synchronized(readerParseMarkwon) { readerParseMarkwon.parse(content) }
 
     /**
-     * How the TOC reads an inline node of [parseForReader]'s tree: an inline formula (`$…$` or `$$…$$`)
+     * [parseForReader] for the [start] of a document whose `:::` openers close as [fences] says: a fence may
+     * be closed past the end of [start] (S8-A180, `ParseMarkdownHeadingsUseCase.readerBlockForOffset`).
+     */
+    fun parseStartForReader(start: String, fences: AdmonitionFences): Node =
+        CalloutPlugin.withFences(fences) { parseForReader(start) }
+
+    /**
+     * How the TOC reads an inline node of [parseForReader]'s tree: an inline formula (`$…$`, `\(…\)`, …)
      * as its source without the delimiters, so `## The $O(n)$ bound` lists as "The O(n) bound"; an
      * emoji shortcode as the name written in the source, so `# Done :tada:` lists as "Done :tada:"
      * (M-247). Anything else: null, read through its children.
@@ -272,8 +326,8 @@ class MarkwonRenderer(
     private companion object {
         const val PRE_WARM_JOIN_TIMEOUT_MS = 5_000L
 
-        /** Two sizes per theme: the one in use and the one just left, so a pinch back is instant. */
-        const val SCALED_INSTANCES_KEPT = 4
+        /** The size and font in use and the ones just left, so a pinch back is instant. */
+        const val OTHER_INSTANCES_KEPT = 4
     }
 }
 
@@ -302,6 +356,8 @@ internal fun buildPrintMarkwon(
     codeColors: PilcrowColorScheme = PrintCodeColorScheme,
     // S8-A89: the export's pictures. Null (the default) prints every image as its alt text.
     pictures: PrintPictures? = null,
+    // S8-A176: false draws the code as typed, with no ligatures.
+    codeLigatures: Boolean = true,
 ): Markwon = buildPilcrowMarkwon(
     context,
     codeColors,
@@ -313,13 +369,20 @@ internal fun buildPrintMarkwon(
     mathTextColor = codeColors.primaryText.toArgb().takeIf { codeColors !== PrintCodeColorScheme },
     forPrint = true,
     printPictures = pictures,
+    codeLigatures = codeLigatures,
 )
 
 /**
- * Whether [node] of the reader's tree ([MarkwonRenderer.parseForReader]) is a formula, inline or display,
- * which the reader draws as a picture: search counts no text in it (S8-A94, it walks this tree).
+ * The source of a formula of the reader's tree ([MarkwonRenderer.parseForReader]), inline or display, without
+ * its delimiters; null for any other node. The reader draws a formula as a picture, so search counts no text
+ * in it (S8-A94, it walks this tree). The Statistics count reads it too (issue #51): a formula is no words,
+ * its characters add to the reading time.
  */
-fun isReaderFormula(node: Node): Boolean = node is JLatexMathNode || node is JLatexMathBlock
+fun readerFormulaSource(node: Node): String? = when (node) {
+    is JLatexMathNode -> node.latex()
+    is JLatexMathBlock -> node.latex()
+    else -> null
+}
 
 /**
  * Task-list boxes (M-219): fill and outline from [PilcrowColorScheme.link], tick in the page colour.
@@ -352,6 +415,10 @@ internal fun buildPilcrowMarkwon(
     forPrint: Boolean = false,
     // S8-A89: set for the PDF only; images it can print become picture spans.
     printPictures: PrintPictures? = null,
+    // pilcrow#52: the font set's code font. The PDF prints in the default set, so it keeps the default here.
+    @FontRes codeFont: Int = FontSets.DEFAULT.monoRegular,
+    // S8-A176: false sets the code's font features to none, so `->` is drawn as typed. True sets nothing.
+    codeLigatures: Boolean = true,
 ): Markwon {
     // Prism4j over the kapt-generated grammars, plus the diff/patch aliases unless told otherwise
     val prism4j = Prism4j(grammarLocator)
@@ -362,7 +429,9 @@ internal fun buildPilcrowMarkwon(
     }
 
     val builder = Markwon.builder(context)
-        // NEW-11: FIRST, so its post-processor sees the tree before any recursive one (task lists) does.
+        // NEW-11: passed first so its post-processor is the parser's first and sees the tree before any
+        // recursive one (task lists) does. RegistryImpl still moves CorePlugin ahead of it, but CorePlugin
+        // adds no post-processor.
         .usePlugin(NestingLimitPlugin())
         // GitHub #35: no CorePlugin here. Markwon.builder() already adds one; a second instance
         // re-registered every core visitor and ran its set-text hooks twice (it also hid the old autolink listener).
@@ -382,6 +451,14 @@ internal fun buildPilcrowMarkwon(
         .usePlugin(ListContinuationPlugin())
         // M-164: heading sizes H1–H6 relative to the body size.
         .usePlugin(HeadingScalePlugin())
+        // pilcrow#52: code in the font set's code font. After CorePlugin, whose code span factories it replaces.
+        .usePlugin(
+            CodeFontPlugin(
+                ResourcesCompat.getFont(context, codeFont) ?: Typeface.MONOSPACE,
+                codeLigatures,
+                layoutWidthFrame = forPrint,
+            ),
+        )
         // M-191: after CorePlugin, whose heading span factory it replaces.
         .apply { if (layoutWidthHeadingRule) usePlugin(PrintHeadingRulePlugin()) }
         // Render leading `---…---` as a styled `yaml` code block via a custom
@@ -409,11 +486,17 @@ internal fun buildPilcrowMarkwon(
         }
         // Enable the inline parser so JLatexMathPlugin can hook its inline `$$…$$` processor in.
         // Must come before JLatexMathPlugin (order matters). We also register our own single-`$`
-        // processor here (the lambda form keeps all default inline processors, incl. the
-        // backslash-escape one that consumes `\$` before our processor sees it).
+        // processor here (the lambda form keeps the default inline processors). The backslash-escape one,
+        // which consumes `\$` before our processor sees it, is replaced by ours, which also reads
+        // `\(…\)` and `\[…\]` (S8-A181).
         .usePlugin(
-            MarkwonInlineParserPlugin.create { it.addInlineProcessor(SingleDollarMathInlineProcessor()) },
+            MarkwonInlineParserPlugin.create {
+                it.excludeInlineProcessor(BackslashInlineProcessor::class.java)
+                it.addInlineProcessor(BracketMathInlineProcessor())
+                it.addInlineProcessor(SingleDollarMathInlineProcessor())
+            },
         )
+        .usePlugin(BracketMathPlugin())
         // M-247: `:shortcode:` → emoji, a processor on `:` hooked into the inline parser above.
         .usePlugin(EmojiShortcodePlugin(emoji))
         // S8-A88: `==marked==`, a delimiter processor on the same inline parser.
@@ -443,7 +526,7 @@ internal fun buildPilcrowMarkwon(
                     .errorHandler { latex, error ->
                         // Graceful fallback (Safeguard 3): return null to render raw $…$ text
                         // instead of crashing the adapter. The error is logged in the span layer.
-                        Log.w("JLatexMath", "parse error for LaTeX '$latex': ${error.message}")
+                        Log.w("JLatexMath", mathRejectedLog(latex, error))
                         null
                     }
                     // Async rendering: use a background executor (ForkJoinPool) to avoid ANR on main thread

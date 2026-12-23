@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a load-then-save left on disk, or why it never got that far. */
 internal sealed interface RoundTripOutcome {
@@ -51,7 +52,7 @@ internal class RoundTripRig(context: Context, private val docsDir: File, walDir:
 
     private val storageScope = CoroutineScope(Dispatchers.IO + Job())
     private val vmStore = ViewModelStore()
-    private val files = mutableMapOf<Uri, File>()
+    private val files = ConcurrentHashMap<Uri, File>() // read by the resolver mock on IO (S8-A170)
 
     @Volatile
     private var activeUri: Uri = Uri.EMPTY

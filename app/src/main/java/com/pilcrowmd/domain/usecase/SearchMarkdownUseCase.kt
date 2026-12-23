@@ -36,6 +36,7 @@ import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
 import org.commonmark.node.ListBlock
+import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
@@ -71,14 +72,16 @@ import org.commonmark.node.Text
  * as an emoji is modelled as that emoji, so its letters are not a match, and one it leaves literal
  * is modelled literally.
  *
- * [isFormula] says which nodes of the reader's tree are a formula drawn as a picture (production: the
- * reader's maths nodes). A formula paints no searchable text: its source is the formula's run of the
- * maths mask, as in a tree that has no maths nodes.
+ * [formulaSource] says which nodes of the reader's tree are a formula drawn as a picture, by giving their
+ * source without its signs (production: the reader's maths nodes), and null for any other node. A formula
+ * paints no searchable text, and only those nodes are formulas: all other text is found, whatever `$`,
+ * `\(` or `\[` it holds (S8-A181, S8-A185). Without it (a tree that has no maths nodes) the raw text's
+ * maths ranges alone say which text is a formula.
  */
 class SearchMarkdownUseCase(
     private val words: ReaderWords,
     private val emoji: EmojiShortcodes = EmojiShortcodes.NONE,
-    private val isFormula: (Node) -> Boolean = { false },
+    private val formulaSource: ((Node) -> String?)? = null,
 ) {
 
     /**
@@ -99,7 +102,7 @@ class SearchMarkdownUseCase(
         isCancelled: () -> Boolean = { false },
     ): SearchMatches {
         if (query.isEmpty()) return SearchMatches.EMPTY
-        return BlockScanner(content, query, words, emoji, isFormula, SearchMatches.Builder(limit), isCancelled)
+        return BlockScanner(content, query, words, emoji, formulaSource, SearchMatches.Builder(limit), isCancelled)
             .scan(blocks)
     }
 
@@ -168,7 +171,7 @@ class SearchMarkdownUseCase(
         private val query: String,
         private val words: ReaderWords,
         emoji: EmojiShortcodes,
-        private val isFormula: (Node) -> Boolean,
+        private val formulaSource: ((Node) -> String?)?,
         private val matches: SearchMatches.Builder,
         private val isCancelled: () -> Boolean,
     ) {
@@ -196,12 +199,15 @@ class SearchMarkdownUseCase(
         // What inline HTML paints depends on the tags before it in the same render (block or cell).
         private var html = InlineHtmlPaint()
 
-        // Raw-source positions that render as a LaTeX formula image (inline `$…$` + display `$$…$$`).
+        // Raw-source positions that render as a LaTeX formula image, in a tree that has no formula nodes.
         // Their *latex source* is excluded from prose search text so math is never a match (it renders
         // as an image, not searchable text). The renderer's highlighter + scroll
         // skip the matching `JLatexAsyncDrawableSpan`s, so all three agree on the occurrence ordinals.
         // Kept as the formulas' ranges, not one flag per char (Rule 4: no document-size allocation).
-        private val mathMask = MathMask(InlineMathDelimiters.mathRanges(content))
+        // Empty where the tree has the nodes: a range over other text is then one the parser did not take,
+        // such as from a `$$` in one list item to one in the next (S8-A185).
+        private val mathMask =
+            MathMask(if (formulaSource == null) InlineMathDelimiters.mathRanges(content) else emptyList())
 
         // M-247: the `:shortcode:`s the renderer paints as emoji. Its processor only sees prose, so
         // only prose Text consults this.
@@ -371,7 +377,8 @@ class SearchMarkdownUseCase(
                     appendLiteral(node.literal, sb, offsets, Source.CODE_SPAN, skipMath = opensInMath)
                 }
                 // A top-level Mermaid fence is drawn as a picture, so its source is not on screen (M-228).
-                // One nested in a list or quote is painted as text inside that block, so it still counts, and so
+                // One left inside a quote, or first in its list item (the reader lifts any other out of its list
+                // into a top-level block, S8-A167), is painted as text inside that block, so it still counts, and so
                 // does a piece of a fence cut for being too long to draw (S8-A31): that is shown as source.
                 is FencedCodeBlock -> if (!isDrawnAsPicture(node, topLevel = node === topBlock)) {
                     appendLiteral(node.literal, sb, offsets)
@@ -405,30 +412,52 @@ class SearchMarkdownUseCase(
                 is EmojiShortcode -> appendAnchored(node.emoji, ":" + node.alias + ":", sb, offsets)
                 is SoftLineBreak -> appendBreak(' ', sb, offsets)
                 is HardLineBreak -> appendBreak('\n', sb, offsets)
-                else -> if (isFormula(node)) appendFormula(sb, offsets) else appendChildren(node, sb, offsets)
+                else -> {
+                    val formula = formulaSource?.invoke(node)
+                    if (formula == null) {
+                        appendChildren(node, sb, offsets)
+                    } else {
+                        appendFormula(node, formula, sb, offsets)
+                    }
+                }
             }
         }
 
         /**
-         * A formula node of the reader's tree. It paints one picture, so it joins the maths run as one
-         * U+FFFC, as the masked source of the same formula does in a tree without maths nodes; then the
-         * cursor goes past the formula's source, the mask's run that starts at or after it, with only
-         * markup (no letter or digit) before it, so the cursor never jumps over text to a later formula.
-         * When the mask has no formula there, the cursor stays and the next literal is placed from it.
+         * A formula node of the reader's tree, with its [source]. It paints one picture, so it joins the
+         * maths run as one U+FFFC, as the masked source of the same formula does in a tree without maths
+         * nodes; then the cursor goes past the formula's place in the content. When it is not found, the
+         * cursor stays and the next literal is placed from it.
          */
-        private fun appendFormula(sb: StringBuilder, offsets: IntList) {
-            val range = mathMask.rangeFrom(cursor)
-                ?.takeIf { it.first <= cursor + LOOKAHEAD && onlyMarkupBefore(it.first) }
-            val base = range?.let { maxOf(it.first, cursor) } ?: cursor
+        private fun appendFormula(node: Node, source: String, sb: StringBuilder, offsets: IntList) {
+            val range = locateFormula(node, source)
             if (!inMath) {
                 sb.append('\uFFFC')
-                offsets.add(base)
+                offsets.add(range?.first ?: cursor)
                 inMath = true
             }
             if (range != null) cursor = range.last + 1
         }
 
-        private fun onlyMarkupBefore(end: Int): Boolean = (cursor until end).none { content[it].isLetterOrDigit() }
+        /**
+         * Where the formula [node] with this [source] stands: the first one from the cursor with no letter
+         * before it, only markup or a list number, or else the first that holds exactly [source], past a
+         * link's address. So the cursor never jumps over text to a later formula.
+         */
+        private fun locateFormula(node: Node, source: String): IntRange? {
+            var onlyMarkupBefore = true
+            for (at in cursor..minOf(cursor + LOOKAHEAD, content.lastIndex)) {
+                val range = if (node is Block && content[at] == '$') {
+                    InlineMathDelimiters.fencedAt(content, at, source, inListItem = node.parent is ListItem)
+                } else {
+                    InlineMathDelimiters.mathAt(content, at)
+                }
+                val isIt = range != null && (onlyMarkupBefore || InlineMathDelimiters.holds(content, range, source))
+                if (isIt) return range
+                if (content[at].isLetter()) onlyMarkupBefore = false
+            }
+            return null
+        }
 
         /**
          * M-28: two blocks inside one container (the paragraphs of a quote, the items of a list) are
@@ -560,8 +589,7 @@ class SearchMarkdownUseCase(
          */
         private fun appendFootnoteMarker(node: FootnoteReference, sb: StringBuilder, offsets: IntList) {
             val source = "[^" + node.label + "]"
-            val found = content.indexOf(source, cursor)
-            val base = if (found in cursor..(cursor + LOOKAHEAD)) found else cursor
+            val base = SourceAlignment.verbatim(content, source, cursor, LOOKAHEAD) ?: cursor
             if (mathMask.contains(base)) {
                 cursor = base + source.length
                 return
@@ -588,8 +616,7 @@ class SearchMarkdownUseCase(
          */
         private fun appendBreak(rendered: Char, sb: StringBuilder, offsets: IntList) {
             // Same bounded search as appendLiteral: a far-away `\n` must not pull the cursor forward.
-            val nl = content.indexOf('\n', cursor)
-            val base = if (nl in cursor..(cursor + LOOKAHEAD)) nl else cursor
+            val base = SourceAlignment.verbatim(content, "\n", cursor, LOOKAHEAD) ?: cursor
             if (mathMask.contains(base)) {
                 if (!inMath) {
                     sb.append('\uFFFC')
@@ -711,9 +738,8 @@ private class Placed(val start: Int, val raws: IntArray?, val verbatim: Boolean)
  * the first one from the cursor whose source produces it, so that is tried first.
  */
 private fun placeLiteral(content: String, literal: String, cursor: Int, kind: Source): Placed {
-    val found = content.indexOf(literal, cursor)
-    val verbatim = found in cursor..(cursor + LOOKAHEAD)
-    val window = if (verbatim) found - cursor - 1 else LOOKAHEAD
+    val found = SourceAlignment.verbatim(content, literal, cursor, LOOKAHEAD)
+    val window = if (found != null) found - cursor - 1 else LOOKAHEAD
     val aligned = when {
         found == cursor || kind == Source.VERBATIM -> null
         kind == Source.CODE_SPAN -> SourceAlignment.alignCodeSpan(content, literal, cursor, window)
@@ -721,7 +747,7 @@ private fun placeLiteral(content: String, literal: String, cursor: Int, kind: So
     }
     return when {
         aligned != null -> Placed(aligned.first(), aligned, verbatim = false)
-        verbatim -> Placed(found, null, verbatim = true)
+        found != null -> Placed(found, null, verbatim = true)
         else -> Placed(cursor, null, verbatim = false)
     }
 }
@@ -801,12 +827,6 @@ internal class MathMask(ranges: List<IntRange>) {
     fun contains(pos: Int): Boolean {
         val i = indexFrom(pos)
         return i < firsts.size && firsts[i] <= pos
-    }
-
-    /** The first formula that ends at or after [pos], or null when none does. */
-    fun rangeFrom(pos: Int): IntRange? {
-        val i = indexFrom(pos)
-        return if (i < firsts.size) firsts[i]..lasts[i] else null
     }
 
     // The index of the first range whose last position is at or after [pos] (size when there is none).

@@ -5,6 +5,7 @@ package com.pilcrowmd.ui.components
 
 import android.net.Uri
 import com.pilcrowmd.storage.FavoriteSet
+import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.storage.fileKey
 import com.pilcrowmd.viewmodel.FolderMessage
 import com.pilcrowmd.viewmodel.FolderRowUi
@@ -46,6 +47,8 @@ data class FilePanelState(
     val newNote: NewNoteState = NewNoteState.Idle,
     /** S8-A152: the swipe hint has never been shown; it shows once a list (S8-A154: any tab) has a row. */
     val swipeHintPending: Boolean = false,
+    /** S8-A174: the buttons tapped at least once; they show no label. Null: not known yet, so no label shows. */
+    val tappedButtons: Set<PanelButton>? = emptySet(),
     /** "Now" for the rows' relative times; fixed in tests and goldens. */
     val nowMillis: Long = System.currentTimeMillis(),
 )
@@ -82,6 +85,8 @@ data class FilePanelActions(
     val onNewFileDismiss: () -> Unit = {},
     /** S8-A152: the swipe hint has shown; never again. */
     val onSwipeHintShown: () -> Unit = {},
+    /** S8-A174: a panel button was tapped; its label goes from the next time the panel shows. */
+    val onButtonTapped: (PanelButton) -> Unit = {},
 )
 
 /**

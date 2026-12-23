@@ -14,11 +14,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pilcrowmd.ui.components.FilesScreen
+import com.pilcrowmd.ui.components.launchPicker
 import com.pilcrowmd.viewmodel.DocumentId
 import com.pilcrowmd.viewmodel.NotesFoldersViewModel
 
@@ -94,7 +96,10 @@ internal fun rememberNotesFolderPicker(viewModel: NotesFoldersViewModel): NotesF
             else -> viewModel.onFolderPicked(tree)
         }
     }
-    return remember(picker) { NotesFolderPicker({ picker.launch(null) }, { findAgainFor = it?.toString() }) }
+    val context = LocalContext.current
+    return remember(picker) {
+        NotesFolderPicker({ picker.launchPicker(context, null) }, { findAgainFor = it?.toString() })
+    }
 }
 
 /**

@@ -3,6 +3,7 @@
 
 package com.pilcrowmd.rendering
 
+import com.pilcrowmd.domain.markdown.NestedFences
 import com.pilcrowmd.domain.markdown.ReaderDocument
 import com.pilcrowmd.domain.markdown.TooDeepDocument
 import io.noties.markwon.Markwon
@@ -17,11 +18,15 @@ object ReaderTree {
      * because rendering it as Markdown would overflow the stack (NEW-11, Safeguard 3). A long paragraph
      * is NOT split here (M-328): the PDF lays its pages out off the main thread and prints it whole,
      * and for the same reason a long line of the chunk tree is not cut either (S8-A61).
+     *
+     * [fenceDepths] (S8-A184, the export): the code blocks inside list items are lifted out of their lists,
+     * as the reader draws them, and each goes in here with the number of items it sat in. Null keeps them.
      */
-    fun build(markwon: Markwon, content: String, plain: Boolean): Node {
+    fun build(markwon: Markwon, content: String, plain: Boolean, fenceDepths: MutableMap<Node, Int>? = null): Node {
         if (plain) return PlainTextBlocks.build(content, maxLineChars = Int.MAX_VALUE)
         val parsed = markwon.parse(content)
         if (parsed is TooDeepDocument) return PlainTextBlocks.build(content, maxLineChars = Int.MAX_VALUE)
+        fenceDepths?.let { NestedFences.liftAll(parsed, it) }
         return ReaderDocument.transform(parsed, splitLongParagraphs = false, inlineSource = ::calloutTitleSource)
     }
 }

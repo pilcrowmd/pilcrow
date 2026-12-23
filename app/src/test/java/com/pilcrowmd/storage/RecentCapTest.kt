@@ -6,13 +6,18 @@ package com.pilcrowmd.storage
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -66,6 +71,25 @@ class RecentCapTest {
         storage.recentFiles.first()
     }
 
+    /**
+     * S8-A165 (F-06): a write to another preference (a scroll position, saved as the reader scrolls)
+     * does not emit Recent again. The second add is the barrier: DataStore applies writes in order, so
+     * once its list arrives the scroll write before it has been seen too.
+     */
+    @Test
+    fun anUnrelatedWriteDoesNotEmitRecentAgain() = runBlocking {
+        val storage = storage(maxRecents = null)
+        storage.addRecent(file(1))
+        val seen = java.util.Collections.synchronizedList(mutableListOf<List<RecentFile>>())
+        val collector = scope.launch { storage.recentFiles.collect { seen += it } }
+        withTimeout(AWAIT_MS) { while (seen.isEmpty()) delay(POLL_MS) }
+        storage.saveScrollPosition(file(1).uri, ScrollAnchor(index = 3))
+        storage.addRecent(file(2))
+        withTimeout(AWAIT_MS) { while (seen.size < 2 || seen.last().size < 2) delay(POLL_MS) }
+        collector.cancel()
+        assertEquals("one list per change to Recent", listOf(1, 2), seen.map { it.size })
+    }
+
     @Test
     fun aCapOf30KeepsThe30NewestFirst() {
         val kept = addThenRead(storage(30), adds = 31)
@@ -100,5 +124,40 @@ class RecentCapTest {
     fun aCapBelowOneIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { storage(0) }
         assertThrows(IllegalArgumentException::class.java) { storage(-1) }
+    }
+
+    // ── S8-A168 (F-18): names the record's own separators could break ──────────────────────────
+
+    @Test
+    fun aNameWithATabANewlineOrAPercentIsKept() = runBlocking {
+        val names = listOf("a\tb.md", "a\nb.md", "100%.md", "50%25 off.md", "zażółć.md")
+        val storage = storage(maxRecents = null)
+        names.forEachIndexed { i, name -> storage.addRecent(RecentFile(file(i).uri, name, i.toLong())) }
+        assertEquals(names.reversed(), storage.recentFiles.first().map { it.displayName })
+    }
+
+    /** Records written before the names were encoded: read as they are, also after the next write. */
+    @Test
+    fun recordsOfAnOlderVersionStillLoadWithAPercentInTheName() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dataStore = PreferenceDataStoreFactory.create(scope = scope) {
+            tempFolder.newFile("old_recents.preferences_pb")
+        }
+        dataStore.edit {
+            it[stringPreferencesKey("recent_files")] =
+                "content://test/f2.md\t50%25 off.md\t2\ncontent://test/f1.md\t100%.md\t1"
+        }
+        val storage = LocalStorageManager(context, dataStore)
+        assertEquals(listOf("50%25 off.md", "100%.md"), storage.recentFiles.first().map { it.displayName })
+
+        storage.addRecent(file(3))
+        val after = storage.recentFiles.first()
+        assertEquals(listOf("f3.md", "50%25 off.md", "100%.md"), after.map { it.displayName })
+        assertEquals(listOf(3L, 2L, 1L), after.map { it.lastOpened })
+    }
+
+    private companion object {
+        const val AWAIT_MS = 5_000L
+        const val POLL_MS = 5L
     }
 }

@@ -136,6 +136,16 @@ class MarkdownSampleProvider : PreviewParameterProvider<MarkdownSample> {
             markdown = "Block equation:\n\n\$\$\\int_0^1 x^2 \\, dx = \\frac{1}{3}\$\$",
             awaitMathRender = true,
         ),
+        // S8-A181: the same formulas between `\(…\)` and `\[…\]`: in a line, on a line of its own inside a
+        // paragraph, and alone in its paragraph, over several lines. The last line stays text.
+        MarkdownSample(
+            name = "latex_brackets",
+            markdown = "Inline \\( a^2 + b^2 = c^2 \\) in a sentence, then\n" +
+                "\\[ \\int_0^1 x^2 \\, dx = \\frac{1}{3} \\]\non its own line.\n\n" +
+                "\\[\n\\text{Profit} = \\text{Revenue} -\n\\text{Cost}\n\\]\n\n" +
+                "Text: \\[not a link\\], f\\(x\\).",
+            awaitMathRender = true,
+        ),
         // Issue #9: the reporter's exact formula. JLatexMath defines `cases` with a negative thin
         // space between the columns, so "t," ran into "0 ≤ t < 1"; the renderer redefines it with
         // amsmath's \quad (installJLatexMathEnvironments). The text line keeps the formula off the
@@ -328,6 +338,39 @@ class MarkdownSampleProvider : PreviewParameterProvider<MarkdownSample> {
         MarkdownSample(
             name = "cut_ordered_list",
             markdown = cutListMarkdown { i, words -> "${i + 1}. Item ${i + 1}: $words" },
+        ),
+        // S8-A167: a fence in a list item is drawn as a code block (panel, Copy, colours), indented under
+        // its item, and the numbers run on after it. Bash is coloured by TextMate only, so it shows the colour.
+        MarkdownSample(
+            name = "code_in_ordered_list",
+            markdown = "1. Install the tools:\n" +
+                "   ```bash\n   brew install node   # the runtime\n   ```\n" +
+                "   Then check the version.\n" +
+                "2. Run the script:\n" +
+                "   ```python\n   print(\"hello\")\n   ```\n" +
+                "3. Done.",
+        ),
+        MarkdownSample(
+            name = "code_in_nested_bullet_list",
+            markdown = "- Set up\n" +
+                "  - Clone the repo:\n" +
+                "    ```bash\n    git clone https://example.com/r.git\n    ```\n" +
+                "  - Open it.\n" +
+                "- Ship it",
+        ),
+        // S8-A173: a table in a list item is drawn as a table block (every cell bordered, the text off the
+        // lines), indented under its item, in a bullet, a numbered item and two lists deep.
+        MarkdownSample(
+            name = "table_in_lists",
+            markdown = "- A bullet with a table:\n\n" +
+                "  | Name | Value |\n  |------|-------|\n  | alpha | 1 |\n\n" +
+                "  Text after it.\n" +
+                "1. A numbered item:\n\n" +
+                "   | A | B |\n   |---|---|\n   | one | two |\n\n" +
+                "- Outer\n" +
+                "  - Inner:\n\n" +
+                "    | Key | Description |\n    |-----|-------------|\n    | k1 | a short description |\n\n" +
+                "    After the deep table.",
         ),
         // S8-A107: a quote and a callout over the block budget are drawn as several blocks. A bold-italic
         // word is two spans, so six paragraphs of 170 words are 2,040 spans: two paragraphs to a block,

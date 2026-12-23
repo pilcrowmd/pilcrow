@@ -6,6 +6,7 @@ package com.pilcrowmd.domain.usecase
 import com.pilcrowmd.domain.markdown.AdapterBlocks
 import com.pilcrowmd.domain.markdown.CodeBlockPiece
 import com.pilcrowmd.domain.markdown.CodeBlockSplitter
+import com.pilcrowmd.domain.markdown.NestingLimit
 import com.pilcrowmd.domain.model.SearchMatch
 import com.pilcrowmd.testing.bigParagraph
 import com.pilcrowmd.testing.fencedCode
@@ -566,11 +567,11 @@ class SearchMarkdownUseCaseTest {
     }
 
     /**
-     * Past the nesting limit (150 > MAX_DEPTH) and shallow enough to parse unguarded. After the deep
+     * Past the nesting limit (MAX_DEPTH + 50) and shallow enough to parse unguarded. After the deep
      * line, 100 "x" paragraphs fill the first plain-text chunk; the last "needle" opens the second.
      * As Markdown that needle would be block 100, so only the plain chunk split can answer 1.
      */
-    private val tooDeep = ">".repeat(150) + " needle\n" + "x\n\n".repeat(100) + "needle"
+    private val tooDeep = ">".repeat(NestingLimit.MAX_DEPTH + 50) + " needle\n" + "x\n\n".repeat(100) + "needle"
 
     @Test
     fun testTooDeepDocumentIsSearchedOverThePaintedPlainTextChunks() {
@@ -578,7 +579,12 @@ class SearchMarkdownUseCaseTest {
 
         assertEquals(
             listOf(
-                SearchMatch("needle", startIndex = 151, adapterPosition = 0, occurrenceInBlock = 0),
+                SearchMatch(
+                    "needle",
+                    startIndex = NestingLimit.MAX_DEPTH + 51,
+                    adapterPosition = 0,
+                    occurrenceInBlock = 0,
+                ),
                 SearchMatch("needle", startIndex = tooDeep.length - "needle".length, adapterPosition = 1),
             ),
             matches,
@@ -614,13 +620,43 @@ class SearchMarkdownUseCaseTest {
     }
 
     /**
-     * M-228: only a top-level Mermaid fence is its own adapter block and drawn as a picture. One nested
-     * in a list item is painted by Markwon as text inside the list's block, so it stays searchable, and
-     * the prose match after it is that block's second occurrence, as the highlighter counts it.
+     * M-228: only a Mermaid fence that is its own adapter block is drawn as a picture. S8-A167: the reader
+     * lifts a fence after an item's first block out of its list, so it is a top-level block, drawn, and
+     * not counted; the prose after it is in the next list piece (position 2), its first occurrence.
+     */
+    @Test
+    fun mermaidFenceLiftedOutOfAListIsDrawnAndNotCounted() {
+        val content = "- item\n\n  ```mermaid\n  flowchart TD\n    A[temperature]\n  ```\n\n  temperature after\n"
+
+        val matches = useCase.findSearchMatches(content, "temperature")
+
+        assertEquals("the prose only", 1, matches.size)
+        assertEquals(2, matches.single().adapterPosition)
+        assertEquals(0, matches.single().occurrenceInBlock)
+    }
+
+    /**
+     * S8-A167: a code block lifted out of a list is its own adapter block, between the list's pieces, so a
+     * hit in it scrolls to it, and the hits after it count from 0 in the next piece.
+     */
+    @Test
+    fun hitsInAndAfterALiftedCodeBlockPointAtTheirOwnBlocks() {
+        val content = "1. step\n   ```bash\n   needle\n   ```\n   needle after\n2. two needle\n"
+
+        val matches = useCase.findSearchMatches(content, "needle")
+
+        assertEquals(listOf(1, 2, 2), matches.map { it.adapterPosition })
+        assertEquals(listOf(0, 0, 1), matches.map { it.occurrenceInBlock })
+    }
+
+    /**
+     * M-228: a Mermaid fence that stays in its list (first in its item, S8-A167) is painted by Markwon as
+     * text inside the list's block, so it stays searchable, and the prose match after it is that block's
+     * second occurrence, as the highlighter counts it.
      */
     @Test
     fun mermaidFenceNestedInAListStaysSearchable() {
-        val content = "- item\n\n  ```mermaid\n  flowchart TD\n    A[temperature]\n  ```\n\n  temperature after\n"
+        val content = "- ```mermaid\n  flowchart TD\n    A[temperature]\n  ```\n\n  temperature after\n"
 
         val matches = useCase.findSearchMatches(content, "temperature")
 

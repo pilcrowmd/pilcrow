@@ -20,6 +20,7 @@ import com.pilcrowmd.testing.hardInlineParagraph
 import com.pilcrowmd.testing.readerModelFor
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonReducer
+import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Node
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -74,7 +75,7 @@ class ParseParityTest {
 
     /** The one accepted substitution: a display-math block is a Paragraph to the parity parser. */
     private fun normalize(types: List<String>): List<String> =
-        types.map { if (it == "JLatexMathBlock") "Paragraph" else it }
+        types.map { if (it == "JLatexMathBlock" || it == "BracketMathBlock") "Paragraph" else it }
 
     private fun assertParity(name: String, markdown: String, markwon: Markwon = this.markwon) {
         val render = topLevelTypes(ReaderDocument.transform(markwon.parse(markdown)))
@@ -107,7 +108,32 @@ class ParseParityTest {
         assertParity("display math on own lines", "before\n\n\$\$\n\\int x\n\$\$\n\nafter")
         assertParity("display math inline", "before\n\n\$\$x\$\$\n\nafter")
         assertParity("inline math", "a \$x^2\$ b")
+        val brackets = "a \\(x^2\\)\n\\[ y \\]\nb\n\n\\[\nz^2\n\\]\n\n- \\[ x \\]\n\n> \\[ x \\]\n\nafter"
+        assertParity("bracket formulas", brackets)
+        // Too long for one block: text in both trees, cut in the same places.
+        assertParity("a huge bracket formula", "\\[ " + "x_1 + ".repeat(2_000) + "\\]\n\nafter")
         assertParity("table then para", "| a | b |\n|---|---|\n| 1 | 2 |\n\nafter")
+    }
+
+    /** S8-A181: a block formula in a long quote or list item is measured by its source, as in search's tree. */
+    @Test
+    fun aQuoteOrListWithALongBracketFormulaIsCutInTheSamePlacesInBothParsers() {
+        val renderer = MarkwonRenderer(ApplicationProvider.getApplicationContext())
+        val prose = "word ".repeat(1_000).trim()
+        val formula = "\\[ " + "x_1 + ".repeat(700) + "y \\]"
+        listOf("> $prose\n>\n> $formula", "- $prose\n\n  $formula").forEach { markdown ->
+            val types = ArrayList<String>()
+            var node: Node? = markwon.parse(markdown).firstChild
+            while (node != null) {
+                types += node.javaClass.simpleName
+                node = node.lastChild
+            }
+            assertEquals("the formula is a block of its own", "BracketMathBlock", types.last())
+            val reader = (renderer.readerModelFor("$markdown\n\nafter") as ReaderModel.Markdown).blocks
+            val search = AdapterBlocks.of(parity.parseDocument("$markdown\n\nafter")!!)
+            assertTrue("the quote or list was cut", search.size > 2)
+            assertEquals(search.size, reader.size)
+        }
     }
 
     @Test
@@ -159,6 +185,37 @@ class ParseParityTest {
         }
         assertEquals(groups(search), groups(reader))
         assertEquals(1, groups(reader).size)
+    }
+
+    /**
+     * S8-A167: a fence in a list item is lifted into a block of its own by every parse the reader's
+     * numbering rests on, and a long one is cut in the same pieces in all of them (the reader cuts its code
+     * blocks with the seams it kept, search and the drawer through the default transform). Each piece keeps
+     * the fence's list depth, so the reader indents every piece under its item.
+     */
+    @Test
+    fun aFenceInAListItemIsLiftedTheSameWayInEveryParser() {
+        val indented = { code: String -> code.lines().joinToString("\n") { if (it.isEmpty()) it else "   $it" } }
+        val md = "# Head\n\n1. Step\n" + indented(fencedCode(250, width = 60)) + "\n2. Next\n" +
+            "   - inner\n" + indented(indented(fencedCode(3, info = "bash"))) + "\n3. Last\n"
+        assertParity("fences in list items", md)
+
+        val search = AdapterBlocks.of(parity.parseDocument(md)!!)
+        val reader = (
+            MarkwonRenderer(ApplicationProvider.getApplicationContext()).readerModelFor(md) as ReaderModel.Markdown
+            ).blocks
+        val types = { blocks: List<Node> -> blocks.map { it.javaClass.simpleName } }
+
+        assertEquals("same item types", types(search), types(reader))
+        assertEquals(
+            listOf("Heading", "OrderedList") + List(3) { "CodeBlockPiece" } +
+                listOf("OrderedList", "FencedCodeBlock", "OrderedList"),
+            types(reader),
+        )
+        val seams = (
+            MarkwonRenderer(ApplicationProvider.getApplicationContext()).readerModelFor(md) as ReaderModel.Markdown
+            ).let { model -> model.blocks.filterIsInstance<FencedCodeBlock>().map { model.seams.listDepth(it) } }
+        assertEquals("every piece at depth 1, the inner fence at 2", listOf(1, 1, 1, 2), seams)
     }
 
     private fun paragraphChildClasses(document: Node): List<String> = buildList {

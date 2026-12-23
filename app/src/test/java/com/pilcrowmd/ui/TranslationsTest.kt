@@ -151,7 +151,12 @@ class TranslationsTest {
             "main_open_file_description" to setOf("values-it"),
             "main_open_file_description_plain" to setOf("values-it"),
             "details_default_summary" to setOf("values-de"), "render_font_set_modern" to setOf("values-de"),
-            "file_panel_new_file_name" to setOf("values-de"), "file_panel_folder_files" to setOf("values-it"),
+            "file_panel_new_file_name" to setOf("values-de"), "settings_pdf_margins_normal" to setOf("values-de"),
+            "file_panel_folder_files" to setOf("values-it"),
+            // S8-A177: the Statistics dialog's units and joins are symbols, as the Files times above.
+            "statistics_row_description" to setOf(ALL), "statistics_hours_and_minutes" to setOf(ALL),
+            "statistics_minutes" to setOf(ALL), "statistics_hours" to setOf(ALL),
+            "statistics_under_a_minute" to setOf(ALL), "statistics_minutes_spoken" to setOf("values-fr"),
         )
     }
 }

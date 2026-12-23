@@ -36,6 +36,8 @@ import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * S8-A55 "Allow editing": a read-only ("Open with") document adopts the file the user picks in the
@@ -83,9 +85,10 @@ class MarkdownViewModelAllowEditingTest {
     /** Each URI reads its own text; a persisted write grant exists only after a successful take. */
     private class FakeRepo(private val files: Map<Uri, FileText>, private val takePermSucceeds: Boolean = true) :
         FileRepository {
-        val writableUris = mutableSetOf<Uri>()
-        val capturedSaves = linkedMapOf<Uri, String>()
-        val released = mutableListOf<Uri>()
+        // Written and read from the ViewModel's IO calls and the test thread: concurrent collections (S8-A170).
+        val writableUris: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
+        val capturedSaves = ConcurrentHashMap<Uri, String>()
+        val released = CopyOnWriteArrayList<Uri>()
 
         override suspend fun releasePersistableUriPermission(uri: Uri) {
             released += uri

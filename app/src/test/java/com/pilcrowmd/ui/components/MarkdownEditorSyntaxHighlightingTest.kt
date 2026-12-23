@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.ui.theme.DarkColorScheme
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
+import io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry
 import io.github.rosemoe.sora.widget.CodeEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,5 +94,29 @@ class MarkdownEditorSyntaxHighlightingTest {
         compose.waitForIdle()
         assertFalse(hoisted.editorLanguage is TextMateLanguage)
         assertEquals("# large\n", hoisted.text.toString())
+    }
+
+    /** S8-A168 (F-24): the registry keeps every provider it is given, so a second editor must not add one. */
+    @Test
+    fun aSecondEditorDoesNotRegisterTheAssetsAgain() {
+        fun mount() = setupTextMateHighlighting(
+            ApplicationProvider.getApplicationContext(),
+            hoistedEditor(),
+            colorScheme = DarkColorScheme,
+        )
+        mount()
+        val afterFirst = registeredProviders()
+        assertTrue("the first editor registered the assets", afterFirst > 0)
+        mount()
+        assertEquals(afterFirst, registeredProviders())
+    }
+
+    /** The registry has no count of its own: read its one list. */
+    private fun registeredProviders(): Int {
+        val registry = FileProviderRegistry.getInstance()
+        val field = FileProviderRegistry::class.java.declaredFields
+            .single { Collection::class.java.isAssignableFrom(it.type) }
+        field.isAccessible = true
+        return (field.get(registry) as Collection<*>).size
     }
 }

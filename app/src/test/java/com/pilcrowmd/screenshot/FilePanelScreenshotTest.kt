@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.pilcrowmd.domain.model.ThemeMode
+import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.ui.components.FilePanel
 import com.pilcrowmd.ui.components.FilePanelState
 import com.pilcrowmd.ui.components.FilePanelTab
@@ -111,6 +112,28 @@ class FilePanelScreenshotTest(private val themeMode: ThemeMode) {
         shadowOf(Looper.getMainLooper()).idle()
         composeRule.onRoot().captureRoboImage(
             filePath = "src/test/screenshots/file_panel_recent_$theme.png",
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    /** S8-A174: both buttons were tapped before, so neither has a label: same places as in [goldenEmpty]. */
+    @Test
+    fun goldenEmptyWithoutButtonLabels() {
+        val colors = if (themeMode == ThemeMode.DARK) DarkColorScheme else LightColorScheme
+        val theme = if (themeMode == ThemeMode.DARK) "dark" else "light"
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMDColors provides colors) {
+                FilePanel(
+                    selected = FilePanelTab.RECENT,
+                    onSelect = {},
+                    state = FilePanelState(tappedButtons = PanelButton.entries.toSet()),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.onRoot().captureRoboImage(
+            filePath = "src/test/screenshots/file_panel_empty_no_labels_$theme.png",
             roborazziOptions = roborazziOptions,
         )
     }

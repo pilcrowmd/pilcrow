@@ -79,6 +79,7 @@ class FootnoteBlockEntry(
         }
         val insetPx = dp(BACK_LINK_INSET_DP * fontScale)
         holder.backLink.setPadding(insetPx, insetPx, insetPx, insetPx)
+        holder.backLink.showNameOnLongPress()
         return holder
     }
 

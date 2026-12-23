@@ -1,8 +1,8 @@
 # Where the tablet pictures come from
 
-The three `tablet-*.png` pictures in this folder are shown in the project README. The same
-frames are also in the store folder `fastlane/metadata/android/en-US/images/tenInchScreenshots/`,
-whose `PROVENANCE.tsv` records them for the publish check.
+The three `tablet-*.png` pictures in this folder are shown in the project README. They were shot
+for 1.1.7. The store folder `fastlane/metadata/android/en-US/images/tenInchScreenshots/` had the
+same frames then; since 1.1.8 it has newer ones, with their own `PROVENANCE.tsv`.
 
 | File | What it shows |
 |---|---|

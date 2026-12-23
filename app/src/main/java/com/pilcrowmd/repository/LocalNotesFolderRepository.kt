@@ -12,6 +12,7 @@ import com.pilcrowmd.domain.folders.FolderLabels
 import com.pilcrowmd.domain.folders.ListedChild
 import com.pilcrowmd.domain.folders.NoteListing
 import com.pilcrowmd.domain.folders.ParentHint
+import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.NotesFolderStore
 import com.pilcrowmd.storage.StoredFolder
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -36,13 +38,15 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * Two picks are the same folder when they have the same provider and the same tree document ID,
  * whatever else differs in the URI (F1/P13). Every provider call runs on [ioDispatcher].
- * [resources] puts a folder's place into words when it is added (P15).
+ * [resources] puts a folder's place into words when it is added (P15). [favorites]: removing a folder
+ * also removes the favorites that only its grant opened (S8-A173, #54).
  */
 @Suppress("TooManyFunctions") // implements NotesFolderRepository, one function per call
 class LocalNotesFolderRepository(
     private val tree: DocumentTree,
     private val store: NotesFolderStore,
     private val resources: Resources,
+    private val favorites: FavoritesStore,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : NotesFolderRepository {
 
@@ -74,9 +78,33 @@ class LocalNotesFolderRepository(
         edits.withLock {
             store.setFolders(store.folders.first().filterNot { it.treeUri == treeUri })
             runCatching { tree.releaseTree(treeUri) }
-            Unit
+            recheckGrants() // S8-A180: the list went out before the grant did, and Recent asks about both
+            dropFavoritesOnlyIn(treeUri)
         }
     }
+
+    /**
+     * S8-A173 (#54): the favorites opened through [treeUri] (same provider and tree) that no grant still
+     * held opens: neither one of their own nor another folder's on the same tree. Without the folder they
+     * could only say "needs reopening". A favorite opened through the picker has a URI of its own and
+     * stays, as does one whose grant is still held. Find again does not come here, so it drops none.
+     * Grants that cannot be read drop none, and a favorites write that fails leaves the folder removed.
+     */
+    private suspend fun dropFavoritesOnlyIn(treeUri: Uri) {
+        val held = runCatching { tree.persistedTrees() }.getOrNull() ?: return
+        try {
+            favorites.favorites.first()
+                .filter { fav -> sameFolder(fav.uri, treeUri) }
+                .filter { fav -> held.none { it == fav.uri || opensFolder(it, fav.uri) } }
+                .forEach { favorites.remove(it.uri) }
+        } catch (_: IOException) {
+            // The folder is gone either way; a favorite left behind says "needs reopening", as before.
+        }
+    }
+
+    // A grant on a whole folder (`tree/<id>`, no document part) of the same tree. A grant on one of its
+    // documents opens that document only.
+    private fun opensFolder(grant: Uri, uri: Uri): Boolean = grant.pathSegments.size == 2 && sameFolder(grant, uri)
 
     override suspend fun findAgain(old: Uri, picked: Uri): AddFolderResult = withContext(ioDispatcher) {
         if (!DocumentsContract.isTreeUri(picked)) return@withContext AddFolderResult.NotAFolder
@@ -91,6 +119,7 @@ class LocalNotesFolderRepository(
             store.setFolders(current.toMutableList().also { it[at] = found })
             // The same URI picked again holds the grant just taken: giving it back would lose it.
             if (old != picked) runCatching { tree.releaseTree(old) }
+            recheckGrants() // S8-A180: a folder found again under the same URI changes no list
             store.setSelectedFolder(picked)
             AddFolderResult.Added(found.toNotesFolder(available = true))
         }

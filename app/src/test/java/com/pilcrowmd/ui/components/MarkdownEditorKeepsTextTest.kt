@@ -3,6 +3,7 @@
 
 package com.pilcrowmd.ui.components
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +39,17 @@ class MarkdownEditorKeepsTextTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val hoisted = AccessibleCodeEditor(ApplicationProvider.getApplicationContext()).withRealSize()
+    /** Counts the copies of the whole file text taken out of the editor. */
+    private class CountingEditor(context: Context) : PilcrowCodeEditor(context) {
+        var copies = 0
+
+        override fun fileText(): String {
+            copies++
+            return super.fileText()
+        }
+    }
+
+    private val hoisted = CountingEditor(ApplicationProvider.getApplicationContext()).withRealSize()
     private var mode by mutableStateOf(ViewMode.EDITOR)
     private var documentId by mutableStateOf(DocumentId.mint())
     private var text by mutableStateOf("# Title\n\nText\n")
@@ -172,6 +183,35 @@ class MarkdownEditorKeepsTextTest {
         compose.runOnUiThread { hoisted.setSelection(1, 7) }
         compose.waitForIdle()
         assertEquals("the app hears a file offset", MAX_EDITOR_LINE_CHARS + 7, caret)
+    }
+
+    /** S8-A180 item 2: one copy per key, to report the text; none to find that the editor still holds it. */
+    @Test
+    fun aKeyPressCopiesTheNoteOnce() {
+        showEditorInEditMode()
+        val typed = "abc"
+        typed.forEachIndexed { i, key ->
+            val before = hoisted.copies
+            compose.runOnUiThread { hoisted.text.insert(0, i, key.toString()) }
+            compose.waitForIdle()
+            assertEquals("key ${i + 1} reached the document", typed.take(i + 1) + "# Title\n\nText\n", text)
+            assertEquals("copies for key ${i + 1}", 1, hoisted.copies - before)
+        }
+    }
+
+    /** The text coming back is known by identity, so a text of the same length put in from outside still shows. */
+    @Test
+    fun aTextFromOutsideReplacesTheEditorsAfterAnEdit() {
+        editorWithAnEdit()
+        val outside = "y# Title\n\nText\n"
+
+        text = outside
+        compose.waitForIdle()
+        assertEquals(outside, hoisted.text.toString())
+
+        text = "x# Title\n\nText\n" // and the edited text again, as another String
+        compose.waitForIdle()
+        assertEquals("x# Title\n\nText\n", hoisted.text.toString())
     }
 
     private companion object {

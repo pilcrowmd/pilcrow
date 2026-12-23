@@ -40,9 +40,12 @@ internal class ListContinuationPlugin : AbstractMarkwonPlugin() {
             val props = visitor.renderProps()
             if (parent is OrderedList) {
                 CoreProps.LIST_ITEM_TYPE.set(props, CoreProps.ListItemType.ORDERED)
-                // The number of the item this continues; a continuation takes none of its own, so the
-                // list's counter is left alone.
+                // The number of the item this continues, for the indent only: nothing is drawn. The counter
+                // then moves on as after a real item (CorePlugin's visitor does the same), so an item after
+                // the continuation in this piece takes the next number (S8-A167). The renderer's
+                // [OrderedListRebindPlugin] puts the start number back after the render.
                 CoreProps.ORDERED_LIST_ITEM_NUMBER.set(props, parent.startNumber)
+                parent.startNumber = parent.startNumber + 1
             } else {
                 CoreProps.LIST_ITEM_TYPE.set(props, CoreProps.ListItemType.BULLET)
                 CoreProps.BULLET_LIST_ITEM_LEVEL.set(props, listLevel(item))

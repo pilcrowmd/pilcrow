@@ -181,12 +181,13 @@ class TableSplitterTest {
     }
 
     @Test
-    fun `a table inside a list item or a block quote is not cut, it is not top-level`() {
+    fun `a table inside a block quote is not cut, it is not top-level`() {
         val big = table(TableSplitter.PIECE_ROWS * 2)
         val inQuote = big.lines().joinToString("\n") { "> $it" }
-        val inList = "- item\n\n" + big.lines().joinToString("\n") { "  $it" }
+        // S8-A173: a table in a list item is lifted out of the list first, so it is top-level and cut
+        // like one (NestedTableRenderingTest); only the quote keeps its table whole.
 
-        listOf(inQuote, inList).forEach { md ->
+        inQuote.let { md ->
             val document = parser.parseDocument(md)!!
             // S8-A106/A107: a list item or quote over the block budget is cut between its children, so
             // the list may be two list pieces; a table has no clean cut inside a container, so it stays

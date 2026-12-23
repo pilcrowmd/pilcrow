@@ -19,17 +19,15 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
   the right edge, nothing overlapping.
 - Change **Settings → Theme** and **Reading text size**, then come back. Everything should still
   fit and stay readable.
-- Open the headings drawer: every heading in this file should be listed, in order.
+- Open **Contents**: every heading in this file should be listed, in order.
 - Search for the word *lighthouse*. It appears three times: in this line, in section 4 and in section 8.
 - The very last line of the file says **End of the General pack**. If you can read it, nothing
   was lost on the way.
 
-**Known gaps in version 1.1.7** – we know about these, no need to report them:
+**Known gaps in version 1.1.8** – we know about these, no need to report them:
 
 - Task boxes cannot be ticked in reading mode (by design: reading mode never changes your file).
 - Gantt charts (Mermaid) are drawn very small.
-- A new note made with New file and not yet saved has no kept copy: if the app is closed before
-  its first save, the text is lost.
 - A link in a note that is not inside a folder you added does nothing, with no message.
 - In a cloud folder such as Google Drive, a change made on another device in the 2 minutes after
   you save a note is not marked in My folders if the file size stays exactly the same. This also

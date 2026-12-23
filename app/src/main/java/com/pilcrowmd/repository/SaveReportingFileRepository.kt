@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asSharedFlow
  * fail a save (Safeguard 1). A stranded slot rescued to a new file is not reported: that is not a
  * save of the open note.
  */
-class SaveReportingFileRepository(private val inner: FileRepository) : FileRepository by inner {
+class SaveReportingFileRepository(internal val inner: FileRepository) : FileRepository by inner {
 
     private val saved = MutableSharedFlow<Uri>(
         extraBufferCapacity = SAVED_BUFFER,

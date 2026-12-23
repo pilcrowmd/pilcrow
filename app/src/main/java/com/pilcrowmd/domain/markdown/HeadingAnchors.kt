@@ -40,7 +40,8 @@ object HeadingAnchors {
      * The text a heading's slug is made from: every text and inline-code literal in its subtree, in
      * document order — including inside emphasis, strong and links, but not an image's alt text.
      * GitHub slugs the rendered `textContent`, which keeps code spans. An emoji shortcode counts as
-     * the name written in the source (`:tada:`), as in GitHub's anchors (M-247).
+     * the name written in the source (`:tada:`), as in GitHub's anchors (M-247). A `\(…\)` formula counts
+     * as the escaped brackets GitHub reads it as, so a link to such a heading keeps working (S8-A181).
      */
     fun plainText(heading: Heading): String {
         val sb = StringBuilder()
@@ -58,6 +59,7 @@ object HeadingAnchors {
 
             override fun visit(customNode: CustomNode) {
                 if (customNode is EmojiShortcode) sb.append(':').append(customNode.alias).append(':')
+                if (customNode is EscapedBrackets) sb.append(customNode.asText)
                 super.visit(customNode)
             }
         })

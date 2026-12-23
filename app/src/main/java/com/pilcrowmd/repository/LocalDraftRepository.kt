@@ -66,7 +66,8 @@ class LocalDraftRepository(
     }
 
     override suspend fun trim(limit: Int, keep: Uri, isProtected: suspend (DraftInfo) -> Boolean) {
-        val all = list()
+        // A note with no file is never dropped by age, and takes no file's place in the limit (S8-A178).
+        val all = list().filterNot { NewNoteDraft.isOne(it.uri) }
         if (all.size <= limit) return
         // Oldest first. A protected draft is skipped and does not count as removed.
         var remaining = all.size

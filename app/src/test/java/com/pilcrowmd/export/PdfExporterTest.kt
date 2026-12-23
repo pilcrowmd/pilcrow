@@ -330,6 +330,22 @@ class PdfExporterTest {
         }
     }
 
+    /** S8-A181: the PDF draws the bracket formulas, in a line, in a table cell and as a block. */
+    @Test
+    fun testExportDrawsBracketFormulas() {
+        val content = "Rate \\( r_1 \\), \\[x\\](u).\n\n| a |\n|---|\n| \\(c_2\\) |\n\n\\[\n\\frac{a}{b}\n\\]\n"
+        val widthPx = (exporter.ptToPx(PdfExporter.PAGE_CONTENT_WIDTH_PT.toFloat()) / PdfExporter.PRINT_SCALE).toInt()
+        val builder = com.pilcrowmd.export.PdfContentLayoutBuilder(context)
+        val inflater = android.view.LayoutInflater.from(context)
+        val markwon = exporter.getMarkwon()
+        val blocks = generateSequence(markwon.parse(content).firstChild) { it.next }.toList().onEach { it.unlink() }
+        val resolved = blocks.map { block ->
+            collectLatexSpans(builder.inflateMeasuredBlock(markwon, block, inflater, widthPx, 1.0f))
+                .map { it.drawable.hasResult() }
+        }
+        assertEquals(List(3) { listOf(true) }, resolved)
+    }
+
     /**
      * M-121: the export sizes its maths at the reading scale, as its prose already is and as the
      * screen now does. The same formula at 1.5 must resolve ~1.5× as tall as at 1.0.

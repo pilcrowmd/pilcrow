@@ -75,6 +75,7 @@
     <string name="toolbar_search">Szukaj</string>
     <string name="toolbar_contents">Spis treści</string>
     <string name="toolbar_save">Zapisz</string>
+    <string name="toolbar_save_unsaved">Zapisz, niezapisane zmiany</string>
     <string name="toolbar_saving">Zapisywanie</string>
     <string name="toolbar_undo">Cofnij</string>
     <string name="toolbar_redo">Ponów</string>
@@ -192,6 +193,9 @@
     <string name="settings_formatting_bar_summary">Przyciski pogrubienia, list i linków nad klawiaturą</string>
     <string name="settings_wrap_code_lines">Zawijaj długie wiersze w blokach kodu</string>
     <string name="settings_wrap_code_lines_summary">W trybie czytania zawijaj, zamiast przewijać w bok</string>
+    <string name="settings_code_ligatures">Ligatury w kodzie</string>
+    <string name="settings_code_ligatures_summary">Łącz pary takie jak -&gt; i != w jeden symbol</string>
+    <string name="settings_code_ligatures_none">Ta czcionka nie ma ligatur</string>
     <string name="settings_full_screen_reading">Czytanie na pełnym ekranie</string>
     <string name="settings_full_screen_reading_summary">Ukrywaj górny pasek i pasek nawigacji podczas czytania</string>
     <string name="settings_full_screen_reading_hint">Przesuń palcem od górnej lub dolnej krawędzi, aby przywrócić je na kilka sekund.</string>
@@ -201,6 +205,9 @@
     <string name="settings_pdf_colors">Kolory PDF</string>
     <string name="settings_pdf_colors_light">Jasne do druku</string>
     <string name="settings_pdf_colors_theme">Zgodne z motywem aplikacji</string>
+    <string name="settings_pdf_margins">Marginesy PDF</string>
+    <string name="settings_pdf_margins_normal">Normalne</string>
+    <string name="settings_pdf_margins_narrow">Wąskie</string>
     <string name="settings_email_us">Napisz do nas</string>
     <string name="settings_email_us_summary">Powiedz nam, co dodać</string>
     <string name="settings_report_issue">Zgłoś problem na GitHubie</string>
@@ -334,8 +341,10 @@
     </plurals>
     <string name="welcome_browse_folders">Moje foldery</string>
     <string name="note_link_cannot_open">Nie można otworzyć tego pliku</string>
+    <string name="system_picker_missing">Nie można otworzyć wyboru plików na tym urządzeniu</string>
     <string name="note_link_not_found">Nie znaleziono notatki: %1$s</string>
     <string name="settings_section_general">Ogólne</string>
+    <string name="settings_start_tab">Karta startowa</string>
     <string name="settings_confirm_exit">Potwierdzaj wyjście</string>
     <string name="settings_confirm_exit_summary">Na ekranie startowym naciśnij „Wstecz” dwa razy, aby zamknąć aplikację</string>
     <string name="file_panel_tab_favorites">Ulubione</string>
@@ -394,4 +403,44 @@
     <string name="file_panel_new_file_taken">Plik o tej nazwie już tu jest.</string>
     <string name="file_panel_new_file_failed">Nie udało się utworzyć pliku. Spróbuj innej nazwy.</string>
     <string name="file_panel_read_only">Ten folder jest tylko do odczytu, więc nie można w nim tworzyć plików.</string>
+    <string name="statistics_title">Statystyki</string>
+    <string name="statistics_words">Słowa</string>
+    <string name="statistics_characters">Znaki</string>
+    <string name="statistics_characters_without_spaces">Znaki bez spacji</string>
+    <string name="statistics_paragraphs">Akapity</string>
+    <string name="statistics_lines">Wiersze</string>
+    <string name="statistics_headings">Nagłówki</string>
+    <string name="statistics_reading_time">Czas czytania</string>
+    <string name="statistics_counting">Liczenie…</string>
+    <string name="statistics_note_markdown">Liczy tekst tak, jak pokazuje go tryb czytania. Czas czytania: %1$s słów na minutę.</string>
+    <string name="statistics_note_plain">Liczy tekst tak, jak jest zapisany. Czas czytania: %1$s słów na minutę.</string>
+    <string name="statistics_note_large">Ten plik jest za długi, by liczyć go tak, jak pokazuje go tryb czytania, więc tekst jest liczony tak, jak jest zapisany. Czas czytania: %1$s słów na minutę.</string>
+    <string name="statistics_row_description">%1$s: %2$s</string>
+    <string name="statistics_under_a_minute">&lt; 1 min</string>
+    <string name="statistics_under_a_minute_spoken">mniej niż minuta</string>
+    <string name="statistics_hours_and_minutes">%1$s %2$s</string>
+    <plurals name="statistics_minutes">
+        <item quantity="one">%1$s min</item>
+        <item quantity="few">%1$s min</item>
+        <item quantity="many">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <plurals name="statistics_hours">
+        <item quantity="one">%1$s godz.</item>
+        <item quantity="few">%1$s godz.</item>
+        <item quantity="many">%1$s godz.</item>
+        <item quantity="other">%1$s godz.</item>
+    </plurals>
+    <plurals name="statistics_minutes_spoken">
+        <item quantity="one">%1$s minuta</item>
+        <item quantity="few">%1$s minuty</item>
+        <item quantity="many">%1$s minut</item>
+        <item quantity="other">%1$s minuty</item>
+    </plurals>
+    <plurals name="statistics_hours_spoken">
+        <item quantity="one">%1$s godzina</item>
+        <item quantity="few">%1$s godziny</item>
+        <item quantity="many">%1$s godzin</item>
+        <item quantity="other">%1$s godziny</item>
+    </plurals>
 </resources>

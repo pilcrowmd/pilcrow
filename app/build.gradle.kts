@@ -8,6 +8,7 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.LocalDate
 import java.util.Properties
+import java.util.concurrent.Callable
 import javax.inject.Inject
 
 plugins {
@@ -44,12 +45,12 @@ android {
         applicationId = "com.pilcrowmd"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.1.7"
+        versionCode = 27
+        versionName = "1.1.8"
         // M-174: the release-prep date, bumped in the same edit as versionName (docs/PUBLISHING.md
         // step 1). File content, never the build clock or git, so every builder produces the same
         // bytes (F-Droid). ReleasePrepDateTest fails if it is not later than the previous release.
-        val releasePrepDate = "2026-12-20"
+        val releasePrepDate = "2026-12-23"
         LocalDate.parse(releasePrepDate) // a malformed date fails the build
         buildConfigField("String", "RELEASE_PREP_DATE", "\"$releasePrepDate\"")
         // S8-A139: the file panel (spec cofounder/file-panel.md) replaces the Welcome screen. S8-A148 T13
@@ -128,6 +129,16 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+
+    // S8-A165 (F-04): every language ships in the base APK of a Play install. With language splits,
+    // Play installs only the phone's own language, so a language picked in Settings had no strings
+    // on Android 8-12 (no Play Core here to fetch one, and no INTERNET permission). Measured on an
+    // API 30 emulator with a bundletool split install: Polish showed English before, Polish after.
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 
     testOptions {
@@ -402,7 +413,11 @@ tasks.register("marketingScreenshots") {
 // ---------------------------------------------------------------------------
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
     (this as Test).useJUnit {
-        excludeCategories("com.pilcrowmd.testing.MainDispatcherSuite", "com.pilcrowmd.testing.LargeDocumentSuite")
+        excludeCategories(
+            "com.pilcrowmd.testing.MainDispatcherSuite",
+            "com.pilcrowmd.testing.LargeDocumentSuite",
+            "com.pilcrowmd.testing.FuzzSuite",
+        )
     }
 }
 
@@ -593,11 +608,19 @@ val testMainDispatcherDebug by tasks.registering(Test::class) {
 // last; PR #381 failed CI twice that way in a test it does not touch. 1 GB is twice the measured
 // peak; the 3 GB in gradle.properties is the daemon's, not the test JVM's. `UnitTestHeapTest` fails
 // if this is lost.
+//
+// Raised to 2 GB (S8-A166, 2026-12-21): on main at 7c916b67 the suite held 794 MB live after a full GC
+// on the 1 GB heap (an OOM had hit `RoundTripCorpusTest` once), and the floor climbs through the whole
+// run (Robolectric theme objects and MockK call records pile up) rather than in one class. On 2 GB the
+// highest live floor was 828 MB, the task took the same time (4 min 14 s vs 4 min 15 s on a Mac) with
+// 464 collections instead of 1,138. CI's runner has 15 GB, and at least 3.4 GB stayed free at its
+// peak on the old 1 GB heap. testLargeDocumentDebug is not in this set: it keeps its own phone-sized
+// heap and sets its own timeout below, so no ordering between the two blocks decides its heap.
 tasks.withType<Test>().matching {
-    it.name in setOf("testDebugUnitTest", "testReleaseUnitTest", "testMainDispatcherDebug", "testLargeDocumentDebug")
+    it.name in setOf("testDebugUnitTest", "testReleaseUnitTest", "testMainDispatcherDebug")
 }.configureEach {
     timeout.set(Duration.ofMinutes(20))
-    maxHeapSize = "1g"
+    maxHeapSize = "2g"
 }
 
 // ---------------------------------------------------------------------------
@@ -613,7 +636,10 @@ tasks.withType<Test>().matching {
 // commonmark tree measured ~9 bytes per source char here), so a pass here is evidence, and the
 // phone run in the design note is still the authority.
 //
-// In the canonical local gate AND in CI, like testMainDispatcherDebug.
+// NOT in the PR gate: on its own it takes about 3 minutes on a Mac and about 7 on CI's runner
+// (2026-12-21), over the 3-minute budget for a gate task, so .github/workflows/largedoc.yml runs it
+// every night on the home runner instead. Run it by hand before merging a change to the reader's or
+// the editor's memory use, or to which thread parses.
 // ---------------------------------------------------------------------------
 val testLargeDocumentDebug by tasks.registering(Test::class) {
     group = "verification"
@@ -625,4 +651,35 @@ val testLargeDocumentDebug by tasks.registering(Test::class) {
     useJUnit { includeCategories("com.pilcrowmd.testing.LargeDocumentSuite") }
     maxHeapSize = "356m"
     forkEvery = 1
+    timeout.set(Duration.ofMinutes(20))
+}
+
+// ---------------------------------------------------------------------------
+// Renderer fuzzing (Safeguard 3) — `./gradlew testFuzzDebug [-PfuzzSeed=N] [-PfuzzCases=N]`
+//
+// The gate keeps 200 fixed-seed cases inside testDebugUnitTest (RendererFuzzSliceTest), which excludes
+// @Category(FuzzSuite) (above). This task runs the campaign in a JVM of its own: 100,000 cases by
+// default locally, and the full fixed-seed set of 2,000 every night on the home runner
+// (.github/workflows/fuzz.yml). It depends on what testDebugUnitTest needs (compiled tests,
+// merged resources), not on testDebugUnitTest itself, so asking for the fuzz run does not first run the
+// whole unit suite. Findings land in app/build/fuzz-findings/, named by seed and case.
+// ---------------------------------------------------------------------------
+val testFuzzDebug by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Runs the full renderer fuzz campaign (@Category(FuzzSuite)), 100,000 cases by default."
+    val base = tasks.named<Test>("testDebugUnitTest")
+    dependsOn(Callable { base.get().taskDependencies })
+    testClassesDirs = files({ base.get().testClassesDirs })
+    classpath = files({ base.get().classpath })
+    useJUnit { includeCategories("com.pilcrowmd.testing.FuzzSuite") }
+    maxHeapSize = "2g"
+    // A true hang past the in-test watchdog must still end the build, with the input already on disk.
+    timeout.set(Duration.ofHours(4))
+    outputs.upToDateWhen { false }
+    testLogging { showStandardStreams = true }
+    providers.gradleProperty("fuzzSeed").orNull?.let { systemProperty("pilcrow.fuzz.seed", it) }
+    providers.gradleProperty("fuzzCases").orNull?.let { systemProperty("pilcrow.fuzz.cases", it) }
+    providers.gradleProperty("fuzzSlowMs").orNull?.let { systemProperty("pilcrow.fuzz.slowMs", it) }
+    providers.gradleProperty("fuzzHangMs").orNull?.let { systemProperty("pilcrow.fuzz.hangMs", it) }
+    systemProperty("pilcrow.fuzz.findingsDir", layout.buildDirectory.dir("fuzz-findings").get().asFile.path)
 }

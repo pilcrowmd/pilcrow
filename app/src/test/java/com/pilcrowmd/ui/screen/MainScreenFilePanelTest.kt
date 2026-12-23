@@ -7,10 +7,12 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +23,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.di.AppInfo
 import com.pilcrowmd.di.Clock
 import com.pilcrowmd.di.InstallSource
+import com.pilcrowmd.domain.model.StartTab
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.rendering.MarkwonRenderer
@@ -35,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -110,19 +114,22 @@ class MainScreenFilePanelTest {
     }
 
     private fun composeMainScreen(filePanelEnabled: Boolean, vm: MarkdownViewModel = viewModel()) {
-        compose.setContent {
-            MaterialTheme {
-                MainScreen(
-                    viewModel = vm,
-                    prompts = remember { prompts() },
-                    context = compose.activity,
-                    renderer = MarkwonRenderer(compose.activity),
-                    mermaidRenderer = NullMermaidRenderer,
-                    filePanelEnabled = filePanelEnabled,
-                )
-            }
-        }
+        compose.setContent { Screen(filePanelEnabled, vm) }
         compose.waitForIdle()
+    }
+
+    @Composable
+    private fun Screen(filePanelEnabled: Boolean, vm: MarkdownViewModel) {
+        MaterialTheme {
+            MainScreen(
+                viewModel = vm,
+                prompts = remember { prompts() },
+                context = compose.activity,
+                renderer = remember { MarkwonRenderer(compose.activity) },
+                mermaidRenderer = NullMermaidRenderer,
+                filePanelEnabled = filePanelEnabled,
+            )
+        }
     }
 
     @Test
@@ -160,6 +167,62 @@ class MainScreenFilePanelTest {
         compose.waitForIdle()
         compose.onNodeWithText("Favorites").assertIsSelected()
         compose.onNodeWithText("Recent").assertIsNotSelected()
+    }
+
+    /** The stored tab lands in a coroutine; [MarkdownViewModel.startTab] is null until it has. */
+    private fun awaitStartTab(vm: MarkdownViewModel, expected: StartTab) {
+        val deadline = System.currentTimeMillis() + AWAIT_TIMEOUT_MS
+        while (vm.startTab.value != expected && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(POLL_MS)
+        }
+        assertEquals("control: the stored tab was read", expected, vm.startTab.value)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aFreshStartOpensTheStartTabOfSettings() {
+        val vm = viewModel { it.setStartTab(StartTab.FAVORITES) }
+        composeMainScreen(filePanelEnabled = true, vm = vm)
+        awaitStartTab(vm, StartTab.FAVORITES)
+        compose.onNodeWithText("Favorites").assertIsSelected()
+        compose.onNodeWithText("Recent").assertIsNotSelected()
+    }
+
+    @Test
+    fun withNoChoiceTheStartIsRecent() {
+        val vm = viewModel()
+        composeMainScreen(filePanelEnabled = true, vm = vm)
+        awaitStartTab(vm, StartTab.RECENT)
+        compose.onNodeWithText("Recent").assertIsSelected()
+    }
+
+    // The setting is for the next start: changing it leaves the user on the tab they are on.
+    @Test
+    fun changingTheStartTabDoesNotMoveTheOpenPanel() {
+        val vm = viewModel { it.setStartTab(StartTab.MY_FOLDERS) }
+        composeMainScreen(filePanelEnabled = true, vm = vm)
+        awaitStartTab(vm, StartTab.MY_FOLDERS)
+        compose.onNodeWithText("My folders").assertIsSelected()
+
+        vm.setStartTab(StartTab.FAVORITES)
+        awaitStartTab(vm, StartTab.FAVORITES)
+        compose.onNodeWithText("My folders").assertIsSelected()
+        compose.onNodeWithText("Favorites").assertIsNotSelected()
+    }
+
+    // A rotation recreates the Activity: the tab the user went to is kept, not the start tab.
+    @Test
+    fun aRecreatedScreenKeepsTheTabTheUserChose() {
+        val vm = viewModel { it.setStartTab(StartTab.FAVORITES) }
+        val restore = StateRestorationTester(compose)
+        restore.setContent { Screen(filePanelEnabled = true, vm = vm) }
+        awaitStartTab(vm, StartTab.FAVORITES)
+        compose.onNodeWithText("Recent").performClick()
+        compose.waitForIdle()
+        restore.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Recent").assertIsSelected()
+        compose.onNodeWithText("Favorites").assertIsNotSelected()
     }
 
     @Test

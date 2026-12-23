@@ -23,10 +23,15 @@ class StoreListingTest {
      * Records every start as `package|uri`; refuses the schemes in [missing] the way a device with
      * no handler does.
      */
-    private class Recording(base: Context, private val missing: Set<String>) : ContextWrapper(base) {
+    private class Recording(
+        base: Context,
+        private val missing: Set<String>,
+        private val refused: Set<String> = emptySet(),
+    ) : ContextWrapper(base) {
         val started = mutableListOf<String>()
         override fun startActivity(intent: Intent) {
             if (intent.data?.scheme in missing) throw ActivityNotFoundException()
+            if (intent.data?.scheme in refused) throw SecurityException("not allowed in this profile")
             started += "${intent.`package`}|${intent.data}"
         }
     }
@@ -54,5 +59,13 @@ class StoreListingTest {
         val ctx = Recording(app, missing = setOf("market", "https"))
         openStoreListing(ctx)
         assertEquals(emptyList<String>(), ctx.started)
+    }
+
+    /** S8-A165 (F-21): a managed profile that blocks the Play Store app throws; the browser still opens. */
+    @Test
+    fun `a refused market link falls back to the https listing`() {
+        val ctx = Recording(app, missing = emptySet(), refused = setOf("market"))
+        openStoreListing(ctx)
+        assertEquals(listOf(https), ctx.started)
     }
 }

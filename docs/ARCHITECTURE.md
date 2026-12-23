@@ -178,7 +178,9 @@ content string
 Markwon instance with: the CommonMark core; GFM tables, strikethrough, and task lists; linkify; the
 inline parser; **JLatexMath** for `$…$` and `$$…$$` math (single-`$` inline math is added by
 [`SingleDollarMathInlineProcessor.kt`](../app/src/main/java/com/pilcrowmd/rendering/SingleDollarMathInlineProcessor.kt)
-with currency-aware delimiter rules shared with search; async executor to avoid blocking the UI
+with currency-aware delimiter rules shared with search; `\(…\)` and `\[…\]` by
+[`BracketMathPlugin.kt`](../app/src/main/java/com/pilcrowmd/rendering/BracketMathPlugin.kt) with rules from
+the same place, which leave ordinary escaped brackets as text; async executor to avoid blocking the UI
 thread, with an error handler that falls back to raw text); **Prism4j** syntax highlighting (grammars wired
 through a generated locator, [`GrammarBundle.kt`](../app/src/main/java/com/pilcrowmd/rendering/GrammarBundle.kt));
 limited safe HTML; and a custom non-mutating frontmatter plugin

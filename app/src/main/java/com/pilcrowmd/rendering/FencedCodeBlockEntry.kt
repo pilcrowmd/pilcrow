@@ -45,6 +45,7 @@ import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
 import com.pilcrowmd.ui.theme.PilcrowTypography
 import com.pilcrowmd.ui.theme.PreviewLineHeightMultiplier
+import com.pilcrowmd.ui.theme.codeFontFeatures
 import io.noties.markwon.Markwon
 import io.noties.markwon.recycler.MarkwonAdapter
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,10 @@ import org.commonmark.node.FencedCodeBlock
  * [wrapLines] is the reader's "Wrap long lines in code blocks" setting (M-134, default off). The
  * holder is shared with the YAML and Mermaid lanes and survives an adapter swap, so every bind here
  * sets it, on or off — never only when it is on.
+ *
+ * [codeLigatures] is the "Code ligatures" setting as it applies to the font set (GitHub #53). Off sets the
+ * code's font features to none; on sets none at all. Like [wrapLines], every bind writes it, because the
+ * holder is shared with the front matter, which draws the reading font and must keep that font's own ligatures.
  *
  * [highlighting] colours the languages Prism4j has no grammar for (M-136, [TextMateCodeHighlighter]).
  * Null leaves them plain. With a scope, a block not yet in the cache shows plain at once and takes its
@@ -90,6 +95,7 @@ class FencedCodeBlockEntry(
     private val wrapLines: Boolean = false,
     private val highlighting: CodeHighlighting? = null,
     private val mermaid: MermaidDiagrams? = null,
+    private val codeLigatures: Boolean = true,
 ) : MarkwonAdapter.Entry<FencedCodeBlock, FencedCodeBlockEntry.Holder>() {
 
     // A function value, so CodePieceBinder can share it.
@@ -146,6 +152,9 @@ class FencedCodeBlockEntry(
             TypedValue.COMPLEX_UNIT_SP,
             PilcrowTypography.CODE_BLOCK_FONT_SIZE_SP * fontScale,
         )
+        // Every bind, before the try like the size: this holder is recycled from the front matter, whose
+        // reading font must keep its own ligatures, and a failed render must not leave the last block's.
+        holder.codeView.fontFeatureSettings = codeFontFeatures(codeLigatures)
         try {
             // Real code rendering (Prism4j highlighting applied by the shared Markwon instance). A
             // piece is rendered plain: its colours come from the whole block ([CodePieceBinder.highlight]).
@@ -340,6 +349,7 @@ class FencedCodeBlockEntry(
         // Issue #17: the layout's own margins and padding, restored on every bind ([resetPiece]).
         internal val defaultMarginTop = (itemView.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
         internal val defaultMarginBottom = (itemView.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+        internal val defaultMarginStart = (itemView.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
         internal val defaultPaddingTop = codeView.paddingTop
         internal val defaultPaddingBottom = codeView.paddingBottom
 
@@ -377,6 +387,24 @@ class FencedCodeBlockEntry(
                 if (params.topMargin != defaultMarginTop || params.bottomMargin != defaultMarginBottom) {
                     params.topMargin = defaultMarginTop
                     params.bottomMargin = defaultMarginBottom
+                    itemView.layoutParams = params
+                }
+            }
+        }
+
+        /**
+         * S8-A167: the panel's start margin, the layout's own plus [extra] px: a block lifted out of a
+         * list sits under its item's text. Set by the router on every bind, so a recycled holder never
+         * keeps another block's indent. However deep the list, the panel keeps at least half the width a
+         * top-level one has, so a deeply nested block never shrinks to nothing (the indent stops growing).
+         * [availableWidth] is what the panel and its margins share: the screen, or the PDF's page (S8-A184).
+         */
+        fun indent(extra: Int, availableWidth: Int = itemView.resources.displayMetrics.widthPixels) {
+            (itemView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                val topLevelWidth = availableWidth - defaultMarginStart - params.marginEnd
+                val start = defaultMarginStart + extra.coerceIn(0, maxOf(0, topLevelWidth / 2))
+                if (params.marginStart != start) {
+                    params.marginStart = start
                     itemView.layoutParams = params
                 }
             }

@@ -74,12 +74,13 @@ class PreviewPinchFocalAnchorTest {
 
     private fun frame() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME_MS))
 
-    private fun showList(): RecyclerView {
+    private fun showList(sidePadding: Int = 0): RecyclerView {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val rv = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(activity)
             itemAnimator = null
             adapter = Rows()
+            setPadding(sidePadding, 0, sidePadding, 0)
         }
         val root = FrameLayout(activity).apply { addView(rv, FrameLayout.LayoutParams(WIDTH_PX, VIEWPORT_PX)) }
         activity.setContentView(root)
@@ -146,12 +147,31 @@ class PreviewPinchFocalAnchorTest {
         }
     }
 
+    /** S8-A168 (F-28): on a tablet the text sits between side paddings, where no block is under the fingers. */
+    @Test
+    fun aPinchThatStartsInTheSideMarginKeepsItsPlace() {
+        for (focusX in listOf(SIDE_PX / 2f, WIDTH_PX - SIDE_PX / 2f)) {
+            val rv = showList(sidePadding = SIDE_PX)
+            val start = rv.layoutManager!!.findViewByPosition(FOCAL_ROW)!!
+            val focusY = start.top + start.height / 2f
+            beginPinchScaleGesture(rv)
+            for (factor in listOf(1f, 1.25f, 1.5f)) {
+                applyPinchFrameKeepingFocus(rv, focusX, focusY, factor)
+                frame()
+            }
+            val row = rv.layoutManager!!.findViewByPosition(FOCAL_ROW)
+            assertNotNull("the row beside the fingers left the screen (x = $focusX)", row)
+            assertEquals("x = $focusX", focusY, row!!.top + row.height / 2f, TOLERANCE_PX)
+        }
+    }
+
     private companion object {
         const val ROWS = 20
         const val LINES = 5
         const val FOCAL_ROW = 5
         const val BASE_TEXT_PX = 40f
         const val WIDTH_PX = 600
+        const val SIDE_PX = 100
         const val VIEWPORT_PX = 1200
         const val FRAME_MS = 50L
         const val TOLERANCE_PX = 3f

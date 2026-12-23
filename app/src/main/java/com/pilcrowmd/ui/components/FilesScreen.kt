@@ -172,13 +172,15 @@ private fun FilesHeader(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = stringResource(R.string.files_back),
-                tint = c.primaryText,
-                modifier = Modifier.size(22.dp),
-            )
+        ButtonName(stringResource(R.string.files_back)) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(R.string.files_back),
+                    tint = c.primaryText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         Text(
             text = stringResource(R.string.files_title),
@@ -187,22 +189,26 @@ private fun FilesHeader(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onAddFolder) {
-            Icon(
-                imageVector = Icons.Outlined.CreateNewFolder,
-                contentDescription = stringResource(R.string.files_add_folder),
-                tint = c.primaryText,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Box {
-            IconButton(onClick = { menuOpen = true }, enabled = ticked != null) {
+        ButtonName(stringResource(R.string.files_add_folder)) {
+            IconButton(onClick = onAddFolder) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = stringResource(R.string.files_more),
+                    imageVector = Icons.Outlined.CreateNewFolder,
+                    contentDescription = stringResource(R.string.files_add_folder),
                     tint = c.primaryText,
                     modifier = Modifier.size(22.dp),
                 )
+            }
+        }
+        Box {
+            ButtonName(stringResource(R.string.files_more)) {
+                IconButton(onClick = { menuOpen = true }, enabled = ticked != null) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = stringResource(R.string.files_more),
+                        tint = c.primaryText,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(

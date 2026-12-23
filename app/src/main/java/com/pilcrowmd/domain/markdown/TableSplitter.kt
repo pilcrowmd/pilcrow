@@ -17,7 +17,12 @@ import org.commonmark.node.Text
  * the reader draws [head] above them again ([repeatsHeader]). Counting the header once is what keeps
  * search and the painted matches in step, so a repeated header is drawn but never highlighted.
  */
-class TablePiece internal constructor(val head: TableHead, val index: Int) : TableBlock() {
+class TablePiece internal constructor(
+    val head: TableHead,
+    val index: Int,
+    /** S8-A173: the [ListTable.listDepth] of the table this was cut from, or 0. */
+    val listDepth: Int = 0,
+) : TableBlock() {
     /** True when the header is not this piece's own child, so the reader must draw it above the rows. */
     val repeatsHeader: Boolean get() = index > 0
 }
@@ -98,7 +103,7 @@ object TableSplitter {
         if (rows.size <= perPiece) return
         var anchor: Node = table
         rows.chunked(perPiece).forEachIndexed { index, chunk ->
-            val piece = TablePiece(head, index)
+            val piece = TablePiece(head, index, table.listDepth())
             val pieceBody = TableBody()
             chunk.forEach { pieceBody.appendChild(it) }
             if (index == 0) piece.appendChild(head)

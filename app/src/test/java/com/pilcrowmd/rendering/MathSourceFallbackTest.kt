@@ -12,12 +12,14 @@ import androidx.test.core.app.ApplicationProvider
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 import ru.noties.jlatexmath.JLatexMathAndroid
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -96,6 +98,19 @@ class MathSourceFallbackTest {
         val view = laidOut("Before \$\\frac{a}{b}\$ after.")
         assertEquals(1, latexSpans(view.text).size)
         assertTrue(sourceSpans(view.text).isEmpty())
+    }
+
+    /**
+     * S8-A165 (F-01): a formula that fails is logged, but its source is the user's text and must not
+     * reach the log. The log is checked to exist first, so the test cannot pass by logging nothing.
+     */
+    @Test
+    fun aFailedFormulaIsLoggedWithoutItsSource() {
+        ShadowLog.clear()
+        laidOut("Before \$$failing\$ after.")
+        val lines = ShadowLog.getLogsForTag("JLatexMath").map { it.msg }
+        assertTrue("the failure is logged", lines.isNotEmpty())
+        lines.forEach { assertFalse("no document text in: $it", "pilcrowUnknownCommand" in it || "a_{" in it) }
     }
 
     /** The search use case treats the source as maths, so the reader must not match inside it. */

@@ -24,7 +24,7 @@ import org.commonmark.node.Node
  * markdown source and node offsets are never touched (the latex payload is render-only state).
  * Both shims return the same reference for payloads they do not touch and never emit what they
  * rewrite (`\ce{`, `\tag`), so repeat renders of a retained node tree (recycler rebinds) are no-ops.
- * Search never reads these payloads: it finds maths in the raw markdown and skips formula spans.
+ * Search reads a payload only to find the formula's place in the raw markdown, and allows for the rewrite.
  */
 class CeMacroShimPlugin : AbstractMarkwonPlugin() {
 

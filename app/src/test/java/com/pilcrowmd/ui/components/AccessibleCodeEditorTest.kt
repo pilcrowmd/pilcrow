@@ -16,9 +16,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.inputmethod.EditorInfo
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.testing.withRealSize
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -536,6 +538,146 @@ class AccessibleCodeEditorTest {
         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
     }
 
+    // --- A long line shown cut: everything told to TalkBack is in file offsets (S8-A179) ----------
+
+    private val longFile = "# Title\n" + buildString {
+        var n = 0
+        while (length < LONG_LINE_CHARS) append('w').append(n++).append(' ')
+    } + "\nlast line\n"
+
+    /** [longFile] in an editor that shows its long line cut, with touch exploration on and the recorder in. */
+    private fun longLineEditor(): AccessibleCodeEditor {
+        shadowOf(context.getSystemService(AccessibilityManager::class.java)).setTouchExplorationEnabled(true)
+        val editor = AccessibleCodeEditor(context).withRealSize()
+        editor.setFileText(longFile)
+        editor.awaitIdleLayout()
+        editor.accessibilityDelegate = recorder
+        events.clear()
+        assertNotEquals("precondition: the long line is shown cut", longFile, editor.text.toString())
+        assertEquals(longFile, editor.fileText())
+        val limit = editor.props.maxAccessibilityTextLength
+        assertTrue("precondition: TalkBack is told of this note", longFile.length <= limit)
+        return editor
+    }
+
+    /**
+     * The file offsets each display break sits before, found by walking the shown text beside the
+     * file's: a shown character that is not the file's next one is a break. The long line has no
+     * newline inside it, so a break is never taken for file text.
+     */
+    private fun displayBreaks(editor: AccessibleCodeEditor): List<Int> {
+        val shown = editor.text.toString()
+        val breaks = mutableListOf<Int>()
+        var file = 0
+        for (c in shown) {
+            if (file < longFile.length && c == longFile[file]) file++ else breaks += file
+        }
+        assertEquals("every extra character is a break", shown.length - longFile.length, breaks.size)
+        assertTrue("precondition: at least three breaks", breaks.size >= 3)
+        return breaks
+    }
+
+    private fun AccessibleCodeEditor.placeCaretAtFileOffset(offset: Int) {
+        val position = text.indexer.getCharPosition(toEditorOffset(offset))
+        setSelection(position.line, position.column)
+    }
+
+    @Test
+    fun typingAfterADisplayBreakIsAnnouncedAtTheFileOffset() {
+        val editor = longLineEditor()
+        val at = displayBreaks(editor)[1] + 10
+        editor.placeCaretAtFileOffset(at)
+        events.clear()
+
+        editor.commitText("XY")
+        idleMainLooper()
+
+        assertEquals(longFile.substring(0, at) + "XY" + longFile.substring(at), editor.fileText())
+        val changed = only(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
+        assertEquals(at, changed.fromIndex)
+        assertEquals(2, changed.addedCount)
+        assertEquals(0, changed.removedCount)
+        assertEquals("the file's text, with no display break in it", longFile, changed.beforeText.toString())
+        assertEquals(editor.fileText(), changed.text.single().toString())
+    }
+
+    @Test
+    fun deletingAfterADisplayBreakIsAnnouncedAtTheFileOffset() {
+        val editor = longLineEditor()
+        val at = displayBreaks(editor)[1] + 10
+        editor.placeCaretAtFileOffset(at)
+        events.clear()
+
+        editor.text.delete(editor.toEditorOffset(at), editor.toEditorOffset(at + 4))
+        idleMainLooper()
+
+        assertEquals(longFile.removeRange(at, at + 4), editor.fileText())
+        val changed = only(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
+        assertEquals(at, changed.fromIndex)
+        assertEquals(4, changed.removedCount)
+        assertEquals(0, changed.addedCount)
+        assertEquals("the file's text, with no display break in it", longFile, changed.beforeText.toString())
+        assertEquals(longFile.removeRange(at, at + 4), changed.text.single().toString())
+    }
+
+    @Test
+    fun setSelectionAcrossADisplayBreakTakesFileOffsets() {
+        val editor = longLineEditor()
+        val cut = displayBreaks(editor)[0]
+        val start = cut - 5
+        val end = cut + 5
+
+        assertTrue(editor.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection(start, end)))
+
+        // The break sits at the same offset in the editor text, as no break comes before it.
+        val shown = editor.text.toString().substring(editor.cursor.left, editor.cursor.right)
+        val inside = cut - editor.cursor.left
+        assertEquals("the one break is inside the selected text", '\n', shown[inside])
+        assertEquals(longFile.substring(start, end), shown.removeRange(inside, inside + 1))
+        assertEquals(start to end, selections().single())
+        val node = editor.createAccessibilityNodeInfo()
+        assertEquals(start to end, node.textSelectionStart to node.textSelectionEnd)
+    }
+
+    @Test
+    fun selectAllCoversTheWholeEditorTextAndSaysFileLength() {
+        val editor = longLineEditor()
+        editor.placeCaretAtFileOffset(displayBreaks(editor)[1] + 10)
+        events.clear()
+
+        editor.selectAll()
+
+        assertEquals(0 to editor.text.length, editor.cursor.left to editor.cursor.right)
+        assertEquals(listOf(0 to longFile.length), selections())
+        events.clear()
+        editor.placeCaretAtFileOffset(3)
+
+        val whole = selection(0, longFile.length)
+        assertTrue(editor.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, whole))
+
+        assertEquals(0 to editor.text.length, editor.cursor.left to editor.cursor.right)
+    }
+
+    @Test
+    fun characterTraversalStepsOverADisplayBreakAsNoStop() {
+        val editor = longLineEditor()
+        val cut = displayBreaks(editor)[0]
+        editor.placeCaretAtFileOffset(cut - 1)
+        events.clear()
+
+        assertTrue(editor.move(CHARACTER, forward = true))
+        val first = only(AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY)
+        assertEquals(cut - 1 to cut, first.fromIndex to first.toIndex)
+        assertEquals(longFile, first.text.single().toString())
+        assertEquals("the caret is on the next display line", editor.toEditorOffset(cut), editor.cursor.left)
+        events.clear()
+
+        assertTrue(editor.move(CHARACTER, forward = true))
+        val second = only(AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY)
+        assertEquals("the break is not a stop", cut to cut + 1, second.fromIndex to second.toIndex)
+        assertEquals(editor.toEditorOffset(cut + 1), editor.cursor.left)
+    }
+
     private companion object {
         // "One two.\n" is 0..9, "Three four\n" 9..20, a blank line at 20, "Five six" 21..29.
         const val DOC = "One two.\nThree four\n\nFive six"
@@ -543,6 +685,9 @@ class AccessibleCodeEditorTest {
         // What LineBreakLayout.getLayoutWidth() returns before any line has been measured.
         const val UNMEASURED_LAYOUT_WIDTH = 214_748_364
         const val LAYOUT_TIMEOUT_NANOS = 5_000_000_000L
+
+        // About three times the editor's line limit, so the long line is cut at least three times.
+        const val LONG_LINE_CHARS = 6_500
 
         const val CHARACTER = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
         const val WORD = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD

@@ -1,0 +1,7 @@
+- PDF: Breite Tabellen werden ganz gedruckt, zentrierte Spalten bleiben zentriert. Neu: PDF-Ränder.
+- Eine neue, nie gespeicherte Notiz bleibt erhalten, wenn Android die App schließt.
+- Statistik im Menü ⋮: Wörter, Zeichen, Lesezeit.
+- Formeln in \( \) und \[ \] werden dargestellt.
+- Neu: Tab beim Start (Kürzlich geöffnet, Favoriten oder Meine Ordner).
+- Lesemodus: Tabellen und Code in Listen sehen aus wie außerhalb davon.
+- Symbol lange drücken, um seinen Namen zu sehen.

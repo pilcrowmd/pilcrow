@@ -28,6 +28,8 @@ data class FontSet(
     @FontRes val readingBold: Int,
     @FontRes val monoRegular: Int,
     @FontRes val monoBold: Int,
+    // S8-A176: whether the code font draws ligatures (JetBrains Mono does, through `calt`; IBM Plex Mono has none).
+    val hasLigatures: Boolean = true,
 ) {
     val readingFamily: FontFamily = FontFamily(
         Font(readingRegular, FontWeight.Normal),
@@ -38,6 +40,22 @@ data class FontSet(
         Font(monoBold, FontWeight.Bold),
     )
 }
+
+/**
+ * S8-A176: the OpenType features that turn every ligature of the code font off, so `->` is drawn as the two
+ * characters typed. With ligatures on nothing is set at all ([codeFontFeatures] answers null), which draws as
+ * before.
+ */
+const val NO_CODE_LIGATURES = "'liga' 0, 'clig' 0, 'dlig' 0, 'hlig' 0, 'calt' 0"
+
+/** The `fontFeatureSettings` for code drawn with [ligatures] on or off: null, to leave the font alone, when on. */
+fun codeFontFeatures(ligatures: Boolean): String? = if (ligatures) null else NO_CODE_LIGATURES
+
+/**
+ * Whether code is drawn with ligatures under the reader's [stored] choice: only a font that has them can. The
+ * stored value is left as it is, so a font that has them gives the reader's choice back.
+ */
+fun FontSet.drawsCodeLigatures(stored: Boolean): Boolean = stored && hasLigatures
 
 /** Registry of selectable font sets. Persisted by id (`font_set_id`). */
 object FontSets {
@@ -58,6 +76,7 @@ object FontSets {
         readingBold = R.font.merriweather_bold,
         monoRegular = R.font.ibm_plex_mono_regular,
         monoBold = R.font.ibm_plex_mono_bold,
+        hasLigatures = false,
     )
 
     val MODERN = FontSet(

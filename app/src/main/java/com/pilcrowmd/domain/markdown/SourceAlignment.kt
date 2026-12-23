@@ -29,6 +29,17 @@ object SourceAlignment {
     fun alignCodeSpan(content: String, literal: String, from: Int, window: Int): IntArray? =
         firstStart(content, from, window) { alignCodeSpanAt(content, literal, it) }
 
+    /**
+     * Where [literal] stands in [content] as it is, starting from [from] to [from] + [window], or null. It
+     * never looks further (S8-A180): a later copy is of no use, and a text the parser changed (`a\_b`)
+     * often has none, so a plain `indexOf` read to the end of the note for each such text.
+     */
+    fun verbatim(content: String, literal: String, from: Int, window: Int): Int? {
+        val last = minOf(from + window, content.length - literal.length)
+        for (start in from..last) if (content.startsWith(literal, start)) return start
+        return null
+    }
+
     private inline fun firstStart(content: String, from: Int, window: Int, attempt: (Int) -> IntArray?): IntArray? {
         val last = minOf(content.length - 1, from + window)
         for (start in from..last) {

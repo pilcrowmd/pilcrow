@@ -143,12 +143,27 @@ class PdfPageBreaksTest {
         val lineBottoms = (0 until text.layout.lineCount).map {
             text.top + text.totalPaddingTop + text.layout.getLineBottom(it)
         }
-        assertEquals("text alone: every line bottom but the last", lineBottoms.dropLast(1), lineBreaksOf(row).toList())
+        val alone = lineBreaksOf(row, PAGE_HEIGHT).toList()
+        assertEquals("text alone: every line bottom but the last", lineBottoms.dropLast(1), alone)
 
         val box = View(context)
         row.addView(box, LinearLayout.LayoutParams(50, lineBottoms[1] + 1))
         layOut(row, 400)
-        assertEquals("not beside the box", listOf(lineBottoms[2]), lineBreaksOf(row).toList())
+        assertEquals("not beside the box", listOf(lineBottoms[2]), lineBreaksOf(row, PAGE_HEIGHT).toList())
+    }
+
+    @Test
+    fun aTallCodeBlockIsNotCutNextToItsBlankFirstAndLastLine() {
+        // S8-A184: Markwon pads code with a blank line above and below, inside the frame. A cut beside one
+        // would leave a strip of empty frame on a page, so only the cuts between two code lines are left.
+        val code = (1..CODE_LINES).joinToString("\n") { "line $it" }
+        val (blocks, pageHeight) = measure("```\n$code\n```")
+        val block = blocks.single()
+        assertTrue("fixture: taller than a page", block.bottom - block.top > pageHeight)
+        assertEquals("one cut between each two code lines", CODE_LINES - 1, block.breaks.size)
+        val line = block.breaks[1] - block.breaks[0]
+        assertTrue("page 1 can end after line 1, not before it", block.breaks.first() - block.top >= 2 * line)
+        assertTrue("the last cut leaves the last line and its padding", block.bottom - block.breaks.last() >= 2 * line)
     }
 
     @Test
@@ -177,7 +192,7 @@ class PdfPageBreaksTest {
         layOut(root, 400)
         val textTop = hidden.height + INNER_MARGIN + INNER_PADDING + text.totalPaddingTop
         val expected = (0 until text.layout.lineCount).map { textTop + text.layout.getLineBottom(it) }
-        assertEquals(expected, lineBreaksOf(root).toList())
+        assertEquals(expected, lineBreaksOf(root, PAGE_HEIGHT).toList())
     }
 
     private fun layOut(view: View, width: Int) {
@@ -206,6 +221,8 @@ class PdfPageBreaksTest {
 
     private companion object {
         const val MIN_FILL = 0.8f
+        const val PAGE_HEIGHT = 1000
+        const val CODE_LINES = 80
         const val INNER_MARGIN = 37
         const val INNER_PADDING = 11
 

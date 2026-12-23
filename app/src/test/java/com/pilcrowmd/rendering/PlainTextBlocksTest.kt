@@ -3,6 +3,7 @@
 
 package com.pilcrowmd.rendering
 
+import com.pilcrowmd.domain.markdown.NestingLimit
 import com.pilcrowmd.domain.markdown.PlainTextChunks
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
@@ -241,7 +242,7 @@ class PlainTextBlocksTest {
         assertEquals("display children are the search split", split, chunks(src))
 
         // Too deep to render, so findSearchMatches searches the plain-text chunks (PlainTextChunks.split).
-        val tooDeep = ">".repeat(150) + " head\n" + src
+        val tooDeep = ">".repeat(NestingLimit.MAX_DEPTH + 50) + " head\n" + src
         val matches = SearchMarkdownUseCase(ParseMarkdownHeadingsUseCase()).findSearchMatches(tooDeep, "line 900")
         assertEquals(1, matches.size)
         assertEquals("line 900 is in the third chunk", 2, matches.single().adapterPosition)

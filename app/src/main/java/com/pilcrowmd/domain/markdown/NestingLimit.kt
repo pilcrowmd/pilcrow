@@ -27,11 +27,14 @@ class TooDeepDocument : Document()
 object NestingLimit {
 
     /**
-     * Deepest node depth a reader will render as Markdown. A top-level block is depth 1, so 100 nested
-     * `>` put their text at depth 102. The deepest of 3,733 real `.md` files measured was 24; a tree at
-     * this depth renders on a 128 KB stack, and the shallowest overflow seen (CI, ~1 MB) was 402 (NEW-11).
+     * Deepest node depth a reader will render as Markdown. A top-level block is depth 1, so 198 nested
+     * `>` put their text at depth 200. The deepest of 3,733 real `.md` files measured was 24. The
+     * reader's parse, the picture count and the PDF export run on [DeepStack], where an API 34 emulator
+     * passes depth 900; on a plain ~1 MB background thread they overflowed at 300 to 325. The heading
+     * parse and the search scan stay on such a thread, and pass 425 there. The JVM test checks the limit on a 320 KB
+     * thread stack (NEW-11, M-210, S8-A169).
      */
-    const val MAX_DEPTH = 100
+    const val MAX_DEPTH = 200
 
     /**
      * The depth of the deepest node under [root] (its children are depth 1; a childless root is 0).

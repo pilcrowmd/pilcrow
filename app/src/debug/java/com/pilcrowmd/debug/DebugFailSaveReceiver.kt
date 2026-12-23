@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.pilcrowmd.PilcrowApplication
-import com.pilcrowmd.repository.LocalFileRepository
 
 /**
  * DEBUG-ONLY. Lives in `src/debug`, so it is compiled into debug builds only and is entirely absent
@@ -18,8 +17,9 @@ import com.pilcrowmd.repository.LocalFileRepository
  *
  *   1. open a file in Pilcrow and make an edit (do not save yet);
  *   2. `adb shell am broadcast -n com.pilcrowmd.debug/com.pilcrowmd.debug.DebugFailSaveReceiver`
- *      → arms the next [LocalFileRepository.saveFile] to abort at the target-open step exactly as a
- *        real I/O failure would (it throws BEFORE the "wt" open truncates the file);
+ *      → arms the next [com.pilcrowmd.repository.LocalFileRepository.saveFile] to abort at the
+ *        target-open step exactly as a real I/O failure would (it throws BEFORE the "wt" open
+ *        truncates the file);
  *   3. tap Save in Pilcrow → "Save failed" surfaces via the normal snackbar, the edit stays in the
  *      editor, and the original file is byte-for-byte intact (the target was never opened for write).
  *
@@ -28,7 +28,7 @@ import com.pilcrowmd.repository.LocalFileRepository
 class DebugFailSaveReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? PilcrowApplication ?: return
-        val repo = app.container.fileRepository as? LocalFileRepository ?: return
+        val repo = app.container.fileRepository.journalOwner() ?: return
         repo.debugFailNextSaveArmed = true
         Log.w(TAG, "Armed: the next save in Pilcrow will fail. Edit a file and tap Save.")
     }

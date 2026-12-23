@@ -64,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,11 +87,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.PdfMargins
 import com.pilcrowmd.domain.model.ReadingWidth
+import com.pilcrowmd.domain.model.StartTab
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.ui.theme.FontSet
 import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.PilcrowTypography
+import com.pilcrowmd.ui.theme.codeFontFeatures
+import com.pilcrowmd.ui.theme.drawsCodeLigatures
 import com.pilcrowmd.ui.theme.mdColors
 import kotlin.math.roundToInt
 
@@ -120,6 +125,9 @@ fun SettingsScreen(
     onOpenInEditModeChanged: (Boolean) -> Unit = {},
     wrapCodeLines: Boolean = false,
     onWrapCodeLinesChanged: (Boolean) -> Unit = {},
+    /** GitHub #53: the stored choice. The row shows it off, and disabled, for a font set without ligatures. */
+    codeLigatures: Boolean = true,
+    onCodeLigaturesChanged: (Boolean) -> Unit = {},
     formattingBarEnabled: Boolean = true,
     onFormattingBarChanged: (Boolean) -> Unit = {},
     fullScreenReading: Boolean = false,
@@ -134,6 +142,12 @@ fun SettingsScreen(
     onConfirmExitChanged: (Boolean) -> Unit = {},
     pdfColors: PdfColors = PdfColors.LIGHT_FOR_PRINTING,
     onPdfColorsSelected: (PdfColors) -> Unit = {},
+    pdfMargins: PdfMargins = PdfMargins.NORMAL,
+    onPdfMarginsSelected: (PdfMargins) -> Unit = {},
+    /** S8-A171: false in a build without the file panel, which has no tabs to start on. */
+    showStartTab: Boolean = true,
+    startTab: StartTab = StartTab.RECENT,
+    onStartTabSelected: (StartTab) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onAppLanguageSelected: (AppLanguage) -> Unit = {},
     appVersion: String = "",
@@ -176,21 +190,23 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(c.secondarySurface)
-                    // M-307: without a role TalkBack reads "Close Settings" and nothing to say it acts.
-                    .clickable(role = Role.Button) { onClose() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.settings_close),
-                    tint = c.primaryText,
-                    modifier = Modifier.size(16.dp),
-                )
+            ButtonName(stringResource(R.string.settings_close)) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(c.secondarySurface)
+                        // M-307: without a role TalkBack reads "Close Settings" and nothing to say it acts.
+                        .clickable(role = Role.Button) { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.settings_close),
+                        tint = c.primaryText,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
 
@@ -238,7 +254,22 @@ fun SettingsScreen(
 
         CardGap()
         SettingsCard {
-            PdfColorsRow(pdfColors = pdfColors, onPdfColorsSelected = onPdfColorsSelected)
+            ChoiceRow(
+                title = stringResource(R.string.settings_pdf_colors),
+                choices = PDF_COLORS_CHOICES,
+                selected = pdfColors,
+                onSelected = onPdfColorsSelected,
+            )
+        }
+
+        CardGap()
+        SettingsCard {
+            ChoiceRow(
+                title = stringResource(R.string.settings_pdf_margins),
+                choices = PDF_MARGINS_CHOICES,
+                selected = pdfMargins,
+                onSelected = onPdfMarginsSelected,
+            )
         }
 
         CardGap()
@@ -304,10 +335,19 @@ fun SettingsScreen(
             SizeControl(scale = editorFontScale, onChange = onEditorFontScaleChanged)
             Spacer(Modifier.height(8.dp))
             // Live one-line sample in the selected mono font, sized to the editor scale.
+            val fontSet = FontSets.byId(fontSetId)
+            val drawsLigatures = fontSet.drawsCodeLigatures(codeLigatures)
             FontSizeSample(
                 text = "val sample = 42  // editor preview",
-                family = FontSets.byId(fontSetId).monoFamily,
+                family = fontSet.monoFamily,
                 sizeSp = PilcrowTypography.CODE_BLOCK_FONT_SIZE_SP * editorFontScale,
+                fontFeatures = codeFontFeatures(drawsLigatures),
+            )
+            Spacer(Modifier.height(8.dp))
+            CodeLigaturesRow(
+                checked = drawsLigatures,
+                available = fontSet.hasLigatures,
+                onCheckedChange = onCodeLigaturesChanged,
             )
         }
 
@@ -494,8 +534,19 @@ fun SettingsScreen(
         Spacer(Modifier.height(18.dp))
 
         // ───────────── GENERAL ─────────────
-        // S8-A120 (#20): on by default, so Back at the root behaves as before until the user asks.
         SectionLabel(stringResource(R.string.settings_section_general))
+        if (showStartTab) {
+            SettingsCard {
+                ChoiceRow(
+                    title = stringResource(R.string.settings_start_tab),
+                    choices = START_TAB_CHOICES,
+                    selected = startTab,
+                    onSelected = onStartTabSelected,
+                )
+            }
+            CardGap()
+        }
+        // S8-A120 (#20): on by default, so Back at the root behaves as before until the user asks.
         SettingsCard {
             Row(
                 modifier = Modifier
@@ -658,9 +709,26 @@ private fun LanguageRow(appLanguage: AppLanguage, onAppLanguageSelected: (AppLan
     }
 }
 
-/** The PDF colors card: the current choice, and a dialog to change it. Default light (S8-A82). */
+private val PDF_COLORS_CHOICES = listOf(
+    PdfColors.LIGHT_FOR_PRINTING to R.string.settings_pdf_colors_light,
+    PdfColors.MATCH_APP_THEME to R.string.settings_pdf_colors_theme,
+)
+
+private val PDF_MARGINS_CHOICES = listOf(
+    PdfMargins.NORMAL to R.string.settings_pdf_margins_normal,
+    PdfMargins.NARROW to R.string.settings_pdf_margins_narrow,
+)
+
+/** The panel's own tab names, so the setting and the tab it opens always read the same. */
+private val START_TAB_CHOICES = listOf(
+    StartTab.RECENT to R.string.file_panel_tab_recent,
+    StartTab.FAVORITES to R.string.file_panel_tab_favorites,
+    StartTab.MY_FOLDERS to R.string.file_panel_tab_folders,
+)
+
+/** The content of a card with a few fixed choices: its title, the current one, and [ChoiceDialog] on tap. */
 @Composable
-private fun PdfColorsRow(pdfColors: PdfColors, onPdfColorsSelected: (PdfColors) -> Unit) {
+private fun <T> ChoiceRow(title: String, choices: List<Pair<T, Int>>, selected: T, onSelected: (T) -> Unit) {
     val c = mdColors()
     var dialogOpen by remember { mutableStateOf(false) }
     Column(
@@ -670,15 +738,15 @@ private fun PdfColorsRow(pdfColors: PdfColors, onPdfColorsSelected: (PdfColors) 
             .clickable(role = Role.Button) { dialogOpen = true },
         verticalArrangement = Arrangement.Center,
     ) {
-        CardTitle(stringResource(R.string.settings_pdf_colors))
-        Text(text = stringResource(pdfColors.labelRes()), color = c.secondaryText, fontSize = 12.sp)
+        CardTitle(title)
+        Text(
+            text = stringResource(choices.first { it.first == selected }.second),
+            color = c.secondaryText,
+            fontSize = 12.sp,
+        )
     }
     if (dialogOpen) {
-        PdfColorsDialog(
-            selected = pdfColors,
-            onSelected = onPdfColorsSelected,
-            onDismiss = { dialogOpen = false },
-        )
+        ChoiceDialog(title, choices, selected, onSelected, onDismiss = { dialogOpen = false })
     }
 }
 
@@ -879,16 +947,18 @@ private fun SizeControl(scale: Float, onChange: (Float) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "A",
-            color = c.secondaryText,
-            fontSize = 12.sp,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(role = Role.Button) { onChange(steppedScale(scale, -5)) }
-                .clearAndSetSemantics { contentDescription = smallerText }
-                .padding(4.dp),
-        )
+        ButtonName(smallerText) {
+            Text(
+                text = "A",
+                color = c.secondaryText,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onChange(steppedScale(scale, -5)) }
+                    .clearAndSetSemantics { contentDescription = smallerText }
+                    .padding(4.dp),
+            )
+        }
         Slider(
             value = scale,
             onValueChange = { onChange((it * 100f).roundToInt() / 100f) }, // snap to whole-% steps
@@ -907,16 +977,18 @@ private fun SizeControl(scale: Float, onChange: (Float) -> Unit) {
                 inactiveTrackColor = c.border,
             ),
         )
-        Text(
-            text = "A",
-            color = c.secondaryText,
-            fontSize = 19.sp,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(role = Role.Button) { onChange(steppedScale(scale, +5)) }
-                .clearAndSetSemantics { contentDescription = largerText }
-                .padding(4.dp),
-        )
+        ButtonName(largerText) {
+            Text(
+                text = "A",
+                color = c.secondaryText,
+                fontSize = 19.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onChange(steppedScale(scale, +5)) }
+                    .clearAndSetSemantics { contentDescription = largerText }
+                    .padding(4.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .padding(horizontal = 10.dp)
@@ -938,17 +1010,67 @@ private fun SizeControl(scale: Float, onChange: (Float) -> Unit) {
 }
 
 /**
- * A single live preview line under a SizeControl, rendered in [family] at [sizeSp] so the
- * user can judge the chosen size in place while dragging the slider. One line, ellipsized so the
- * card height stays stable at large scales. Color from the token layer (Safeguard 4).
+ * GitHub #53: the "Code ligatures" switch, built as the other switch rows are: one toggleable row with
+ * `Role.Switch`. A font set without ligatures ([available] false) shows it off and disabled with the reason
+ * in place of the summary; the stored choice is not touched, so another font set gives it back.
  */
 @Composable
-private fun FontSizeSample(text: String, family: FontFamily, sizeSp: Float) {
+private fun CodeLigaturesRow(checked: Boolean, available: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val c = mdColors()
+    val dim = if (available) 1f else DISABLED_ROW_ALPHA
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = available, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).alpha(dim)) {
+            CardTitle(stringResource(R.string.settings_code_ligatures))
+            Text(
+                text = stringResource(
+                    if (available) R.string.settings_code_ligatures_summary else R.string.settings_code_ligatures_none,
+                ),
+                color = c.secondaryText,
+                fontSize = 12.sp,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = available,
+            modifier = Modifier.scale(0.8f),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.primaryText,
+                checkedTrackColor = c.accent,
+                uncheckedThumbColor = c.secondaryText,
+                uncheckedTrackColor = c.secondarySurface,
+                disabledUncheckedThumbColor = c.secondaryText.copy(alpha = DISABLED_ROW_ALPHA),
+                disabledUncheckedTrackColor = c.secondarySurface.copy(alpha = DISABLED_ROW_ALPHA),
+                disabledUncheckedBorderColor = c.border.copy(alpha = DISABLED_ROW_ALPHA),
+            ),
+        )
+    }
+}
+
+private const val DISABLED_ROW_ALPHA = 0.6f
+
+/**
+ * A single live preview line under a SizeControl, rendered in [family] at [sizeSp] so the
+ * user can judge the chosen size in place while dragging the slider. One line, ellipsized so the
+ * card height stays stable at large scales. Color from the token layer (Safeguard 4). [fontFeatures] is the
+ * font's feature settings (null leaves the font alone), so the sample shows code ligatures as the editor does.
+ */
+@Composable
+private fun FontSizeSample(text: String, family: FontFamily, sizeSp: Float, fontFeatures: String? = null) {
     Text(
         text = text,
         color = mdColors().primaryText,
         fontFamily = family,
         fontSize = sizeSp.sp,
+        // Not a bare TextStyle: that would drop what the theme gives the text, and ON must draw as before.
+        style = LocalTextStyle.current.copy(fontFeatureSettings = fontFeatures),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

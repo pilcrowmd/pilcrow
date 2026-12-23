@@ -8,7 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.os.Looper
 import androidx.compose.ui.graphics.toArgb
+import com.pilcrowmd.domain.markdown.DeepStack
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.PdfMargins
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.rendering.MarkwonRenderer
 import com.pilcrowmd.rendering.mermaid.MermaidDiagramRenderer
@@ -24,7 +26,7 @@ import kotlin.runCatching
  *
  * **A4 page geometry:**
  * - Page size: 595×842 pt (1 pt = 1/72 inch)
- * - Margins: 45pt each (~16mm) on all sides
+ * - Margins: 45pt each (~16mm) on all sides; the "PDF margins" setting can narrow them ([PdfPage], S8-A171)
  * - Content area: 505×752 pt (reserve ~40pt bottom for footer → ~712pt usable height)
  *
  * **Pixel↔Point conversion:**
@@ -38,6 +40,7 @@ import kotlin.runCatching
  *
  * **Mermaid (M-70):** diagrams are drawn by [mermaidRenderer] in the export's code colours, see [diagram].
  */
+@Suppress("TooManyFunctions") // one over, since S8-A168 (deleteUnusedFile): the exporter owns its target file
 class PdfExporter(
     private val context: Context,
     private val markwonRenderer: MarkwonRenderer,
@@ -141,14 +144,19 @@ class PdfExporter(
         fontScale: Float = 1.0f,
         renderMode: com.pilcrowmd.domain.model.RenderMode = com.pilcrowmd.domain.model.RenderMode.MARKDOWN,
         palette: PdfPalette = PdfPalette.PRINT,
+        codeLigatures: Boolean = true,
     ): List<Pair<Int, Int>> = runCatching {
         layoutBuilder.palette = palette
+        layoutBuilder.codeLigatures = codeLigatures
+        layoutBuilder.page = PdfPage.NORMAL
         val pageContentWidthPx = (ptToPx(PAGE_CONTENT_WIDTH_PT.toFloat()) / PRINT_SCALE).toInt()
-        val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code)
-        val nodes = topLevelBlocksForMode(markwon, content, renderMode)
+        val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code, codeLigatures)
+        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.fenceDepths)
         layoutBuilder.measureBlockBounds(markwon, nodes, pageContentWidthPx, fontScale)
     }.also {
         layoutBuilder.diagrams.clear()
+        layoutBuilder.tableFits.clear()
+        layoutBuilder.fenceDepths.clear()
         pictures.clear()
     }.getOrThrow() // M-70: this singleton keeps no pictures
 
@@ -172,30 +180,37 @@ class PdfExporter(
      * @param fontScale Font scale multiplier
      * @return PdfDocument with all pages rendered
      */
+    @Suppress("LongParameterList") // exportToUri's render inputs, plus the document drawn into
     internal fun paginateAndRenderStreaming(
         content: String,
         fontScale: Float = 1.0f,
         renderMode: com.pilcrowmd.domain.model.RenderMode = com.pilcrowmd.domain.model.RenderMode.MARKDOWN,
         palette: PdfPalette = PdfPalette.PRINT,
         noteUri: android.net.Uri? = null,
+        // S8-A165 (F-09): made before the render, so a render that throws can close it (below). A
+        // parameter only so a test can hold the document and see it closed.
+        pdfDocument: PdfDocument = PdfDocument(),
+        pdfPage: PdfPage = PdfPage.NORMAL,
+        codeLigatures: Boolean = true,
     ): PdfDocument = runCatching {
         exportNoteUri = noteUri
         layoutBuilder.palette = palette
+        layoutBuilder.codeLigatures = codeLigatures
+        layoutBuilder.page = pdfPage
         val pageFill = android.graphics.Paint().apply {
             color = palette.page.primaryBackground.toArgb()
             style = android.graphics.Paint.Style.FILL
         }
-        val pdfDocument = PdfDocument()
         layoutBuilder.resetPeakLiveBlockViews() // measure the peak across this whole export
-        val pageContentWidthPx = (ptToPx(PAGE_CONTENT_WIDTH_PT.toFloat()) / PRINT_SCALE).toInt()
-        val contentHeightPx = (ptToPx(PAGE_CONTENT_HEIGHT_PT.toFloat()) / PRINT_SCALE).toInt()
+        val pageContentWidthPx = (ptToPx(pdfPage.contentWidthPt.toFloat()) / PRINT_SCALE).toInt()
+        val contentHeightPx = (ptToPx(pdfPage.contentHeightPt.toFloat()) / PRINT_SCALE).toInt()
 
         // Parse the document ONCE and reuse the block list across Pass 1 (measure) and Pass 2
         // (per-page render), so a P-page export parses once — not P+1 times. The same node objects
         // are bound multiple times (a block spanning two pages renders on both); binding is a
         // read-only render, so it is idempotent and heights stay deterministic across passes.
-        val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code)
-        val nodes = topLevelBlocksForMode(markwon, content, renderMode)
+        val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code, codeLigatures)
+        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.fenceDepths)
 
         // Pass 1: Compute block bounds (streaming, O(1) live views), with where each may be cut (#43)
         val printBlocks =
@@ -213,7 +228,7 @@ class PdfExporter(
                 textAlign = android.graphics.Paint.Align.CENTER
             }
             val x = A4_WIDTH_PT / 2f
-            val y = A4_HEIGHT_PT.toFloat() - MARGIN_PT + PAGE_NUMBER_BASELINE_OFFSET_PT
+            val y = pdfPage.pageNumberBaselinePt.toFloat()
             page.canvas.drawText("1", x, y, paint)
             pdfDocument.finishPage(page)
             return@runCatching pdfDocument
@@ -222,16 +237,12 @@ class PdfExporter(
         val pageStarts = pageStartsFor(printBlocks, contentHeightPx)
         val totalHeightPx = blockBounds.last().second
         val pageSpans = computePageSpans(pageStarts, totalHeightPx, contentHeightPx)
-        val marginPt = MARGIN_PT.toFloat()
+        val marginPt = pdfPage.marginPt.toFloat()
         val densityDpi = context.resources.displayMetrics.densityDpi
         val scaleFactor = (POINTS_PER_INCH.toFloat() / densityDpi) * PRINT_SCALE
 
         // Pass 2: render each page, inflating ONLY the blocks that fall on it (streaming, O(1) views).
-        fun renderStreamingPage(pageNumber: Int, pageStartY: Int, pageClipHeightPx: Int) {
-            val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH_PT, A4_HEIGHT_PT, pageNumber).create()
-            val page = pdfDocument.startPage(pageInfo)
-            val canvas = page.canvas
-
+        fun drawPage(canvas: android.graphics.Canvas, pageNumber: Int, pageStartY: Int, pageClipHeightPx: Int) {
             // The page background, edge to edge
             canvas.drawRect(0f, 0f, A4_WIDTH_PT.toFloat(), A4_HEIGHT_PT.toFloat(), pageFill)
 
@@ -252,7 +263,7 @@ class PdfExporter(
                 visibleIndices,
             ) { index, _, blockView ->
                 canvas.save()
-                canvas.translate(0f, blockBounds[index].first.toFloat())
+                canvas.translate(blockView.left.toFloat(), blockBounds[index].first.toFloat())
                 blockView.draw(canvas)
                 canvas.restore()
             }
@@ -265,9 +276,19 @@ class PdfExporter(
                 textAlign = android.graphics.Paint.Align.CENTER
             }
             val x = A4_WIDTH_PT / 2f
-            val y = A4_HEIGHT_PT.toFloat() - MARGIN_PT + PAGE_NUMBER_BASELINE_OFFSET_PT
+            val y = pdfPage.pageNumberBaselinePt.toFloat()
             canvas.drawText(pageNumber.toString(), x, y, paint)
-            pdfDocument.finishPage(page)
+        }
+
+        fun renderStreamingPage(pageNumber: Int, pageStartY: Int, pageClipHeightPx: Int) {
+            val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH_PT, A4_HEIGHT_PT, pageNumber).create()
+            val page = pdfDocument.startPage(pageInfo)
+            // S8-A165 (F-09): finished even when a block fails to draw, so the document can still close.
+            try {
+                drawPage(page.canvas, pageNumber, pageStartY, pageClipHeightPx)
+            } finally {
+                pdfDocument.finishPage(page)
+            }
         }
 
         pageSpans.forEachIndexed { pageIndex, (pageStartY, pageClipHeightPx) ->
@@ -275,8 +296,13 @@ class PdfExporter(
         }
 
         pdfDocument
+    }.onFailure { error ->
+        // A failed close (a page left open) must not hide why the render failed.
+        runCatching { pdfDocument.close() }.onFailure { error.addSuppressed(it) }
     }.also {
         layoutBuilder.diagrams.clear()
+        layoutBuilder.tableFits.clear()
+        layoutBuilder.fenceDepths.clear()
         pictures.clear()
         exportNoteUri = null // the next export names its own note
     }.getOrThrow() // M-70: success or failure, keep no pictures
@@ -331,11 +357,7 @@ class PdfExporter(
         } ?: error("Could not open output stream for URI: $uri")
     }.onFailure { exception ->
         // On ANY failure, delete the partial file to prevent corrupt PDFs.
-        // The cleanup is best-effort: a delete failure must not mask the original write error.
-        runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
-            .onFailure { deleteError ->
-                android.util.Log.e("PdfExporter", "Failed to delete partial file after write error", deleteError)
-            }
+        deletePartialFile(uri, contentResolver)
         // Rethrow the original exception
         throw exception
     }.getOrThrow()
@@ -347,7 +369,7 @@ class PdfExporter(
      *
      * Uses the streaming path (paginateAndRenderStreaming) to minimize memory usage on large docs.
      */
-    @Suppress("LongParameterList") // The document, its destination and the two inputs of its colours.
+    @Suppress("LongParameterList") // The document, its destination, its colours and its margins.
     fun exportToUri(
         content: String,
         fontScale: Float,
@@ -356,14 +378,44 @@ class PdfExporter(
         colors: PdfColors = PdfColors.LIGHT_FOR_PRINTING,
         theme: ThemeMode = ThemeMode.DARK,
         noteUri: android.net.Uri? = null,
+        margins: PdfMargins = PdfMargins.NORMAL,
+        // GitHub #53: false prints the code as typed, with no ligatures.
+        codeLigatures: Boolean = true,
     ) {
         layoutBuilder.resetPeakLiveBlockViews()
-        val pdfDocument =
-            paginateAndRenderStreaming(content, fontScale, renderMode, PdfPalette.of(colors, theme), noteUri)
+        val pdfDocument = runCatching {
+            // S8-A169: it parses, binds and draws the whole tree, on a stack with room for its deepest nesting.
+            DeepStack.run {
+                paginateAndRenderStreaming(
+                    content,
+                    fontScale,
+                    renderMode,
+                    PdfPalette.of(colors, theme),
+                    noteUri,
+                    pdfPage = PdfPage.of(margins),
+                    codeLigatures = codeLigatures,
+                )
+            }
+        }.onFailure {
+            // S8-A165 (F-09): the picker has already made the file; a render that fails leaves it
+            // empty, so it goes, as after a failed write.
+            deletePartialFile(uri, context.contentResolver)
+        }.getOrThrow()
         try {
             writePdfToUri(pdfDocument, uri, context.contentResolver)
         } finally {
             pdfDocument.close()
         }
     }
+
+    /** Deletes the empty file the picker made for an export that is not going to run. Best effort. */
+    fun deleteUnusedFile(uri: android.net.Uri) = deletePartialFile(uri, context.contentResolver)
+}
+
+/** Best-effort: a delete failure must not mask the error that made the file partial. */
+private fun deletePartialFile(uri: android.net.Uri, contentResolver: android.content.ContentResolver) {
+    runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+        .onFailure { deleteError ->
+            android.util.Log.e("PdfExporter", "Failed to delete partial file after an export error", deleteError)
+        }
 }

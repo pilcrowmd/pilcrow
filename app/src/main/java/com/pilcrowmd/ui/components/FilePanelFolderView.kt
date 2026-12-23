@@ -156,7 +156,8 @@ private fun FolderRows(rows: List<PanelFolderRow>, state: FilePanelState, action
                     icon = Icons.Outlined.Description,
                     name = row.name,
                     secondLine = noteSecondLine(row, state),
-                    onClick = if (state.isLoading) null else ({ actions.onOpenNote(row.uri) }),
+                    // A file is still loading: a tap does nothing (S8-A168).
+                    onClick = if (state.isLoading) ({}) else ({ actions.onOpenNote(row.uri) }),
                     marked = row.marked,
                     menu = null,
                     star = (row.uri in state.favoriteUris).let { starred ->

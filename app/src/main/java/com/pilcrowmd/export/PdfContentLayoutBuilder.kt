@@ -31,12 +31,15 @@ import com.pilcrowmd.rendering.CodeHighlighting
 import com.pilcrowmd.rendering.FencedCodeBlockEntry
 import com.pilcrowmd.rendering.FrontmatterBlockEntry
 import com.pilcrowmd.rendering.SearchHighlight
+import com.pilcrowmd.rendering.TableFit
+import com.pilcrowmd.rendering.TablePrintFit
 import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
 import com.pilcrowmd.ui.theme.PilcrowTypography
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import io.noties.markwon.recycler.MarkwonAdapter
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.FencedCodeBlock
 import kotlin.reflect.KClass
 
@@ -48,10 +51,15 @@ import kotlin.reflect.KClass
  * page draw. A top-level function (not a class member) so it adds no measurement/inflation surface
  * to the builder; binding a returned node is a read-only render, hence reusing the list is idempotent.
  */
-internal fun parseTopLevelBlocks(markwon: Markwon, content: String): List<org.commonmark.node.Node> {
+internal fun parseTopLevelBlocks(
+    markwon: Markwon,
+    content: String,
+    // S8-A184: filled with how many list items deep each code block lifted out of a list sat.
+    fenceDepths: MutableMap<org.commonmark.node.Node, Int> = HashMap(),
+): List<org.commonmark.node.Node> {
     // The reader's own tree (shared passes, and the NEW-11 depth fallback), so the PDF cannot diverge
     // from the screen, except that a long paragraph is printed whole where the screen splits it (M-328).
-    val document = com.pilcrowmd.rendering.ReaderTree.build(markwon, content, plain = false)
+    val document = com.pilcrowmd.rendering.ReaderTree.build(markwon, content, plain = false, fenceDepths)
     val nodes = buildList {
         var node = document.firstChild
         while (node != null) {
@@ -71,8 +79,11 @@ internal fun topLevelBlocksForMode(
     markwon: Markwon,
     content: String,
     renderMode: com.pilcrowmd.domain.model.RenderMode,
+    fenceDepths: MutableMap<org.commonmark.node.Node, Int> = HashMap(),
 ): List<org.commonmark.node.Node> {
-    if (renderMode != com.pilcrowmd.domain.model.RenderMode.PLAIN) return parseTopLevelBlocks(markwon, content)
+    if (renderMode != com.pilcrowmd.domain.model.RenderMode.PLAIN) {
+        return parseTopLevelBlocks(markwon, content, fenceDepths)
+    }
     // No reader cap: the PDF cuts a long block between its lines itself (#43), so it needs no seam, and
     // it lays out off the main thread, so a long line is printed whole (S8-A61).
     val document = com.pilcrowmd.rendering.PlainTextBlocks.build(
@@ -138,6 +149,12 @@ internal class PdfContentLayoutBuilder(
             field = value
         }
 
+    /** GitHub #53: false prints the code as typed, no ligatures. Every bind writes it, so a pooled holder follows. */
+    internal var codeLigatures: Boolean = true
+
+    /** S8-A171: the page being printed, which bounds the height of a picture or diagram. Set with [palette]. */
+    internal var page: PdfPage = PdfPage.NORMAL
+
     /**
      * Test visibility: track the peak number of concurrently-live block views.
      * Incremented when a block view is created/in-use, decremented on release.
@@ -155,6 +172,18 @@ internal class PdfContentLayoutBuilder(
      * Cleared when Pass 1 starts, so each export asks afresh, and by [PdfExporter] when an export ends.
      */
     internal val diagrams = HashMap<Pair<String, Int>, Size?>()
+
+    /**
+     * S8-A175: the text size and column widths each table of this export is printed with, decided when it is
+     * first bound, so every page it runs over draws it the same. Cleared with [diagrams].
+     */
+    internal val tableFits = HashMap<TableBlock, TableFit>()
+
+    /**
+     * S8-A184: how many list items deep each code block of this export sat before it was lifted out of its
+     * list, by [topLevelBlocksForMode]: its frame is indented by as many list levels. Cleared with [diagrams].
+     */
+    internal val fenceDepths = HashMap<org.commonmark.node.Node, Int>()
 
     /** Expose the peak for testing. */
     fun getPeakLiveBlockViews(): Int = peakLiveBlockViews
@@ -210,26 +239,21 @@ internal class PdfContentLayoutBuilder(
 
     /**
      * Per-view print fix-ups, applied to the bound tree once before measure (EXPORT ONLY):
-     *  - Hide the interactive "Copy" button so it is never painted into the PDF (the
-     *    full-width dark code surface comes from the container background, so no width fix-up needed).
-     *  - Bound every code `TextView` to the printable text width via `maxWidth` so long
+     *  - Hide the interactive "Copy" button so it is never painted into the PDF.
+     *  - Bound every code `TextView` to its frame's width [blockWidthPx] via `maxWidth` so long
      *    lines WRAP instead of clipping at the right margin. On screen `code_text` is
      *    `wrap_content` inside a HorizontalScrollView (panning); print has no scrolling, so we cap the
      *    width and the TextView wraps. Syntax highlight is span-based on the characters, so it is
-     *    preserved across the wrap for free. `maxWidth` = content width minus the code block's 20dp
-     *    horizontal margins (the inner scroll-view width); the TextView's own 12dp padding then insets
-     *    the text inside the dark surface, mirroring the left padding.
+     *    preserved across the wrap for free. The TextView's own 12dp padding insets the text inside the
+     *    frame on both sides.
      */
-    private fun applyPrintFixups(rootView: View, pageContentWidthPx: Int) {
-        val marginPx = CODE_BLOCK_HORIZONTAL_MARGIN_DP * context.resources.displayMetrics.density
-        val maxTextWidthPx = (pageContentWidthPx - 2 * marginPx).toInt()
-
+    private fun applyPrintFixups(rootView: View, blockWidthPx: Int) {
         // Depth-first walk applying fixups to every view
         fun walkAndFix(view: View) {
             when {
                 view.id == R.id.code_copy -> view.visibility = View.GONE
-                view.id == R.id.code_text && view is TextView && maxTextWidthPx > 0 ->
-                    view.maxWidth = maxTextWidthPx
+                view.id == R.id.code_text && view is TextView && blockWidthPx > 0 ->
+                    view.maxWidth = blockWidthPx
             }
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) walkAndFix(view.getChildAt(i))
@@ -253,7 +277,7 @@ internal class PdfContentLayoutBuilder(
                 palette.page,
             )
             is org.commonmark.node.FencedCodeBlock ->
-                fencedCodeEntry(context, node, fontScale, codeHighlighter, prism4jHighlighter, palette)
+                fencedEntry(context, node, fontScale, codeHighlighter, prism4jHighlighter, palette, codeLigatures)
             is com.pilcrowmd.rendering.PlainTextChunk ->
                 // Plain-text chunk: literal verbatim, prose typography, print colors.
                 plainTextEntry(context, fontScale, palette.page)
@@ -292,31 +316,32 @@ internal class PdfContentLayoutBuilder(
                     fontScale,
                     FontSets.DEFAULT,
                     palette.page,
+                    printFit = page.tableFit(pageContentWidthPx, tableFits),
                 )
-                entry.bindHolder(
-                    markwon,
-                    holder as com.pilcrowmd.rendering.TableBlockEntry.Holder,
-                    node,
-                )
+                entry.bindHolder(markwon, holder as com.pilcrowmd.rendering.TableBlockEntry.Holder, node)
             }
             is org.commonmark.node.FencedCodeBlock -> {
                 val fenced = holder as FencedCodeBlockEntry.Holder
                 // The pooled holder may have printed a diagram or its caption last, and the front-matter
                 // card hides neither itself: reset first, as the reader's router does (M-120).
                 fenced.resetMermaid()
+                // S8-A184: under its list item's text, as the reader's router does; 0 puts the margin back.
+                val indent = (fenceDepths[node] ?: 0) * markwon.configuration().theme().blockMargin
+                fenced.indent(indent, pageContentWidthPx)
                 val entry =
-                    fencedCodeEntry(context, node, fontScale, codeHighlighter, prism4jHighlighter, palette)
+                    fencedEntry(context, node, fontScale, codeHighlighter, prism4jHighlighter, palette, codeLigatures)
                 if (entry is FencedCodeBlockEntry && fenceLanguage(node.info) == MERMAID_LANGUAGE) {
-                    // The block is measured at the full content width (its layout margins only space it
-                    // from its neighbours), but the panel is only DIAGRAM_MAX_WIDTH_FRACTION of that, so the
-                    // picture is drawn for the panel's width less the image's padding (M-70).
+                    // The panel is at most DIAGRAM_MAX_WIDTH_FRACTION of the content width, and never wider
+                    // than its block, which is narrower in a list. The picture is drawn for the panel's width
+                    // less the image's padding (M-70).
                     val insetPx = DIAGRAM_PADDING_DP * context.resources.displayMetrics.density
                     val panelMaxWidthPx = (pageContentWidthPx * DIAGRAM_MAX_WIDTH_FRACTION).toInt()
+                        .coerceAtMost(fenced.itemView.printedWidth(pageContentWidthPx))
                     val key = node.literal.orEmpty() to (panelMaxWidthPx - 2 * insetPx).toInt()
                     val picture = diagrams.printedDiagram(key, context.resources, diagram)
                     entry.bindDiagram(markwon, fenced, node, picture)
                     // No picture: the source prints and the image stays gone, so there is no panel to fit.
-                    if (picture != null) fenced.fitDiagramPanel(panelMaxWidthPx, pageContentWidthPx)
+                    if (picture != null) fenced.fitDiagramPanel(panelMaxWidthPx, page.textHeightPx(pageContentWidthPx))
                 } else {
                     entry.bindHolder(markwon, fenced, node)
                 }
@@ -364,6 +389,8 @@ internal class PdfContentLayoutBuilder(
         val bounds = mutableListOf<PrintBlock>()
         var currentY = 0
         diagrams.clear() // A new export: Pass 1 always runs first.
+        tableFits.clear()
+        val pageHeightPx = page.textHeightPx(pageContentWidthPx)
         measuringPictures = true
         try {
             // Replicate vertical LinearLayout stacking: each child's top/bottom includes its layout
@@ -377,7 +404,7 @@ internal class PdfContentLayoutBuilder(
                 val bottom = top + blockView.measuredHeight
                 val heading = node is org.commonmark.node.Heading
                 // A heading is never cut: one that wraps onto two lines moves whole (#43).
-                val breaks = if (heading) IntArray(0) else lineBreaksOf(blockView)
+                val breaks = if (heading) IntArray(0) else lineBreaksOf(blockView, pageHeightPx)
                 for (i in breaks.indices) breaks[i] += top
                 bounds.add(PrintBlock(top, bottom, breaks, keepWithNext = heading))
                 currentY = bottom + bottomMargin
@@ -435,7 +462,7 @@ internal class PdfContentLayoutBuilder(
      * @param inflater LayoutInflater for creating views
      * @param pageContentWidthPx Page content width (exactly)
      * @param fontScale Font scale multiplier
-     * @return A single measured block view
+     * @return A single measured block view, laid out at its own start margin: draw it at its `left`
      */
     fun inflateMeasuredBlock(
         markwon: Markwon,
@@ -471,23 +498,22 @@ internal class PdfContentLayoutBuilder(
             .onFailure { e -> android.util.Log.w("PdfExporter", "Failed to bind block: ${e.message}") }
 
         // Apply print fixups and resolve LaTeX
-        applyPrintFixups(holder.itemView, pageContentWidthPx)
+        val blockWidthPx = holder.itemView.printedWidth(pageContentWidthPx)
+        applyPrintFixups(holder.itemView, blockWidthPx)
         resolveLatexSynchronously(holder.itemView, fontScale)
-        pictures?.printPictures(
-            holder.itemView,
-            pageContentWidthPx,
-            pageTextHeightFor(pageContentWidthPx),
-            measuringPictures,
-        )
+        // Not a table: its cells hold no pictures (they show the alt text), and a centred cell is its
+        // column's own alignment, which the picture pass would set back to the left (S8-A178).
+        if (node !is TableBlock) {
+            pictures?.printPictures(
+                holder.itemView,
+                pageContentWidthPx,
+                page.textHeightPx(pageContentWidthPx),
+                measuringPictures,
+            )
+        }
 
-        // Measure the holder's view
-        val widthMeasureSpec = View.MeasureSpec.makeMeasureSpec(
-            pageContentWidthPx,
-            View.MeasureSpec.EXACTLY,
-        )
-        val heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        holder.itemView.measure(widthMeasureSpec, heightMeasureSpec)
-        holder.itemView.layout(0, 0, pageContentWidthPx, holder.itemView.measuredHeight)
+        holder.itemView.layOutForPrint(blockWidthPx)
+        if (wrapCodeInFrames(holder.itemView)) holder.itemView.layOutForPrint(blockWidthPx)
 
         return holder.itemView
     }
@@ -506,10 +532,6 @@ internal class PdfContentLayoutBuilder(
     }
 
     companion object {
-        // Horizontal margin of the code block layout (adapter_code_block.xml), used to bound the
-        // printable code-text width for line wrapping.
-        private const val CODE_BLOCK_HORIZONTAL_MARGIN_DP = 20f
-
         // Padding of the Mermaid image inside the panel (adapter_code_block.xml `mermaid_image`).
         private const val DIAGRAM_PADDING_DP = 12f
 
@@ -528,13 +550,14 @@ internal class PdfContentLayoutBuilder(
  * so the two could drift into creating one holder and binding another.
  */
 @Suppress("LongParameterList") // The block's inputs, the two highlighters and the export's colours.
-private fun fencedCodeEntry(
+private fun fencedEntry(
     context: Context,
     node: FencedCodeBlock,
     fontScale: Float,
     codeHighlighter: CodeHighlighter?,
     prism4jHighlighter: CodeHighlighter?,
     palette: PdfPalette,
+    codeLigatures: Boolean,
 ): MarkwonAdapter.Entry<FencedCodeBlock, FencedCodeBlockEntry.Holder> {
     return if (node.isFrontmatter()) {
         FrontmatterBlockEntry(context, fontScale, FontSets.DEFAULT, palette.page)
@@ -545,9 +568,17 @@ private fun fencedCodeEntry(
             FontSets.DEFAULT,
             palette.code,
             highlighting = codeHighlighter?.let { CodeHighlighting(it, scope = null, prism4jHighlighter) },
+            codeLigatures = codeLigatures,
         )
     }
 }
+
+/** S8-A175: the smallest text, in points on paper, a table is shrunk to (at 100% it prints at 9.7 pt). */
+private const val MIN_TABLE_TEXT_PT = 6f
+
+/** S8-A175: fits a table to this page, laid out [contentWidthPx] wide. */
+private fun PdfPage.tableFit(contentWidthPx: Int, fits: MutableMap<TableBlock, TableFit>) =
+    TablePrintFit(contentWidthPx, minTextSizePx = MIN_TABLE_TEXT_PT * contentWidthPx / contentWidthPt, fits)
 
 /**
  * M-70: the picture to print for the diagram [key], or `null` to print its source. The first ask of an
@@ -584,11 +615,9 @@ private fun MutableMap<Pair<String, Int>, Size?>.printedDiagram(
  * full width) is untouched; the params are set on every diagram bind, so a pooled holder carries nothing
  * over. Top-level, as [footnoteEntry] is, so the builder class does not trip detekt's TooManyFunctions.
  */
-private fun FencedCodeBlockEntry.Holder.fitDiagramPanel(maxWidthPx: Int, pageContentWidthPx: Int) {
+private fun FencedCodeBlockEntry.Holder.fitDiagramPanel(maxWidthPx: Int, pageTextHeightPx: Int) {
     val lp = itemView.layoutParams as? ViewGroup.MarginLayoutParams
     val blockMarginsPx = (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
-    // The page's text height from the exporter's own page constants, as its width is.
-    val pageTextHeightPx = pageContentWidthPx * PdfExporter.PAGE_CONTENT_HEIGHT_PT / PdfExporter.PAGE_CONTENT_WIDTH_PT
     mermaidImage.fitImage(maxWidthPx, pageTextHeightPx - blockMarginsPx)
 }
 

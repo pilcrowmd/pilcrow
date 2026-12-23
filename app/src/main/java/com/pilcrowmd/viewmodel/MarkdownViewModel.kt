@@ -13,38 +13,51 @@ import com.pilcrowmd.domain.model.DocumentKind
 import com.pilcrowmd.domain.model.EditorSupport
 import com.pilcrowmd.domain.model.HeadingNode
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.PdfMargins
 import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.RenderMode
 import com.pilcrowmd.domain.model.SearchMatches
+import com.pilcrowmd.domain.model.StartTab
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.domain.model.effectiveTheme
+import com.pilcrowmd.domain.usecase.CountDocumentStatsUseCase
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.PrepareReaderModelUseCase
 import com.pilcrowmd.domain.usecase.ReadEditLanding
 import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.export.PdfExporter
+import com.pilcrowmd.rendering.calloutTitleSource
+import com.pilcrowmd.rendering.readerFormulaSource
 import com.pilcrowmd.repository.ByteFingerprint
+import com.pilcrowmd.repository.DocumentStats
 import com.pilcrowmd.repository.Draft
 import com.pilcrowmd.repository.DraftInfo
 import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileRepository
+import com.pilcrowmd.repository.NewNoteDraft
 import com.pilcrowmd.repository.StatsAnswer
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.AppLanguageStore
+import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.RecentFile
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -100,7 +113,15 @@ data class Document(
      * reaches the editor before its limit is known.
      */
     val editorSupport: EditorSupport = EditorSupport.of(content.length),
+    /**
+     * Where this note's draft is kept while it has no file ([NewNoteDraft], S8-A178), or null when it
+     * was opened from one. `copy()` carries it, so it stays the same however the text changes.
+     */
+    val newNoteDraft: Uri? = null,
 ) {
+    /** What this document's draft is stored under: its file, or a new note's own address. */
+    val draftKey: Uri? get() = uri ?: newNoteDraft
+
     /**
      * True when this document has no file on disk yet, so an in-place save is impossible and
      * Save must route to Save-As. Deliberately reads as a question about the document rather than
@@ -161,12 +182,25 @@ constructor(
      */
     private val prepareReaderModel: PrepareReaderModelUseCase =
         PrepareReaderModelUseCase(parseHeadingsUseCase::parseTree, parseHeadingsUseCase),
+    /**
+     * The Statistics count (issue #51). `provideFactory` passes the reader's own parse; the default
+     * counts on the TOC's parity parser, which has no formulas.
+     */
+    private val countStats: CountDocumentStatsUseCase =
+        CountDocumentStatsUseCase(parseHeadingsUseCase::parseTree, prepareReaderModel::showsAsPlain),
     /** Where unsaved text is kept between keystrokes and a save, so a kill does not lose it. */
     private val drafts: DraftRepository = DraftRepository.None,
     /** S8-A90: whether the open file changes outside the app while it is on screen (live reload). */
-    private val changeCheck: OpenFileChangeCheck = OpenFileChangeCheck(answer = { StatsAnswer.Unknown }),
+    private val changeCheck: OpenFileChangeCheck = OpenFileChangeCheck(answer = { NOT_CHECKED }),
     /** The app's own language choice (languages spec D1). */
     private val appLanguageStore: AppLanguageStore = AppLanguageStore.None,
+    /**
+     * Emits when a folder of My folders was added, removed or found again (S8-A180): each changes what the
+     * files under it can still be opened with, and so what [recentFiles] says of them.
+     */
+    private val folderChanges: Flow<Any?> = emptyFlow(),
+    /** The starred files, which keep their access when they leave Recent (S8-A180); null: nothing is given back. */
+    private val favorites: FavoritesStore? = null,
 ) : ViewModel() {
     // The open document and everything derived from it. This class READS all of it, but can
     // replace the document only through the slot's adjudicated doors (M-109) — see [DocumentSlot].
@@ -195,6 +229,15 @@ constructor(
      * still showing, or a reload by itself that typing stopped).
      */
     val otherVersion: StateFlow<Boolean> = _otherVersion.asStateFlow()
+
+    // S8-A168 (F-29): Keep mine was the answer to the version now on disk; ends with [_otherVersion].
+    private val _keptMine = MutableStateFlow(false)
+
+    /**
+     * The user kept their text over the version on disk, so Save has something to do even when that
+     * text is back to what was opened (an Undo): the file does not hold it.
+     */
+    val keptMine: StateFlow<Boolean> = _keptMine.asStateFlow()
 
     // S8-A90: which Save is waiting for the answer to "write over the other version?"; null when none.
     private val _overwriteQuestion = MutableStateFlow<OverwriteFor?>(null)
@@ -238,6 +281,13 @@ constructor(
     private val _recoveryOffer = MutableStateFlow<RecoveryOffer?>(null)
     val recoveryOffer: StateFlow<RecoveryOffer?> = _recoveryOffer.asStateFlow()
 
+    /** The look-up behind [recoveryOffer], from the load until the user decides; compared by identity. */
+    private class DraftLookUp(val uri: Uri)
+    private val draftLookUp = MutableStateFlow<DraftLookUp?>(null)
+
+    // S8-A178: notes with no file that are not on screen and wait for the user's answer.
+    private val waitingNotes = WaitingNotes(drafts)
+
     init {
         viewModelScope.launch { slot.document.collect { draftKeeper.onDocument(it) } }
     }
@@ -251,6 +301,25 @@ constructor(
 
     // True iff the current document is a `.txt` — gates the "View as Markdown" overflow toggle.
     val plainToggleAvailable: StateFlow<Boolean> = slot.plainToggleAvailable
+
+    private val statisticsDialog = DocumentStatistics(viewModelScope, cpuDispatcher, countStats)
+
+    /** The Statistics dialog (issue #51); null while it is closed. */
+    val statistics: StateFlow<StatisticsDialogState?> = statisticsDialog.state
+
+    init {
+        // Closing or replacing the document closes its Statistics dialog and stops the count.
+        viewModelScope.launch { slot.document.collect { statisticsDialog.onDocument(it?.id) } }
+    }
+
+    /** Opens the Statistics dialog for the open document as it is now, unsaved edits included. */
+    fun showStatistics() {
+        val doc = currentDocument.value ?: return
+        statisticsDialog.show(doc.id, doc.content, renderMode.value)
+    }
+
+    /** Closes the Statistics dialog and stops a count still running. */
+    fun dismissStatistics() = statisticsDialog.dismiss()
 
     /**
      * Flip the reader between plain and Markdown rendering for the current document and persist
@@ -353,6 +422,15 @@ constructor(
     private val _currentMatchIndex = MutableStateFlow(0)
     val currentMatchIndex: StateFlow<Int> = _currentMatchIndex.asStateFlow()
 
+    // S8-A179: moves when Next or Previous searched again in edited text, so the editor selects the
+    // match they landed on even where its number is the one from before.
+    private val _matchStep = MutableStateFlow(0)
+    val matchStep: StateFlow<Int> = _matchStep.asStateFlow()
+
+    // The text the published matches were found in. Another text on screen (an edit, a reload) means
+    // their positions are no longer its positions.
+    private var searchedContent: String? = null
+
     private val _searchVisible = MutableStateFlow(false)
     val searchVisible: StateFlow<Boolean> = _searchVisible.asStateFlow()
 
@@ -409,6 +487,13 @@ constructor(
     // Read to Edit, worked out ahead: once the reader has stopped moving, the line its middle maps to
     // is searched for with no time limit, so the tap finds it ready (see [searchLanding]).
     private var settleJob: Job? = null
+
+    // S8-A180: one search ahead at a time. A cancelled one stops only at its next probe, which is a parse
+    // of the note up to a line; the next one waits for that, so stop after stop never runs parses side by side.
+    private val searchingAhead = kotlinx.coroutines.sync.Mutex()
+
+    // S8-A180: the place is stored per file once scrolling stops, not on every step of it.
+    private val readingPlace = ReadingPlaceKeeper(storage, viewModelScope)
     private var landing: Landing? = null
 
     private class Landing(
@@ -448,8 +533,29 @@ constructor(
     private val _pendingOpenUri = MutableStateFlow<Uri?>(null)
     val pendingOpenUri: StateFlow<Uri?> = _pendingOpenUri.asStateFlow()
 
+    // S8-A176 (F-17): text another app shared while the open document had unsaved edits. It waits
+    // behind the same Save/Discard prompt as a file does ([pendingOpenUri]). When both wait, the
+    // answer goes to the text first and the prompt then asks again for the file.
+    private val _pendingSharedText = MutableStateFlow<String?>(null)
+    val pendingSharedText: StateFlow<String?> = _pendingSharedText.asStateFlow()
+
+    // S8-A178: the waiting text is stored like a new note's draft, under this address, which its note
+    // then keeps. Set and cleared with the text.
+    private var pendingSharedAddress: Uri? = null
+
+    // S8-A178: the shared text that opened while a file still waited behind the same prompt. The prompt
+    // stays up with the same words, so a Discard now may be meant for the note before it: the text is
+    // kept ([replaceKeeping]).
+    private var sharedTextAheadOfFile: Uri? = null
+
+    // While [replaceKeeping] stores that text, before anything is replaced.
+    private var storingSharedText = false
+
     // Whether the pending open came from another app, so its load hands the file over (S8-A128).
     private var pendingOpenHandsOver = false
+
+    // Whether the pending open is a note just made here, which opens to be written (S8-A168, F-14).
+    private var pendingOpenInEditor = false
 
     // M-126: a load failure earns a PERSISTENT message only when it leaves the user with nothing
     // on screen. That is decided at the instant the load fails, because only then is it known
@@ -489,6 +595,24 @@ constructor(
     private val _writeInFlight = MutableStateFlow(false)
     val writeInFlight: StateFlow<Boolean> = _writeInFlight.asStateFlow()
 
+    /**
+     * A note with no file, left by an earlier run of the app or set aside in this one, to ask about:
+     * Restore, Save a copy or Discard (S8-A178). One at a time, and only while nothing else is going on:
+     * no unsaved text on screen (Restore would replace it), nothing loading, being written or waiting
+     * behind a prompt, and no such question open for the file on screen. It comes back when that ends.
+     */
+    val newNoteOffer: StateFlow<RecoveryOffer?> = waitingNotes.question(
+        mayAsk = kotlinx.coroutines.flow.combine(
+            slot.document.map { it?.dirty == true },
+            _fileLoadState.map { it is FileLoadState.Loading },
+            _writeInFlight,
+            draftLookUp.map { it != null },
+            kotlinx.coroutines.flow.combine(_pendingOpenUri, _pendingSharedText) { uri, text ->
+                uri != null || text != null
+            },
+        ) { busy -> busy.none { it } },
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     // Preference flows (from storage)
     val lineNumbersEnabled: StateFlow<Boolean> = storage.lineNumbersEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -512,6 +636,11 @@ constructor(
     // Reader code blocks: wrap long lines instead of side-scrolling (default off, M-134).
     val wrapCodeLines: StateFlow<Boolean> = storage.wrapCodeLines
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    // The stored "Code ligatures" choice (default on, GitHub #53). On screen it also needs a font set whose
+    // code font has them (FontSet.drawsCodeLigatures); the PDF, always in JetBrains Mono, takes it as stored.
+    val codeLigatures: StateFlow<Boolean> = storage.codeLigatures
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     // Editor formatting bar above the keyboard (default on, M-217).
     val formattingBarEnabled: StateFlow<Boolean> = storage.formattingBarEnabled
@@ -538,17 +667,31 @@ constructor(
     val confirmExit: StateFlow<Boolean> = storage.confirmExit
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    // Recent files, annotated with current permission availability.
+    // Recent files, annotated with current permission availability. Each check is a Binder call to
+    // the system, up to 30 a list (S8-A165, F-06), so they run on IO, not Main. Asked again when a folder
+    // comes or goes (S8-A180): the list itself does not change then.
     val recentFiles: StateFlow<List<RecentFileUi>> = storage.recentFiles
-        .map { list ->
+        .combine(folderChanges.onStart { emit(null) }) { list, _ ->
             list.map {
                 RecentFileUi(it.uri, it.displayName, it.lastOpened, repository.hasPersistedPermission(it.uri))
             }
         }
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val pdfColors: StateFlow<PdfColors> = storage.pdfColors
         .stateIn(viewModelScope, SharingStarted.Eagerly, PdfColors.LIGHT_FOR_PRINTING)
+
+    /** S8-A171 (#49): the exported page's margins. */
+    val pdfMargins: StateFlow<PdfMargins> = storage.pdfMargins
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PdfMargins.NORMAL)
+
+    /**
+     * S8-A171: the file panel tab a fresh start opens. Null until the stored choice is read: a start acts on
+     * it once, so it must not act on a default that a slower read then replaces.
+     */
+    val startTab: StateFlow<StartTab?> = storage.startTab
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** S8-A159: the tablet reader's text column. */
     val readingWidth: StateFlow<ReadingWidth> = storage.readingWidth
@@ -565,6 +708,9 @@ constructor(
     // PDF export state for progress/error UI feedback
     private val _exportState = MutableStateFlow<ExportState>(ExportState.Idle)
     val exportState: StateFlow<ExportState> = _exportState.asStateFlow()
+
+    // The file the running PDF export writes to; null when none runs.
+    private val exportingTo = java.util.concurrent.atomic.AtomicReference<Uri?>(null)
 
     // Crash-loop guard. The remembered file's pointer is written when it loads, but a file that
     // kills the process while it is read or first drawn (an endless stream, a poison table) would
@@ -650,10 +796,14 @@ constructor(
         }
     }
 
-    fun loadFile(uri: Uri) = open(uri, ReplacePolicy.IF_CLEAN)
+    fun loadFile(uri: Uri) {
+        open(uri, ReplacePolicy.IF_CLEAN)
+    }
 
     /** S8-A143 T9: open the note New file here has just made, in the editor, whatever "open in edit mode" says. */
-    fun openNewNote(uri: Uri) = open(uri, ReplacePolicy.IF_CLEAN, inEditor = true)
+    fun openNewNote(uri: Uri) {
+        open(uri, ReplacePolicy.IF_CLEAN, inEditor = true)
+    }
 
     /**
      * Open a file chosen via the SAF picker. Persists read/write **before** loading so the transient
@@ -662,7 +812,9 @@ constructor(
      * file as transient. Best-effort: a provider that rejects the persist simply leaves the file
      * transient (which is then correct), so the result is ignored and never blocks the load.
      */
-    fun openPickedFile(uri: Uri) = open(uri, ReplacePolicy.IF_CLEAN, takePermission = true)
+    fun openPickedFile(uri: Uri) {
+        open(uri, ReplacePolicy.IF_CLEAN, takePermission = true)
+    }
 
     /**
      * Every explicit open. The claim is taken HERE, before anything suspends, so the order of claims
@@ -674,14 +826,45 @@ constructor(
         takePermission: Boolean = false,
         handOver: Boolean = false,
         inEditor: Boolean = false,
-    ) {
+    ): Job {
         val claim = slot.claim()
         _lastFileNotReopened.value = false
         reloadingByItself = null // an open the user started is never "updated by another app"
-        viewModelScope.launch {
+        return viewModelScope.launch {
             restoreJob.cancel()
-            if (takePermission) repository.takePersistableUriPermission(uri)
-            loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver, inEditor = inEditor)
+            opening.update { it + claim.seq.to(uri) }
+            try {
+                if (takePermission) repository.takePersistableUriPermission(uri)
+                loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver, inEditor = inEditor)
+            } finally {
+                opening.update { it - claim.seq }
+            }
+        }
+    }
+
+    // The files being opened, by the claim of their open: in use from before their permission is taken until
+    // they are on screen and in Recent (S8-A180).
+    private val opening = MutableStateFlow<Map<Long, Uri>>(emptyMap())
+
+    // The notes Back can return to after following links, handed over by the screen as the bare links are.
+    private val linkBackNotes = MutableStateFlow<Set<Uri>>(emptySet())
+
+    fun setLinkBackNotes(notes: Set<Uri>) {
+        linkBackNotes.value = notes
+    }
+
+    init {
+        if (favorites != null) {
+            val uses = listOf(
+                storage.recentFiles.map { list -> list.mapTo(HashSet()) { it.uri } },
+                favorites.favorites.map { list -> list.mapTo(HashSet()) { it.uri } },
+                storage.lastFileUri.map { setOfNotNull(it) },
+                slot.document.map { setOfNotNull(it?.uri) }.distinctUntilChanged(),
+                _pendingOpenUri.map { setOfNotNull(it) },
+                opening.map { it.values.toSet() },
+                linkBackNotes,
+            )
+            viewModelScope.launch { UnusedGrants(repository, drafts, uses).watch() }
         }
     }
 
@@ -818,6 +1001,7 @@ constructor(
                 // before the keeper's own delete and offer the edits back); it removes it instead, and
                 // only now, so a read that failed has lost nothing.
                 if (discardsDraft) {
+                    dropRecoveryOffer()
                     viewModelScope.launch { draftKeeper.discard(uri) }
                 } else {
                     checkForStoredDraft(publication.document)
@@ -851,6 +1035,7 @@ constructor(
             PublishOutcome.SUPERSEDED -> finishLoad(claim, FileLoadState.Idle)
             PublishOutcome.REFUSED_DIRTY -> {
                 pendingOpenHandsOver = handOver
+                pendingOpenInEditor = inEditor
                 _pendingOpenUri.value = uri
                 finishLoad(claim, FileLoadState.Idle)
             }
@@ -895,6 +1080,8 @@ constructor(
         val openInEditor = storage.openInEditMode.first()
         val kind = DocumentKind.fromDisplayName(displayName)
         val renderMode = storage.getRenderModeOverride(uri) ?: defaultRenderMode(kind)
+        // A reload, or a file opened again, lands where its reader is now (S8-A90), not where it last stopped.
+        readingPlace.writeAndWait()
         return Publication(
             document = Document(
                 uri = uri,
@@ -1046,6 +1233,7 @@ constructor(
             current?.uri == uri -> _handedOverUri.value = uri // already viewing this file: handed over now
             current?.dirty == true -> { // confirm before discarding; the hand-over waits for the load
                 pendingOpenHandsOver = true
+                pendingOpenInEditor = false
                 _pendingOpenUri.value = uri
             }
             // IF_CLEAN: typing during the load still reaches the prompt (M-180).
@@ -1053,16 +1241,98 @@ constructor(
         }
     }
 
-    /** Dismiss the pending-open prompt, keeping the current file (cancel the switch). */
+    /**
+     * Dismiss the pending-open prompt, keeping the current file (cancel the switch). Shared text that
+     * waited is not dropped with it (S8-A178): the app that shared it has moved on, so this is its only
+     * copy. It is set aside as its own note and asked about once the note on screen is saved or closed.
+     * Text that cannot be stored goes on waiting.
+     */
     fun cancelPendingOpen() {
         _pendingOpenUri.value = null
+        sharedTextAheadOfFile = null
+        val (text, address) = takePendingSharedText() ?: return
+        viewModelScope.launch {
+            if (waitingNotes.store(address, text)) {
+                waitingNotes.ask(address)
+            } else {
+                queueSharedText(text, address)
+                _fileLoadState.emit(FileLoadState.SaveError("could not keep the shared text"))
+            }
+        }
     }
 
     /** Discard the current file's unsaved edits and open the pending intent file. */
     fun discardAndOpenPending() {
-        val uri = _pendingOpenUri.value ?: return
-        _pendingOpenUri.value = null
-        open(uri, ReplacePolicy.DISCARD, handOver = pendingOpenHandsOver)
+        // Not while Save is writing the note: that save opens what waits when it ends (S8-A176), as
+        // Close and Reload also wait for it.
+        if (_writeInFlight.value) return
+        if (storingSharedText) return // a double tap: the first one is still being carried out
+        val shared = slot.document.value?.takeIf { it.dirty && it.draftKey == sharedTextAheadOfFile }
+        val waiting = takePendingSharedText()
+        val uri = _pendingOpenUri.value
+        if (waiting != null) {
+            val (text, address) = waiting
+            replaceKeeping(shared, putBack = { queueSharedText(text, address) }) { policy ->
+                openPendingSharedText(text, address, policy)
+            }
+        } else if (uri != null) {
+            val handsOver = pendingOpenHandsOver
+            val inEditor = pendingOpenInEditor
+            _pendingOpenUri.value = null
+            sharedTextAheadOfFile = null
+            // Unless another file has come to wait meanwhile: the newer one is the one to ask about.
+            replaceKeeping(shared, putBack = { _pendingOpenUri.compareAndSet(null, uri) }) { policy ->
+                open(uri, policy, handOver = handsOver, inEditor = inEditor)
+            }
+        }
+    }
+
+    /**
+     * Discard's own half: [openNext] takes the place of the document on screen. When that is the [shared]
+     * text the prompt had not been shown for, the text is not thrown away but kept as its own note to ask
+     * about (S8-A178). It is stored first; if that fails it stays on screen and what waited goes on
+     * waiting ([putBack]). From then on the keeper stores it as it is when it leaves the screen, so text
+     * typed while a file is read is in it. If what comes next does not open, it stays on screen as before.
+     */
+    private fun replaceKeeping(shared: Document?, putBack: () -> Unit, openNext: (ReplacePolicy) -> Job) {
+        val address = shared?.draftKey
+        if (address == null) {
+            openNext(ReplacePolicy.DISCARD)
+            return
+        }
+        storingSharedText = true
+        viewModelScope.launch {
+            val stored = waitingNotes.store(address, shared.content)
+            storingSharedText = false
+            when {
+                !stored -> {
+                    putBack()
+                    sharedTextAheadOfFile = address
+                    _fileLoadState.emit(FileLoadState.SaveError("could not keep the shared text"))
+                }
+                // Closed or saved meanwhile: nothing that is on screen now may be discarded.
+                slot.document.value?.draftKey != address -> openNext(ReplacePolicy.IF_CLEAN)
+                else -> {
+                    draftKeeper.setAside(address) { waitingNotes.ask(address) }
+                    openNext(ReplacePolicy.DISCARD).join()
+                    if (slot.document.value?.draftKey == address) draftKeeper.takeBack(address)
+                }
+            }
+        }
+    }
+
+    /** The waiting shared text and its address, which wait no longer; null when none does. */
+    private fun takePendingSharedText(): Pair<String, Uri>? {
+        val text = _pendingSharedText.value ?: return null
+        val address = pendingSharedAddress ?: waitingNotes.newAddress()
+        _pendingSharedText.value = null
+        pendingSharedAddress = null
+        return text to address
+    }
+
+    private fun openPendingSharedText(text: String, address: Uri, policy: ReplacePolicy): Job {
+        sharedTextAheadOfFile = address.takeIf { _pendingOpenUri.value != null }
+        return newDocument(text, shared = true, policy = policy, address = address)
     }
 
     /**
@@ -1076,11 +1346,11 @@ constructor(
      * or marking it saved (M-152).
      */
     fun saveAndOpenPending(overwriteConfirmed: Boolean = false) {
-        val uri = _pendingOpenUri.value ?: return
+        if (_pendingSharedText.value == null && _pendingOpenUri.value == null) return
         if (asksOverwrite(OverwriteFor.OPEN_PENDING, overwriteConfirmed)) return
-        val handOver = pendingOpenHandsOver
         viewModelScope.launch {
             withWriteClaim {
+                var wrote = false
                 val doc = slot.document.value
                 if (doc != null && doc.dirty) {
                     // M-110: an unsaved document (M-91) has no file to save in place. The View routes
@@ -1088,7 +1358,7 @@ constructor(
                     // and the prompt — rather than fall through to an open that would replace it.
                     val target = doc.uri ?: return@withWriteClaim
                     // NEW-12: keep the document, its edits and the prompt, exactly as a failed save.
-                    if (refuseNotUtf8(doc)) return@withWriteClaim
+                    if (mustNotWrite(doc, target, OverwriteFor.OPEN_PENDING, overwriteConfirmed)) return@withWriteClaim
                     _fileLoadState.emit(FileLoadState.Saving)
                     val result = saveTracked(target, contentForDisk(doc))
                     if (result.isFailure) {
@@ -1098,9 +1368,34 @@ constructor(
                         return@withWriteClaim // keep current file + pending prompt; do not lose data
                     }
                     slot.markSaved(doc.id, doc.content)
+                    wrote = true
                 }
-                _pendingOpenUri.value = null
-                open(uri, ReplacePolicy.IF_CLEAN, handOver = handOver)
+                // What waits is read AFTER the write, not before it (S8-A176): a share that arrived
+                // while the save was writing was added to the waiting text, and is its only copy; a
+                // Cancel during the write took the question back. Both run on Main, so nothing lands
+                // between the read and the clear. A file that also waits keeps waiting, so the prompt
+                // asks for it next.
+                val waiting = takePendingSharedText()
+                val uri = _pendingOpenUri.value
+                when {
+                    waiting != null -> {
+                        // The note is written whatever the text's open does next (a keystroke during
+                        // the write makes it ask again), so the save says it ended, as saveAndClose does.
+                        if (wrote) _fileLoadState.value = FileLoadState.SaveSuccess
+                        // IF_CLEAN: a keystroke during the save asks again.
+                        openPendingSharedText(waiting.first, waiting.second, ReplacePolicy.IF_CLEAN)
+                    }
+                    uri != null -> {
+                        _pendingOpenUri.value = null
+                        open(
+                            uri,
+                            ReplacePolicy.IF_CLEAN,
+                            handOver = pendingOpenHandsOver,
+                            inEditor = pendingOpenInEditor,
+                        )
+                    }
+                    wrote -> _fileLoadState.value = FileLoadState.SaveSuccess // cancelled during the write
+                }
             }
         }
     }
@@ -1127,6 +1422,8 @@ constructor(
         // so the fix is that the close cannot happen, not that the report is hidden. Checked
         // before the claim, so a refused close takes no claim at all.
         if (_writeInFlight.value) return
+        // Thrown away by the user, even if it was to be kept when a file still loading takes its place.
+        if (policy == ReplacePolicy.DISCARD) slot.document.value?.draftKey?.let(draftKeeper::takeBack)
         val claim = slot.claim()
         when (slot.publishClose(claim, policy)) {
             PublishOutcome.PUBLISHED -> onClosed(claim)
@@ -1137,6 +1434,7 @@ constructor(
 
     /** After a close published: nothing is loading any more, and the pointer is cleared. */
     private fun onClosed(claim: Claim) {
+        dropRecoveryOffer()
         // S8-A115: once closed, a later open of the same file from our own app keeps our own Back.
         _handedOverUri.value = null
         _handedOverText.value = false
@@ -1173,9 +1471,11 @@ constructor(
                 val target = doc.uri ?: return@withWriteClaim
                 // NEW-12: not written, so not closed — the document stays open and dirty.
                 if (refuseNotUtf8(doc)) return@withWriteClaim
-                // Claimed after the early returns (an abandoned claim must not exist) and before the
-                // write suspends, so an open the user starts during the write wins over this close.
+                // Claimed after the early returns that do not suspend, and before the first wait (the
+                // question to the provider, then the write), so an open the user starts during either
+                // wins over this close. A claim left unused by the return below orders nothing.
                 val claim = slot.claim()
+                if (changedJustBeforeSave(doc, target, OverwriteFor.CLOSE, overwriteConfirmed)) return@withWriteClaim
                 _fileLoadState.emit(FileLoadState.Saving)
                 saveTracked(target, contentForDisk(doc))
                     .onSuccess {
@@ -1259,6 +1559,8 @@ constructor(
             if (doc != null && before == ViewMode.EDITOR && mode == ViewMode.READER) {
                 publishCaretReveal(doc, seq, caretBlock)
             }
+            // S8-A179: matches found before an edit point into the old text; the reader would mark those.
+            if (mode == ViewMode.READER && matchesAreStale()) searchFor(_searchQuery.value, afterPause = false) { 0 }
         }
     }
 
@@ -1355,6 +1657,8 @@ constructor(
     /**
      * The reader stopped moving: work out, with no time limit, the line its middle maps to, so the
      * tap on Edit finds it ready. Cancelled by the reader moving again, a switch or another document.
+     * One at a time, and the newest wins: a search still waiting its turn when the reader moves again
+     * never starts.
      * Only a reader still showing, and a document short enough to be worth it ([precomputeMaxChars]);
      * a failure of the search (it is a parse on a worker) changes nothing: the tap searches then.
      */
@@ -1368,9 +1672,11 @@ constructor(
         val point = ReadEditLanding.ReaderPoint(middle.block, middle.fraction)
         if (landing?.matches(doc, renderMode, point) == true) return
         val offset = try {
-            withContext(cpuDispatcher) {
-                val plain = model is ReaderModel.Plain
-                readEditLanding.offsetForBlock(doc.content, plain, point, model.blocks) { isActive }
+            searchingAhead.withLock {
+                withContext(cpuDispatcher) {
+                    val plain = model is ReaderModel.Plain
+                    readEditLanding.offsetForBlock(doc.content, plain, point, model.blocks) { isActive }
+                }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1434,10 +1740,16 @@ constructor(
     fun updatePreviewScroll(anchor: ScrollAnchor) {
         viewModelScope.launch {
             slot.previewScroll.value = anchor
-            // Persist scroll anchor per file.
-            val uri = slot.document.value?.uri ?: return@launch
-            storage.saveScrollPosition(uri, anchor)
+            slot.document.value?.uri?.let { readingPlace.moved(it, anchor) }
         }
+    }
+
+    /** The app is going to the background, where the system may end it: store the reader's place now. */
+    fun writeReadingPlace() = readingPlace.write()
+
+    init {
+        // Closed, or another document came: the place in the one before it is final.
+        viewModelScope.launch { slot.document.map { it?.id }.distinctUntilChanged().collect { readingPlace.write() } }
     }
 
     fun updateEditorScroll(position: Int) {
@@ -1456,14 +1768,19 @@ constructor(
     // still running when the bar closed or the document changed never publishes its matches.
     private var searchJob: Job? = null
 
-    fun updateSearchQuery(query: String) {
+    fun updateSearchQuery(query: String) = searchFor(query, afterPause = true) { 0 } // Focus first match
+
+    /**
+     * Scans for [query] and publishes the matches with [focus]'s pick of them as the current one.
+     * [afterPause]: typing starts one search per key; wait for a pause so a word is one scan (S8-A95).
+     */
+    private fun searchFor(query: String, afterPause: Boolean, focus: (SearchMatches) -> Int) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _searchQuery.emit(query)
             if (query.isNotEmpty()) {
-                // S8-A95: typing starts one search per key; wait for a pause so a word is one scan.
                 // Waited off Main, on the scan's own dispatcher, like the scan.
-                withContext(cpuDispatcher) { kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS) }
+                if (afterPause) withContext(cpuDispatcher) { kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS) }
                 val target = searchTarget() ?: return@launch
                 // The scan walks the whole document — run it off the main thread so a large file (or a
                 // common term with thousands of hits) can't freeze the UI / ANR. It walks the reader's own
@@ -1489,13 +1806,21 @@ constructor(
                     _searchOutOfMemory.emit(Unit)
                 }
                 // withContext throws on return once this job is cancelled, so a stale result is never published.
+                searchedContent = target.doc.content
                 _searchMatches.emit(matches)
-                _currentMatchIndex.emit(0) // Focus first match
+                _currentMatchIndex.emit(focus(matches))
             } else {
+                searchedContent = null
                 _searchMatches.emit(SearchMatches.EMPTY)
                 _currentMatchIndex.emit(0)
             }
         }
+    }
+
+    /** Whether the published matches were found in a text that is no longer the document's (S8-A179). */
+    private fun matchesAreStale(): Boolean {
+        val doc = slot.document.value ?: return false
+        return _searchQuery.value.isNotEmpty() && doc.content !== searchedContent
     }
 
     /**
@@ -1588,6 +1913,7 @@ constructor(
     }
 
     fun nextMatch() {
+        if (stepInEditedText(forward = true)) return
         viewModelScope.launch {
             val matches = _searchMatches.value
             if (matches.isEmpty()) return@launch
@@ -1597,6 +1923,7 @@ constructor(
     }
 
     fun previousMatch() {
+        if (stepInEditedText(forward = false)) return
         viewModelScope.launch {
             val matches = _searchMatches.value
             if (matches.isEmpty()) return@launch
@@ -1607,6 +1934,29 @@ constructor(
             }
             _currentMatchIndex.emit(prevIdx)
         }
+    }
+
+    /**
+     * S8-A179: the text was edited since the matches were found, so their positions and their count
+     * are the old text's. Next and Previous search again first, once per tap and not per key, and go
+     * to the match after or before the caret, which is where the user was typing; in the reader, to
+     * the number they would have gone to. False: the matches are current, nothing done.
+     */
+    private fun stepInEditedText(forward: Boolean): Boolean {
+        if (!matchesAreStale()) return false
+        val inEditor = slot.mode.value == ViewMode.EDITOR
+        val caret = slot.editorCursor.value
+        val from = _currentMatchIndex.value
+        searchFor(_searchQuery.value, afterPause = false) { matches ->
+            _matchStep.value++
+            when {
+                matches.isEmpty() -> 0
+                !inEditor -> (if (forward) from + 1 else from - 1).mod(matches.size)
+                forward -> matches.indexOfFirst { it.startIndex >= caret }.coerceAtLeast(0)
+                else -> matches.indexOfLast { it.startIndex < caret }.let { if (it < 0) matches.size - 1 else it }
+            }
+        }
+        return true
     }
 
     /** Get the character offset of the currently selected search match (for editor navigation). */
@@ -1632,6 +1982,7 @@ constructor(
         // Exiting search clears its state. The preview observes the now-empty
         // matches and re-binds without highlight spans — no stale highlights linger.
         _searchQuery.emit("")
+        searchedContent = null
         _searchMatches.emit(SearchMatches.EMPTY)
         _currentMatchIndex.emit(0)
     }
@@ -1734,7 +2085,7 @@ constructor(
                 // safe half of that contract — a wrong guess would write the user's text somewhere they
                 // did not choose (Safeguard 1).
                 val target = doc.uri ?: return@withWriteClaim
-                if (refuseNotUtf8(doc)) return@withWriteClaim
+                if (mustNotWrite(doc, target, OverwriteFor.SAVE, overwriteConfirmed)) return@withWriteClaim
 
                 _fileLoadState.emit(FileLoadState.Saving)
 
@@ -1769,12 +2120,18 @@ constructor(
      * in memory (a zero-byte created file may remain at the picked location — acceptable, no data
      * loss). [takePersistableUriPermission] is best-effort — a CreateDocument URI is already
      * SAF-persisted, so a failure must NOT abort the write (its Result is intentionally ignored).
+     *
+     * [askedFor] is the [Document.draftKey] of the document the picker was opened for. Android can end
+     * the app behind the picker, and the answer then reaches a new start where that document is not on
+     * screen (S8-A178): its kept text is written instead ([savedFromDraft]), or, with none kept, the
+     * picked file goes and the user is told ([giveUpPick]). Another document is never written there.
      */
-    fun saveActiveDocumentAs(targetUri: Uri) {
+    fun saveActiveDocumentAs(targetUri: Uri, askedFor: Uri? = null) {
         viewModelScope.launch {
+            if (askedFor != null) awaitReopening(askedFor)
             // Reuse the concurrent-save guard: never start a Save-As while a save is in flight.
             withWriteClaim {
-                val doc = slot.document.value ?: return@withWriteClaim
+                val doc = documentToSaveAs(targetUri, askedFor) ?: return@withWriteClaim
                 // M-147: the identity of the document whose bytes we are about to write. Compared
                 // before the stamp below, because the slot can change while the write is suspended.
                 val savedId = doc.id
@@ -1815,6 +2172,8 @@ constructor(
                             transient = !repository.hasPersistedWritePermission(targetUri),
                         )
 
+                        if (adopted) checkAdoptedFile(savedId, targetUri)
+
                         // ALWAYS: the bytes reached disk. A failure report would be false, and
                         // would invite a retry that writes a SECOND stray file.
                         _fileLoadState.emit(FileLoadState.SaveSuccess)
@@ -1842,6 +2201,58 @@ constructor(
                         _fileLoadState.emit(FileLoadState.SaveError(error.message ?: "Unknown error"))
                     }
             }
+        }
+    }
+
+    /**
+     * A Save As answered after a restart of the app, for a file with no unsaved text: nothing is kept for
+     * it, but the startup restore may still be reopening it. Waited for before the write claim is taken,
+     * because the read cannot be interrupted and the claim would lock whatever the user opens meanwhile.
+     */
+    private suspend fun awaitReopening(askedFor: Uri) {
+        val mayReopen = slot.document.value?.draftKey != askedFor && !NewNoteDraft.isOne(askedFor)
+        if (mayReopen && drafts.read(askedFor) == null) restoreJob.join()
+    }
+
+    /** The document [saveActiveDocumentAs] writes, or null when the answer was already dealt with. */
+    private suspend fun documentToSaveAs(targetUri: Uri, askedFor: Uri?): Document? {
+        if (askedFor != null && savedFromDraft(targetUri, askedFor)) return null
+        val doc = slot.document.value?.takeIf { askedFor == null || it.draftKey == askedFor }
+        if (doc == null) giveUpPick(targetUri)
+        return doc
+    }
+
+    /**
+     * The Save As for [askedFor] was answered after a restart of the app: write its kept text to
+     * [targetUri] and open that file, as the Save As would have left it. The draft goes only once the
+     * file is written. False when [askedFor] is on screen as the user left it, or nothing is kept.
+     */
+    private suspend fun savedFromDraft(targetUri: Uri, askedFor: Uri): Boolean {
+        // A draft not yet answered for is one this start found: the document on screen is the file's own text.
+        if (slot.document.value?.draftKey == askedFor && draftLookUp.value == null) return false
+        val draft = drafts.read(askedFor) ?: return false
+        val written = writeDraftCopy(draft, targetUri) {
+            waitingNotes.answered(askedFor)
+            if (draftLookUp.value?.uri == askedFor) {
+                draftKeeper.answered(askedFor)
+                dropRecoveryOffer()
+            }
+        }
+        if (written) open(targetUri, ReplacePolicy.IF_CLEAN, inEditor = true)
+        return true
+    }
+
+    /**
+     * A picked file that nothing will be written to: remove it if it is the empty one the picker made,
+     * and say that nothing was saved. Said after the startup restore, whose own outcome would cover it.
+     */
+    private fun giveUpPick(targetUri: Uri) {
+        viewModelScope.launch {
+            if (repository.isNewEmptyFile(targetUri)) {
+                withContext(Dispatchers.IO) { pdfExporter.deleteUnusedFile(targetUri) }
+            }
+            restoreJob.join()
+            _fileLoadState.emit(FileLoadState.SaveError("the text to save is no longer open"))
         }
     }
 
@@ -1896,6 +2307,7 @@ constructor(
                     if (!grantedBefore) repository.releasePersistableUriPermission(pickedUri)
                     return@withWriteClaim
                 }
+                checkAdoptedFile(openedId, pickedUri)
                 applyDerivedRenderMode(openedId, pickedUri, displayName)
                 refreshActiveSearch()
                 storage.saveLastFileUri(pickedUri)
@@ -1936,6 +2348,11 @@ constructor(
     fun evaluateStrandedSlotsOnStart(openingFileFromIntent: Boolean) {
         if (strandedStartEvaluated) return
         strandedStartEvaluated = true
+        // S8-A178: after the startup restore, so its file and that file's own question come first.
+        viewModelScope.launch {
+            restoreJob.join()
+            waitingNotes.load()
+        }
         viewModelScope.launch {
             val slots = repository.strandedSlots().getOrDefault(emptyList())
             _strandedSlots.value = slots
@@ -1965,7 +2382,8 @@ constructor(
      * document and the one being offered are excluded: the user is already looking at those.
      */
     private suspend fun findOrphanDrafts(): List<OrphanDraft> {
-        val orphans = drafts.list().filter { isOrphan(it.uri) }
+        // A note that never had a file is not one whose file is gone: [newNoteOffer] asks about it.
+        val orphans = drafts.list().filter { !NewNoteDraft.isOne(it.uri) && isOrphan(it.uri) }
         if (orphans.isEmpty()) return emptyList()
         val known = storage.recentFiles.first().associate { it.uri to it.displayName }
         return orphans.map { OrphanDraft(it.uri, known[it.uri] ?: nameFromUri(it.uri), it.savedAt) }
@@ -1986,11 +2404,43 @@ constructor(
     /** Save an orphan draft's text as a copy at [targetUri]; the draft is removed only once that succeeded. */
     fun saveOrphanDraftAsCopy(targetUri: Uri, draftUri: Uri) {
         viewModelScope.launch {
+            // Under the write claim, which takes the question away: Restore during the write would put the
+            // note back on screen just before its draft is removed.
+            if (NewNoteDraft.isOne(draftUri)) {
+                return@launch withWriteClaim { saveNewNoteAsCopy(targetUri, draftUri) }
+            }
             // A stale row (its file opens again) is left alone: the draft is offered when that file is reopened.
             if (isOrphan(draftUri)) {
                 drafts.read(draftUri)?.let { writeDraftCopy(it, targetUri) { forgetOrphanFile(draftUri) } }
             }
             refreshStrandedSlots()
+        }
+    }
+
+    /** [newNoteOffer]'s Save a copy. By address, not by offer, so it also works after a restart behind the picker. */
+    private suspend fun saveNewNoteAsCopy(targetUri: Uri, address: Uri) {
+        val draft = drafts.read(address) ?: return giveUpPick(targetUri)
+        writeDraftCopy(draft, targetUri) { waitingNotes.answered(address) }
+    }
+
+    /** [newNoteOffer]'s Restore: opens the text as the new, unsaved note it was. Its draft stays until it is saved. */
+    fun restoreNewNote(offer: RecoveryOffer) {
+        viewModelScope.launch {
+            val draft = drafts.read(offer.uri)
+            if (draft == null) {
+                _fileLoadState.emit(FileLoadState.Error("the kept note cannot be read"))
+            } else {
+                draftKeeper.takeBack(offer.uri)
+                newDocument(draft.text, shared = false, address = offer.uri, restored = true)
+            }
+        }
+    }
+
+    /** [newNoteOffer]'s Discard. */
+    fun discardNewNote(offer: RecoveryOffer) {
+        viewModelScope.launch {
+            drafts.delete(offer.uri)
+            waitingNotes.answered(offer.uri)
         }
     }
 
@@ -2064,25 +2514,51 @@ constructor(
      */
     private fun checkForStoredDraft(doc: Document) {
         val uri = doc.uri ?: return
-        // An offer for another file is dropped with the file; its draft stays stored, offered again on reopening.
-        _recoveryOffer.value?.takeIf { it.uri != uri }?.let {
-            _recoveryOffer.value = null
-            draftKeeper.release(it.uri)
-        }
+        // An offer made before this load is out of date, for this file too (S8-A168, F-16): it is looked up afresh.
+        dropRecoveryOffer()
         draftKeeper.hold(uri)
+        val lookUp = DraftLookUp(uri).also { draftLookUp.value = it }
         viewModelScope.launch {
+            var lookedUp = true
             val offer = try {
                 draftKeeper.offerFor(uri, doc.displayName, doc.content)
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 android.util.Log.w("MarkdownViewModel", "could not look for a stored draft", e)
+                lookedUp = false
                 null
             }
-            // The file may have been replaced while the draft was read: no offer is shown for a file no longer open.
-            val stillOpen = slot.document.value?.uri == uri
-            if (offer == null || !stillOpen) draftKeeper.release(uri) else _recoveryOffer.value = offer
+            // The document went, moved to another file or was loaded again while the draft was read:
+            // no offer for it, and the hold is no longer this look-up's to give up.
+            if (draftLookUp.value !== lookUp) return@launch
+            if (offer != null) {
+                _recoveryOffer.value = offer
+                return@launch
+            }
+            // Nothing stored to answer (S8-A170). A draft that could not be read stays unanswered.
+            if (lookedUp) draftKeeper.answered(uri)
+            dropRecoveryOffer()
         }
+    }
+
+    /**
+     * End the offer, the look-up behind it and the hold, together: the user has decided, or the document
+     * it was made for was closed, replaced, loaded again or moved to another file. Drafts for that file
+     * are written again. This removes no stored draft; one still there is offered on the next open.
+     */
+    private fun dropRecoveryOffer() {
+        val lookUp = draftLookUp.value ?: return
+        draftLookUp.value = null
+        _recoveryOffer.value = null
+        draftKeeper.release(lookUp.uri)
+    }
+
+    /** The user's answer to [offer] is carried out. A later look-up may have replaced it meanwhile. */
+    private fun settled(offer: RecoveryOffer) {
+        if (_recoveryOffer.value !== offer) return
+        draftKeeper.answered(offer.uri)
+        dropRecoveryOffer()
     }
 
     /** Whether the file a stored draft belongs to is no longer what the draft was typed on (or cannot be told). */
@@ -2104,8 +2580,7 @@ constructor(
                 slot.updateContent(doc.id, draft.text)
                 setMode(ViewMode.EDITOR)
             }
-            _recoveryOffer.value = null
-            draftKeeper.release(offer.uri)
+            settled(offer)
         }
     }
 
@@ -2114,8 +2589,7 @@ constructor(
         val offer = _recoveryOffer.value ?: return
         viewModelScope.launch {
             drafts.delete(offer.uri)
-            _recoveryOffer.value = null
-            draftKeeper.release(offer.uri)
+            settled(offer)
         }
     }
 
@@ -2124,32 +2598,34 @@ constructor(
      * the file had, through the crash-safe save. The draft is removed only once that has succeeded.
      */
     fun saveDraftAsCopy(targetUri: Uri) {
-        val offer = _recoveryOffer.value ?: return
+        // No question open: the app was restarted behind the picker, and asks it again (S8-A178).
+        val offer = _recoveryOffer.value ?: return giveUpPick(targetUri)
         viewModelScope.launch {
             val draft = drafts.read(offer.uri) ?: return@launch
-            writeDraftCopy(draft, targetUri) {
-                _recoveryOffer.value = null
-                draftKeeper.release(offer.uri)
-            }
+            writeDraftCopy(draft, targetUri) { settled(offer) }
         }
     }
 
     /**
      * Write [draft]'s text to [targetUri] with the line ending its file had, through the crash-safe
      * save, and remove the draft only once that has succeeded ([onSaved] runs then, before the outcome
-     * is published). A refused or failed write leaves the draft where it was.
+     * is published). A refused or failed write leaves the draft where it was. True: written.
      */
-    private suspend fun writeDraftCopy(draft: Draft, targetUri: Uri, onSaved: suspend () -> Unit) {
+    private suspend fun writeDraftCopy(draft: Draft, targetUri: Uri, onSaved: suspend () -> Unit): Boolean {
         // NEW-12: the picker can hand back an existing file, and one that is not UTF-8 is never written over.
-        if (!repository.readsAsUtf8(targetUri)) return refusePickNewFile()
+        if (!repository.readsAsUtf8(targetUri)) {
+            refusePickNewFile()
+            return false
+        }
         repository.takePersistableUriPermission(targetUri) // best-effort; result intentionally ignored
-        saveTracked(targetUri, applyLineEnding(draft.text, draft.lineEnding))
+        return saveTracked(targetUri, applyLineEnding(draft.text, draft.lineEnding))
             .onSuccess {
                 drafts.delete(draft.uri)
                 onSaved()
                 _fileLoadState.emit(FileLoadState.SaveSuccess)
             }
             .onFailure { error -> _fileLoadState.emit(FileLoadState.SaveError(error.message ?: "Unknown error")) }
+            .isSuccess
     }
 
     /** The app is going to the background, where the system may end it: write the draft now. */
@@ -2158,10 +2634,11 @@ constructor(
     // ── S8-A46: the file changed outside the app soon after it was opened ──────────────────────
     // A save over the file the banner warned about is the user's answer to it: the banner goes.
     private suspend fun saveTracked(uri: Uri, content: String): Result<Unit> =
-        changeCheck.saving { repository.saveFile(uri, content) }.also {
+        changeCheck.saving(uri) { repository.saveFile(uri, content) }.also {
             if (it.isSuccess && checkedDocument?.second == uri) {
                 _changedOutside.value = false
                 _otherVersion.value = false
+                _keptMine.value = false
             }
         }
 
@@ -2186,6 +2663,19 @@ constructor(
         }
     }
 
+    /**
+     * S8-A168 (F-15): the open document has just moved to [uri] (Save-As, Allow editing), which ended
+     * the check of its old file: the new one is checked from here on. Its text is what is on screen or
+     * was just written, so there is no size to compare. A draft offered for the old file is not this one's.
+     */
+    private fun checkAdoptedFile(document: DocumentId, uri: Uri) {
+        dropRecoveryOffer()
+        endChangeCheck()
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
+        checkedDocument = document to uri
+        watchForChange(uri)
+    }
+
     private fun watchForChange(uri: Uri, resume: Boolean = false, readSize: suspend () -> Long? = { null }) {
         changeCheckJob?.cancel()
         changeCheckJob = null
@@ -2201,14 +2691,15 @@ constructor(
 
     /**
      * With no unsaved edits the file is read again by itself, at the reading position, and the small
-     * notice says so. With edits, or while a save holds the claim, the banner asks instead: text the
-     * user typed is never replaced without asking.
+     * notice says so. With edits, with a version the user chose to keep ([keptMine]), or while a save
+     * holds the claim, the banner asks instead: the user's text is never replaced without asking.
      */
     private fun onChangedOutside(uri: Uri) {
         _otherVersion.value = true
         watchForChange(uri) // goes on from the version now on disk, whatever happens next
         val doc = slot.document.value
-        if (doc != null && !doc.dirty && !_writeInFlight.value) {
+        val keepsOwnText = doc?.dirty == true || _keptMine.value
+        if (doc != null && !keepsOwnText && !_writeInFlight.value) {
             _updatedOutside.value = false
             reload(discardEdits = false, byItself = true)
         } else {
@@ -2224,6 +2715,7 @@ constructor(
         _updatedOutside.value = false
         _goneOutside.value = false
         _otherVersion.value = false
+        _keptMine.value = false
         _overwriteQuestion.value = null
     }
 
@@ -2252,6 +2744,37 @@ constructor(
         _overwriteQuestion.value = save.takeIf { asks }
         return asks
     }
+
+    /**
+     * S8-A179: the provider is asked once more, with a short limit, just before an in-place Save
+     * writes: a change the 5 s check has not seen yet (or has not been answered about since the app
+     * came back) raises the same question. True: nothing is written, the question is up, and the
+     * change is taken in as when the check itself sees one. Called while the save holds the write
+     * claim, so that never reloads the file.
+     */
+    private suspend fun changedJustBeforeSave(
+        doc: Document,
+        uri: Uri,
+        save: OverwriteFor,
+        confirmed: Boolean,
+    ): Boolean {
+        if (confirmed || checkedDocument?.second != uri) return false
+        val changed = changeCheck.changedBeforeSave(uri, viewModelScope)
+        // The answer may come after the document was closed or another one took its place. Nothing
+        // is written then, whatever the answer: the save was for the document that was on screen
+        // (the line ending kept for a write is the one of the document on screen now), and there
+        // is no one left to ask.
+        if (slot.document.value?.id != doc.id) return true
+        if (changed) {
+            onChangedOutside(uri)
+            _overwriteQuestion.value = save
+        }
+        return changed
+    }
+
+    /** What stops an in-place save before it writes: [refuseNotUtf8], then [changedJustBeforeSave]. */
+    private suspend fun mustNotWrite(doc: Document, uri: Uri, save: OverwriteFor, confirmed: Boolean): Boolean =
+        refuseNotUtf8(doc) || changedJustBeforeSave(doc, uri, save, confirmed)
 
     /** The overwrite question was answered Cancel or Save a copy: nothing is written in place. */
     fun dismissOverwriteQuestion() {
@@ -2301,6 +2824,7 @@ constructor(
      */
     fun keepMyVersion() {
         _changedOutside.value = false
+        _keptMine.value = _otherVersion.value
     }
 
     override fun onCleared() {
@@ -2331,20 +2855,56 @@ constructor(
      * Always EDITOR regardless of the M-90 setting: a blank reader renders nothing, so opening
      * this in the reader would show an empty screen with no hint that anything happened.
      *
-     * Nothing is persisted — no last-file URI, no recents entry. Both are keyed by URI, and a
-     * document with no file has no business appearing in a list of files you can reopen.
+     * No last-file URI and no recents entry are written. Both are keyed by URI, and a document with no
+     * file has no business appearing in a list of files you can reopen. Its text is kept as a draft from
+     * the first keystroke on, so it is not lost when the app ends (S8-A178).
      */
-    fun newDocument() = newDocument(text = "", shared = false)
+    fun newDocument() {
+        newDocument(text = "", shared = false)
+    }
 
     /**
      * S8-A115: text shared from another app (ACTION_SEND with EXTRA_TEXT and no stream) opens as a
      * new, unsaved document holding it — marked dirty, so closing it asks before the text is lost.
      */
-    fun newDocumentFromSharedText(text: String) = newDocument(text, shared = true)
+    fun newDocumentFromSharedText(text: String) {
+        // While the Save/Discard question is open the text waits with it, even over a note that is
+        // clean by now (Save As answered the first half): opening it behind the dialog would leave it
+        // to the next Discard (S8-A176).
+        if (_pendingSharedText.value != null || _pendingOpenUri.value != null) {
+            queueSharedText(text, waitingNotes.newAddress())
+        } else {
+            newDocument(text, shared = true)
+        }
+    }
 
-    /** [shared]: the text came from another app, so Back returns there once the document is published. */
-    private fun newDocument(text: String, shared: Boolean) {
-        viewModelScope.launch {
+    /**
+     * S8-A176: a second share is added to the waiting text after a blank line, never put in its place.
+     * S8-A178: what waits is stored at once, under [address] unless some text waits already.
+     */
+    private fun queueSharedText(text: String, address: Uri) {
+        val waiting = _pendingSharedText.value
+        val all = if (waiting == null) text else "$waiting\n\n$text"
+        val storedAs = pendingSharedAddress?.takeIf { waiting != null } ?: address
+        pendingSharedAddress = storedAs
+        _pendingSharedText.value = all
+        waitingNotes.keepCopy(storedAs, all)
+    }
+
+    /**
+     * [shared]: the text came from another app, so Back returns there once the document is published.
+     * Shared text refused by a note with unsaved edits waits behind the Save/Discard prompt
+     * ([pendingSharedText], S8-A176); [policy] is [ReplacePolicy.DISCARD] only once Discard answered it.
+     * [address]: where its draft is kept (S8-A178). [restored]: it is a kept note that comes back.
+     */
+    private fun newDocument(
+        text: String,
+        shared: Boolean,
+        policy: ReplacePolicy = ReplacePolicy.IF_CLEAN,
+        address: Uri = waitingNotes.newAddress(),
+        restored: Boolean = false,
+    ): Job {
+        return viewModelScope.launch {
             // Claimed BEFORE anything can suspend, so a startup restore that is still reading its
             // file claimed earlier and loses the slot, however the two finish (M-109: the restore
             // used to publish over the new document and discard what the user had typed).
@@ -2365,6 +2925,7 @@ constructor(
                     content = text,
                     dirty = text.isNotEmpty(),
                     displayName = NEW_DOCUMENT_NAME,
+                    newNoteDraft = address,
                 ),
                 lineEnding = "LF",
                 transient = false,
@@ -2378,12 +2939,22 @@ constructor(
             )
             // IF_CLEAN: a dirty document already open (shared text arriving over the user's own
             // unsaved note) is kept, and so is its hand-over: the flag is set only once this publishes.
-            if (slot.publish(claim, publication, ReplacePolicy.IF_CLEAN) == PublishOutcome.PUBLISHED) {
-                _handedOverText.value = shared
-                loadingClaim = null // a load still running for the restore no longer owns the screen
-                _fileLoadState.value = FileLoadState.Success
-                // M-177: Create counts as an open.
-                storage.incrementDocumentsOpened()
+            when (slot.publish(claim, publication, policy)) {
+                PublishOutcome.PUBLISHED -> {
+                    dropRecoveryOffer()
+                    _handedOverText.value = shared
+                    loadingClaim = null // a load still running for the restore no longer owns the screen
+                    _fileLoadState.value = FileLoadState.Success
+                    if (restored) waitingNotes.answered(address)
+                    // M-177: Create counts as an open. A note that comes back was counted when it was made.
+                    if (!restored) storage.incrementDocumentsOpened()
+                }
+                // S8-A176 (F-17): the Activity has consumed the share, so this is the text's only
+                // copy. It waits for Save / Discard; a second share is added to it, never put in
+                // its place, and a file that waits keeps waiting behind it.
+                PublishOutcome.REFUSED_DIRTY -> if (shared) queueSharedText(text, address)
+                // Nothing suspends between this claim and its publish, so a later open cannot win.
+                PublishOutcome.SUPERSEDED -> Unit
             }
         }
     }
@@ -2404,6 +2975,10 @@ constructor(
         viewModelScope.launch { storage.setWrapCodeLines(enabled) }
     }
 
+    fun setCodeLigatures(enabled: Boolean) {
+        viewModelScope.launch { storage.setCodeLigatures(enabled) }
+    }
+
     fun setFullScreenReading(enabled: Boolean) {
         viewModelScope.launch { storage.setFullScreenReading(enabled) }
     }
@@ -2420,6 +2995,14 @@ constructor(
 
     fun setPdfColors(colors: PdfColors) {
         viewModelScope.launch { storage.setPdfColors(colors) }
+    }
+
+    fun setPdfMargins(margins: PdfMargins) {
+        viewModelScope.launch { storage.setPdfMargins(margins) }
+    }
+
+    fun setStartTab(tab: StartTab) {
+        viewModelScope.launch { storage.setStartTab(tab) }
     }
 
     fun setReadingWidth(width: ReadingWidth) {
@@ -2536,42 +3119,61 @@ constructor(
     /**
      * Export the current preview to a PDF via SAF Uri (Dispatchers.IO).
      * Updates exportState with progress/error. Safeguard: atomic write (no partial files).
+     * One at a time (S8-A168, F-08): the exporter holds one layout, so an export asked for while
+     * another runs is dropped.
      *
      * @param uri The SAF CREATE_DOCUMENT Uri selected by the user
      * @param systemDark Whether the system is dark now, for a PDF that matches a Follow system theme
      */
     fun exportPdf(uri: Uri, systemDark: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val markdownContent = slot.document.value?.content
-            if (markdownContent == null) {
-                _exportState.value = ExportState.Error("No file open")
-                return@launch
+        val running = exportingTo.getAndUpdate { it ?: uri }
+        if (running != null) {
+            // The picker has already made this one's empty file. Never a file an export is writing.
+            if (running != uri) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val unused = repository.isNewEmptyFile(uri) && exportingTo.get() != uri
+                    if (unused) pdfExporter.deleteUnusedFile(uri)
+                }
             }
-            _exportState.value = ExportState.InProgress()
-            // A failed export (large/odd content, write error) must surface an error,
-            // never crash. The atomic write deletes the partial file on failure.
-            runCatching {
-                // Read from storage, not the StateFlows: they hold their defaults until the first load lands.
-                pdfExporter.exportToUri(
-                    markdownContent,
-                    previewFontScale.value,
-                    uri,
-                    slot.renderMode.value,
-                    storage.pdfColors.first(),
-                    effectiveTheme(
-                        storage.themeMode.first(),
-                        storage.followSystemTheme.first(),
-                        storage.nightTheme.first(),
-                        systemDark,
-                    ),
-                    // The note's own address, so its relative pictures resolve whichever mode is on screen.
-                    slot.document.value?.uri,
-                )
-            }.onSuccess {
-                _exportState.value = ExportState.Success()
-            }.onFailure { e ->
-                _exportState.value = ExportState.Error(e.message ?: "Unknown error")
-            }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) { runExport(uri, systemDark) }
+            .invokeOnCompletion { exportingTo.set(null) }
+    }
+
+    private suspend fun runExport(uri: Uri, systemDark: Boolean) {
+        val markdownContent = slot.document.value?.content
+        if (markdownContent == null) {
+            _exportState.value = ExportState.Error("No file open")
+            return
+        }
+        _exportState.value = ExportState.InProgress()
+        // A failed export (large/odd content, write error) must surface an error,
+        // never crash. The atomic write deletes the partial file on failure.
+        runCatching {
+            // Read from storage, not the StateFlows: they hold their defaults until the first load lands.
+            pdfExporter.exportToUri(
+                markdownContent,
+                previewFontScale.value,
+                uri,
+                slot.renderMode.value,
+                storage.pdfColors.first(),
+                effectiveTheme(
+                    storage.themeMode.first(),
+                    storage.followSystemTheme.first(),
+                    storage.nightTheme.first(),
+                    systemDark,
+                ),
+                // The note's own address, so its relative pictures resolve whichever mode is on screen.
+                slot.document.value?.uri,
+                storage.pdfMargins.first(),
+                // The PDF prints its code in JetBrains Mono whatever the font set (S8-A176), so the stored choice.
+                storage.codeLigatures.first(),
+            )
+        }.onSuccess {
+            _exportState.value = ExportState.Success()
+        }.onFailure { e ->
+            _exportState.value = ExportState.Error(e.message ?: "Unknown error")
         }
     }
 
@@ -2627,6 +3229,11 @@ constructor(
         fun provideFactory(container: com.pilcrowmd.di.AppContainer): androidx.lifecycle.ViewModelProvider.Factory {
             return object : androidx.lifecycle.ViewModelProvider.Factory {
                 override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                    val readerModel = PrepareReaderModelUseCase(
+                        parse = container.markwonRenderer::parseForReader,
+                        headings = container.parseMarkdownHeadingsUseCase,
+                        inlineText = container.markwonRenderer::readerInlineText,
+                    )
                     @Suppress("UNCHECKED_CAST")
                     return MarkdownViewModel(
                         repository = container.fileRepository,
@@ -2638,10 +3245,14 @@ constructor(
                         drafts = container.draftRepository,
                         changeCheck = OpenFileChangeCheck(container.notesFolderRepository::noteAnswer),
                         appLanguageStore = container.appLanguageStore,
-                        prepareReaderModel = PrepareReaderModelUseCase(
+                        folderChanges = container.notesFolderRepository.folders,
+                        favorites = container.favoritesStore,
+                        prepareReaderModel = readerModel,
+                        countStats = CountDocumentStatsUseCase(
                             parse = container.markwonRenderer::parseForReader,
-                            headings = container.parseMarkdownHeadingsUseCase,
-                            inlineText = container.markwonRenderer::readerInlineText,
+                            showsAsPlain = readerModel::showsAsPlain,
+                            formula = ::readerFormulaSource,
+                            inlineSource = ::calloutTitleSource,
                         ),
                     ) as T
                 }
@@ -2659,6 +3270,9 @@ const val NEW_DOCUMENT_NAME = "Untitled.md"
 
 /** How long a search query must stay unchanged before it is scanned (S8-A95). */
 private const val SEARCH_DEBOUNCE_MS = 200L
+
+/** A provider that states neither date nor size: such a file is not checked for changes at all. */
+private val NOT_CHECKED = StatsAnswer.Known(DocumentStats(lastModified = null, size = null))
 
 /** Whether [uri] is empty, as a file the picker has just created is. False if it cannot be read. */
 private suspend fun FileRepository.isNewEmptyFile(uri: Uri): Boolean =

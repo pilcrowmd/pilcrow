@@ -8,6 +8,7 @@ import org.commonmark.node.BlockQuote
 import org.commonmark.node.BulletList
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
@@ -26,8 +27,11 @@ class ParagraphSeams internal constructor(
     continuesPrevious: Collection<Node>,
     continuesNext: Collection<Node>,
     separated: Collection<Node> = emptyList(),
+    listDepths: Map<Node, Int> = emptyMap(),
 ) {
     private val separated: MutableSet<Node> = identitySet(separated)
+
+    private val listDepths: MutableMap<Node, Int> = IdentityHashMap(listDepths)
 
     private val continuesPrevious: MutableSet<Node> = identitySet(continuesPrevious)
     private val continuesNext: MutableSet<Node> = identitySet(continuesNext)
@@ -38,6 +42,18 @@ class ParagraphSeams internal constructor(
 
     /** Whether [block] starts after a break between two blocks of its quote (S8-A107): the seam keeps that gap. */
     fun separated(block: Node): Boolean = block in separated
+
+    /**
+     * S8-A167: how many list items a code block lifted out of a list by [NestedFences] sat in, or 0 for
+     * any other block. The reader indents the block's panel by that many list levels.
+     */
+    fun listDepth(block: Node): Int = listDepths[block] ?: 0
+
+    /** [CodeBlockSplitter] cut [whole] into [pieces]: each piece sits as deep in the list as [whole] did. */
+    internal fun inherit(whole: Node, pieces: List<Node>) {
+        val depth = listDepths.remove(whole) ?: return
+        pieces.forEach { listDepths[it] = depth }
+    }
 
     /** [Callouts.transform] swapped [old] for [replacement]: the seams of the one are the other's. */
     internal fun replace(old: Node, replacement: Node, keepSeparated: Boolean = true) {
@@ -140,19 +156,22 @@ object ParagraphSplitter {
         val continuesPrevious = ArrayList<Node>()
         val continuesNext = ArrayList<Node>()
         val separated = ArrayList<Node>()
+        val listDepths = IdentityHashMap<Node, Int>()
         var block = document.firstChild
         while (block != null) {
             val next = block.next
             when (block) {
                 is Paragraph -> splitParagraph(block, inline, continuesPrevious, continuesNext)
-                is BulletList, is OrderedList ->
-                    markSeams(ListSplitter.split(block, inline), continuesPrevious, continuesNext)
+                // S8-A167: a fence in an item becomes a block of its own first; each list piece is then cut to
+                // the budget.
+                is BulletList, is OrderedList -> NestedFences.lift(block, listDepths).filterIsInstance<ListBlock>()
+                    .forEach { markSeams(ListSplitter.split(it, inline), continuesPrevious, continuesNext) }
                 is BlockQuote, is CalloutBlock ->
                     markSeams(QuoteSplitter.split(block, inline, separated), continuesPrevious, continuesNext)
             }
             block = next
         }
-        return ParagraphSeams(continuesPrevious, continuesNext, separated)
+        return ParagraphSeams(continuesPrevious, continuesNext, separated, listDepths)
     }
 
     private fun markSeams(pieces: List<Node>, continuesPrevious: MutableList<Node>, continuesNext: MutableList<Node>) {

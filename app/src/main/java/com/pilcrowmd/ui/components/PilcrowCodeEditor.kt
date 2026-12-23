@@ -8,10 +8,13 @@ import android.graphics.Canvas
 import android.os.Bundle
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import androidx.collection.MutableIntList
 import com.pilcrowmd.domain.editor.VirtualLineBreaks
+import com.pilcrowmd.domain.model.EditorSupport
 import io.github.rosemoe.sora.lang.styling.CodeBlock
 import io.github.rosemoe.sora.text.Content
+import io.github.rosemoe.sora.text.TextUtils
 import io.github.rosemoe.sora.util.LongArrayList
 import io.github.rosemoe.sora.util.MutableInt
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -33,6 +36,9 @@ import io.github.rosemoe.sora.widget.EditorRenderer
  * redo, are left out of a copy, and get no line number: the gutter shows the file's own line number
  * on a line's first display piece only. All of it through Sora's public and protected API, so Sora
  * stays an unmodified library (LGPL-2.1 section 6).
+ *
+ * An accessibility service is given the file's text too, and the text it sets comes back as file text
+ * (S8-A179): see [createAccessibilityNodeInfo] and [performAccessibilityAction].
  */
 @Suppress("TooManyFunctions") // Sora's overrides plus the file/editor maps; one class keeps the invariant in one place
 open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
@@ -72,11 +78,18 @@ open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
      * The file's text: the editor's text without its display breaks. From one `toString` of Sora's text:
      * reading it char by char takes Sora's lock and allocates for every char.
      */
-    fun fileText(): String = breaks.strip(text.toString())
+    open fun fileText(): String = breaks.strip(text.toString())
 
     /** Whether the editor's file text equals [fileText], without building it when the lengths differ. */
     fun holdsFileText(fileText: String): Boolean =
         text.length - breaks.count == fileText.length && fileText() == fileText
+
+    /** The length of [fileText], without building it. */
+    val fileLength: Int get() = text.length - breaks.count
+
+    /** The file text of what the last delete took out: Sora reports it with its display breaks. */
+    protected var deletedFileText: CharSequence = ""
+        private set
 
     fun toFileOffset(editorOffset: Int): Int = breaks.toFile(editorOffset)
 
@@ -101,8 +114,7 @@ open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
         return (start > 0 && breaks.isBreak(start - 1)) || breaks.isBreak(end)
     }
 
-    // Any other replace of the whole text (an accessibility service's ACTION_SET_TEXT) brings plain
-    // file text: no breaks.
+    // Any other replace of the whole text brings plain file text: no breaks.
     override fun setText(text: CharSequence?, reuseContentObject: Boolean, extraArguments: Bundle?) {
         if (!settingFileText) breaks.reset(NO_BREAKS)
         super.setText(text, reuseContentObject, extraArguments)
@@ -131,9 +143,9 @@ open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
         endColumn: Int,
         deletedContent: CharSequence,
     ) {
-        if (breaks.isActive) {
-            breaks.onDelete(content.getCharIndex(startLine, startColumn), deletedContent, replayOf(content))
-        }
+        val start = content.getCharIndex(startLine, startColumn)
+        deletedFileText = if (breaks.count == 0) deletedContent else breaks.stripFrom(deletedContent, start)
+        if (breaks.isActive) breaks.onDelete(start, deletedContent, replayOf(content))
         super.afterDelete(content, startLine, startColumn, endLine, endColumn, deletedContent)
     }
 
@@ -173,18 +185,67 @@ open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
     }
 
     /**
-     * An accessibility service's ACTION_SET_TEXT reaches Sora's `setText`, never [commitText] (M-353),
-     * so its text is folded here, on a copy of the caller's [arguments].
+     * What an accessibility service reads (S8-A179). Sora gives it the editor's text and offsets; with
+     * display breaks those are not the file's, and a service that changes a word and sets the text
+     * back would turn every break into a real newline. So the node holds the file's text and the
+     * selection as file offsets. Sora cuts the text at its `maxAccessibilityTextLength`: a note longer
+     * than that is not offered ACTION_SET_TEXT, because the service never saw its end.
+     */
+    override fun createAccessibilityNodeInfo(): AccessibilityNodeInfo {
+        val info = super.createAccessibilityNodeInfo()
+        val limit = props.maxAccessibilityTextLength
+        if (!isEnabled || limit <= 0) return info
+        if (breaks.count > 0) {
+            // Only as much of the editor text as can hold the first [limit] characters of the file.
+            val head = text.subSequence(0, minOf(text.length.toLong(), limit.toLong() + breaks.count).toInt())
+            info.text = TextUtils.trimToSize(breaks.stripFrom(head, 0), limit).toString()
+            info.setTextSelection(toFileOffset(cursor.left), toFileOffset(cursor.right))
+        }
+        if (fileLength > limit) info.removeAction(AccessibilityAction.ACTION_SET_TEXT)
+        return info
+    }
+
+    /**
+     * An accessibility service's ACTION_SET_TEXT: its text is file text, as the node's is, and goes in
+     * as one edit of the part that differs, so the display breaks elsewhere stay and Undo takes it
+     * back. It never reaches [commitText], so "\r\n" is folded here (M-353). Refused, with the text
+     * kept, on a note longer than the service was given and while the editor takes no edits.
      */
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
-        val text = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
-        if (arguments != null && text != null && action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
-            val folded = Bundle(arguments).apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, foldCrlf(text))
-            }
-            return super.performAccessibilityAction(action, folded)
+        if (action != AccessibilityNodeInfo.ACTION_SET_TEXT) return super.performAccessibilityAction(action, arguments)
+        if (!takesSetText()) return false
+        // An action without its text is refused: only a text that was sent, empty or not, replaces the note.
+        val given = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+            ?: return false
+        replaceFileText(foldCrlf(given).toString())
+        return true
+    }
+
+    /** Whether a set-text may go in: the editor takes edits and the service was given the whole note. */
+    private fun takesSetText(): Boolean {
+        val limit = props.maxAccessibilityTextLength // none: the service was given no text at all
+        val givenWhole = limit > 0 && fileLength <= limit
+        return isEnabled && isEditable && givenWhole
+    }
+
+    private fun replaceFileText(new: String) {
+        val old = fileText()
+        val shared = minOf(old.length, new.length)
+        var prefix = 0
+        while (prefix < shared && old[prefix] == new[prefix]) prefix++
+        var suffix = 0
+        while (suffix < shared - prefix && old[old.length - 1 - suffix] == new[new.length - 1 - suffix]) suffix++
+        // The edit never begins or ends inside a surrogate pair, so the text is whole at every step.
+        if (prefix > 0 && old[prefix - 1].isHighSurrogate()) prefix--
+        if (suffix > 0 && old[old.length - suffix].isLowSurrogate()) suffix--
+        val inserted = new.substring(prefix, new.length - suffix)
+        val end = old.length - suffix
+        when {
+            prefix == end && inserted.isEmpty() -> Unit
+            // A new line too long for the editor has to be cut: the whole text is set again, without Undo.
+            EditorSupport.needsLineBreaks(inserted) -> setFileText(new)
+            else -> text.replace(toEditorOffset(prefix), toEditorOffset(end), inserted)
         }
-        return super.performAccessibilityAction(action, arguments)
     }
 }
 

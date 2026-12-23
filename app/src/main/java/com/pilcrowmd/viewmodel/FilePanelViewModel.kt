@@ -16,6 +16,7 @@ import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoriteSet
 import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.FileAliases
+import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.storage.PanelHintStore
 import com.pilcrowmd.storage.ProviderLabels
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +116,31 @@ class FilePanelViewModel(
         viewModelScope.launch { hints.markSwipeHintShown() }
     }
 
+    private val _tappedButtons = MutableStateFlow<Set<PanelButton>?>(null)
+
+    /** S8-A174: the panel buttons tapped at least once, which need no label any more. Null until the store answers. */
+    val tappedButtons: StateFlow<Set<PanelButton>?> = _tappedButtons.asStateFlow()
+
+    // The taps of this run, kept apart so one made before the store has answered is not lost.
+    private var tappedNow = emptySet<PanelButton>()
+
+    init {
+        viewModelScope.launch {
+            hints.tappedButtons.collect { stored -> _tappedButtons.value = stored + tappedNow }
+        }
+    }
+
+    /**
+     * S8-A174: [button] was tapped. Known here at once, before the write lands, so a panel that shows
+     * again right after the tap already leaves the label out.
+     */
+    fun markButtonTapped(button: PanelButton) {
+        if (button in tappedNow || button in _tappedButtons.value.orEmpty()) return
+        tappedNow += button
+        _tappedButtons.update { it?.plus(button) }
+        viewModelScope.launch { hints.markButtonTapped(button) }
+    }
+
     private val _providerLabels = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** S8-A152: each row's provider name by authority, for a row whose URI does not name its folder. */
@@ -199,7 +225,7 @@ class FilePanelViewModel(
         }
     }
 
-    /** T6: un-star [uri]. The file and its grant are left alone ([FavoritesStore] contract). */
+    /** T6: un-star [uri]. The file is left alone, and its grant too, here: `UnusedGrants` decides about it. */
     fun removeFavorite(uri: Uri) {
         viewModelScope.launch { favoriteWrites.withLock { starredAs(uri).forEach { favoritesStore.remove(it) } } }
     }

@@ -12,8 +12,10 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.pilcrowmd.domain.model.PdfColors
+import com.pilcrowmd.domain.model.PdfMargins
 import com.pilcrowmd.domain.model.ReadingWidth
 import com.pilcrowmd.domain.model.RenderMode
+import com.pilcrowmd.domain.model.StartTab
 import com.pilcrowmd.domain.model.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +106,12 @@ const val PANEL_MAX_RECENTS = 30
 /** The Recent cap for a build: [PANEL_MAX_RECENTS] with the file panel on, [DEFAULT_MAX_RECENTS] without. */
 fun recentCapFor(filePanel: Boolean): Int = if (filePanel) PANEL_MAX_RECENTS else DEFAULT_MAX_RECENTS
 
+/** How many files keep their reading position (S8-A180): the ones read last. */
+const val MAX_SCROLL_POSITIONS = 200
+
+/** Last field of a Recent record whose name is percent-encoded; an older record has a time in that place. */
+private const val ENCODED_NAME = "e"
+
 /**
  * Local DataStore-based preferences manager.
  * Persists: last-opened file URI, line-numbers toggle, and recent files.
@@ -135,6 +143,7 @@ class LocalStorageManager(
     private val editorFontScaleKey = floatPreferencesKey("editor_font_scale")
     private val fontSetIdKey = stringPreferencesKey("font_set_id")
     private val wrapCodeLinesKey = booleanPreferencesKey("wrap_code_lines")
+    private val codeLigaturesKey = booleanPreferencesKey("code_ligatures")
     private val fullScreenReadingKey = booleanPreferencesKey("full_screen_reading")
     private val formattingBarEnabledKey = booleanPreferencesKey("formatting_bar_enabled")
     private val themeModeKey = stringPreferencesKey("theme_mode")
@@ -142,14 +151,16 @@ class LocalStorageManager(
     private val nightThemeKey = stringPreferencesKey("night_theme")
     private val confirmExitKey = booleanPreferencesKey("confirm_exit")
     private val pdfColorsKey = stringPreferencesKey("pdf_colors")
+    private val pdfMarginsKey = stringPreferencesKey("pdf_margins")
+    private val startTabKey = stringPreferencesKey("start_tab")
     private val readingWidthKey = stringPreferencesKey("reading_width")
     private val dismissedImageFoldersKey = stringSetPreferencesKey("dismissed_image_folders")
     private val documentsOpenedKey = intPreferencesKey("documents_opened")
     private val ratingCardDismissedKey = booleanPreferencesKey("rating_card_dismissed")
     private val updateNoteDismissedAtKey = longPreferencesKey("update_note_dismissed_at")
 
-    // Tab separates fields, newline separates records — neither occurs in a content
-    // URI or a typical file display name.
+    // Tab separates fields, newline separates records. Neither occurs in a content URI; a file name
+    // can hold both, so Recent percent-encodes it ([encodeRecents]).
     private val fieldSep = "\t"
     private val recordSep = "\n"
 
@@ -168,9 +179,11 @@ class LocalStorageManager(
         prefs[lineNumbersEnabledKey] ?: true // Default: enabled
     }
 
+    // Distinct (S8-A165, F-06): DataStore emits on every prefs write, a scroll position included;
+    // a list that did not change must not make each collector redo its work.
     override val recentFiles: Flow<List<RecentFile>> = dataStore.data.map { prefs ->
         decodeRecents(prefs[recentFilesKey])
-    }
+    }.distinctUntilChanged()
 
     override val scrollPositions: Flow<Map<Uri, ScrollAnchor>> = dataStore.data.map { prefs ->
         decodeScrollPositions(prefs[scrollPositionsKey])
@@ -198,6 +211,10 @@ class LocalStorageManager(
         prefs[wrapCodeLinesKey] ?: false // Default: OFF — long lines side-scroll (M-134)
     }.distinctUntilChanged()
 
+    override val codeLigatures: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[codeLigaturesKey] ?: true // Default: ON — the code font has always drawn them (GitHub #53)
+    }.distinctUntilChanged()
+
     override val fullScreenReading: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[fullScreenReadingKey] ?: false // Default: OFF (S8-A41)
     }
@@ -209,6 +226,16 @@ class LocalStorageManager(
     override val pdfColors: Flow<PdfColors> = dataStore.data.map { prefs ->
         runCatching { PdfColors.valueOf(prefs[pdfColorsKey].orEmpty()) }
             .getOrDefault(PdfColors.LIGHT_FOR_PRINTING) // unset, corrupt or unknown: the default
+    }
+
+    override val pdfMargins: Flow<PdfMargins> = dataStore.data.map { prefs ->
+        runCatching { PdfMargins.valueOf(prefs[pdfMarginsKey].orEmpty()) }
+            .getOrDefault(PdfMargins.NORMAL) // unset, corrupt or unknown: the default
+    }
+
+    override val startTab: Flow<StartTab> = dataStore.data.map { prefs ->
+        runCatching { StartTab.valueOf(prefs[startTabKey].orEmpty()) }
+            .getOrDefault(StartTab.RECENT) // unset, corrupt or unknown: the default
     }
 
     override val readingWidth: Flow<ReadingWidth> = dataStore.data.map { prefs ->
@@ -299,7 +326,9 @@ class LocalStorageManager(
     override suspend fun saveScrollPosition(uri: Uri, anchor: ScrollAnchor) {
         dataStore.edit { prefs ->
             val current = decodeScrollPositions(prefs[scrollPositionsKey]).toMutableMap()
+            current.remove(uri) // so it goes in last: the map keeps its order, oldest first
             current[uri] = anchor
+            current.keys.take(current.size.minus(MAX_SCROLL_POSITIONS).coerceAtLeast(0)).forEach(current::remove)
             prefs[scrollPositionsKey] = encodeScrollPositions(current)
         }
     }
@@ -360,6 +389,10 @@ class LocalStorageManager(
         dataStore.edit { prefs -> prefs[wrapCodeLinesKey] = enabled }
     }
 
+    override suspend fun setCodeLigatures(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[codeLigaturesKey] = enabled }
+    }
+
     override suspend fun setFullScreenReading(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[fullScreenReadingKey] = enabled }
     }
@@ -370,6 +403,14 @@ class LocalStorageManager(
 
     override suspend fun setPdfColors(colors: PdfColors) {
         dataStore.edit { prefs -> prefs[pdfColorsKey] = colors.name }
+    }
+
+    override suspend fun setPdfMargins(margins: PdfMargins) {
+        dataStore.edit { prefs -> prefs[pdfMarginsKey] = margins.name }
+    }
+
+    override suspend fun setStartTab(tab: StartTab) {
+        dataStore.edit { prefs -> prefs[startTabKey] = tab.name }
     }
 
     override suspend fun setReadingWidth(width: ReadingWidth) {
@@ -421,16 +462,23 @@ class LocalStorageManager(
         dataStore.edit { prefs -> prefs[updateNoteDismissedAtKey] = atMillis }
     }
 
-    private fun encodeRecents(list: List<RecentFile>): String =
-        list.joinToString(recordSep) { "${it.uri}$fieldSep${it.displayName}$fieldSep${it.lastOpened}" }
+    /**
+     * S8-A168 (F-18): uri, percent-encoded name, time, [ENCODED_NAME]. The fourth field tells such a
+     * record from the older three-field one, whose name is stored as it is and may itself hold a `%`.
+     */
+    private fun encodeRecents(list: List<RecentFile>): String = list.joinToString(recordSep) {
+        listOf(it.uri, Uri.encode(it.displayName), it.lastOpened, ENCODED_NAME).joinToString(fieldSep)
+    }
 
     private fun decodeRecents(raw: String?): List<RecentFile> {
         if (raw.isNullOrEmpty()) return emptyList()
         return raw.split(recordSep).mapNotNull { record ->
-            val parts = record.split(fieldSep)
+            val encoded = record.endsWith(fieldSep + ENCODED_NAME)
+            val parts = record.removeSuffix(fieldSep + ENCODED_NAME).split(fieldSep)
             if (parts.size != 3) return@mapNotNull null
             val ts = parts[2].toLongOrNull() ?: return@mapNotNull null
-            RecentFile(uri = Uri.parse(parts[0]), displayName = parts[1], lastOpened = ts)
+            val name = if (encoded) Uri.decode(parts[1]) else parts[1]
+            RecentFile(uri = Uri.parse(parts[0]), displayName = name, lastOpened = ts)
         }
     }
 

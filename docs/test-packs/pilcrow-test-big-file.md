@@ -11,7 +11,7 @@ and memory, not looks. The text is generated and does not mean anything.
 - **Scrolling.** Fling up and down quickly. Scrolling should stay smooth, with no blank areas that
   stay blank.
 - **Jumping.** Use the jump-to-bottom button, then jump back to the top.
-- **Headings drawer.** It lists all 1,508 chapters. Tap one near the end.
+- **Contents.** It lists all 1,508 chapters. Tap one near the end.
 - **Search.** Search for *quartermaster*: the first match is this line, the second is in the
   middle of the file. Search for *zebrafinch*: the second match is on the very last line. Then
   search for *harbour*, which appears thousands of times; the count should arrive without freezing
@@ -19,7 +19,7 @@ and memory, not looks. The text is generated and does not mean anything.
 - **Edit.** Switch to Edit, scroll to the end, type a word, and save. Then reopen the file and
   check your word is there and nothing else changed.
 
-**Known gaps in version 1.1.7** – we know about these, no need to report them:
+**Known gaps in version 1.1.8** – we know about these, no need to report them:
 
 - A Markdown file over 10 million characters opens as plain text, with a notice. This file is
   well below that size.

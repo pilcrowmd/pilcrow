@@ -1,0 +1,7 @@
+- PDF : les tableaux larges s'impriment en entier, les colonnes centrées restent centrées. Nouveau : Marges du PDF.
+- Une nouvelle note jamais enregistrée est gardée si Android ferme l'appli.
+- Statistiques dans le menu ⋮ : mots, caractères, temps de lecture.
+- Les formules écrites avec \( \) et \[ \] sont dessinées.
+- Nouveau : Onglet au démarrage (Récents, Favoris ou Mes dossiers).
+- Mode lecture : tableaux et code en liste, comme ailleurs.
+- Appui long sur une icône : son nom s'affiche.

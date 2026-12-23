@@ -7,6 +7,73 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-23
+
+### Added
+
+- **Statistics.** In the ⋮ menu, in Read and Edit mode: how long the open document is, in words, characters (with and without spaces), paragraphs, lines, headings and reading time. It counts the text as Read mode shows it, so Markdown signs, link addresses and front matter are left out, and it includes unsaved edits. Plain text is counted as written (#51).
+- **Formulas written as `\( … \)` and `\[ … \]`,** as AI chats write them, are drawn in Read mode and the PDF, like `$ … $` and `$$ … $$`. Ordinary escaped brackets such as `\[not a link\]` stay text.
+- **Start tab.** Settings, General: choose which tab of the file panel opens when the app starts, Recent (as before), Favorites or My folders.
+- **PDF margins.** Settings, next to PDF colors: Normal (as before) or Narrow, about half the margin on all four sides, so more text and wider tables fit on each page (#49).
+- **Code ligatures.** Settings, under Edit text size: turn off the joined symbols the code font draws for pairs like `->` and `!=`, so code shows the characters as typed in Edit mode, Read mode and the PDF. On by default; the Book fonts have none (#53).
+- **Long-press an icon to see its name.** Every button that shows only an icon now tells its name on a long press, as Read/Edit did: the top bar, the formatting and search bars, the reader, the file panel, Settings, licenses and notices. The press never triggers the button, and grayed-out buttons answer too (#56).
+
+### Changed
+
+- **Scrolling and typing do less work.** Read mode stores your place when you stop scrolling, not on every step, and typing in a long note is lighter. Your place is kept for the last 200 files you read.
+- **The labels beside the file panel's buttons go away once you know them.** Each label shows until you have tapped its button once; after that a long press shows the name.
+- **A long press on a line's empty space in Read mode selects the nearest word.** Beside the end of a sentence it used to select only the full stop, and at a line break an empty strip. This also works in the indent of a list.
+- **A tapped link opens another app only for web and e-mail addresses.** Links that start with `http://`, `https://` or `mailto:` work as before, now also when written in capitals. Any other kind (phone, SMS, map, or a link into another app) does nothing when tapped. Links to headings, and to notes and files in your folders, are unchanged.
+- **Tapping a file in the file panel (Recent, Favorites or a folder) while another file is still loading does nothing.** In Recent and Favorites it used to open the row's menu or the Remove question. A long press still opens the menu.
+
+### Fixed
+
+- **PDF export prints wide tables whole.** Columns past the right margin used to be missing. Now the wide columns wrap; if that is not enough, the table's text gets smaller, and only then are long words broken. Tables that fit print as before, and Read mode still scrolls wide tables sideways.
+- **Centred table columns print centred in the PDF.** A column marked `:---:` was printed at the left. Left and right columns print as before.
+- **Code blocks in the PDF hold all their text and stay in one piece.** In a list, quote or callout the coloured frame ended before the code did, and a short block could be split over two pages. Now the frame runs to the right edge of the text, long lines wrap inside it, and a block that would be split but fits on one page moves to the next page whole; outside lists and quotes a heading right above it goes along. Longer blocks still run on over the page. Code in a list has the same panel and colours as in Read mode, and a Mermaid diagram there is drawn; a code block that is the first thing in its item, or is in a quote, has a plain frame without the panel. Outside lists, code blocks and the front matter card used to stick out past the text at both sides; they now line up with it.
+- **A table inside a list is drawn as a table** in Read mode and the PDF, set in under its list item. A table that is the first thing in its item, or is in a quote there, looks as before (#49).
+- **Code blocks inside a list look like other code blocks in Read mode,** with the panel, Copy, colours and sideways scrolling, and a Mermaid diagram there is drawn. A code block that is the first thing in its item, or is in a quote there, looks as before.
+- **A new note you never saved is no longer lost when Android closes the app.** Text you typed or shared into a new note is now kept like the unsaved edits of a file, and the next start asks: Restore, Save a copy or Discard (#34).
+- **A wide table opens at its left edge.** After you had moved another table sideways, the next one could open already moved.
+- **Search in Read mode finds every word on the page, also in notes with `$` signs that are not formulas.** Text between two `$$` in different paragraphs, list items or table cells was skipped. The source of a real formula is still not searched. In a numbered list, Next and Previous in Edit mode now select the right letters at a match that comes after a formula.
+- **Search goes to the right row in very long tables.** When the header held the searched word too, Next could stop at the header instead of the row.
+- **Switching between Read and Edit lands on the right place after a paragraph with very many formulas or emoji names.** It was one block off.
+- **Files in My folders and Favorites no longer lose access because many other files were opened over time.** Android keeps only a limited number of file permissions for an app. The app now gives one back when a file is in neither Recent nor Favorites and is not open.
+- **Recent shows at once whether its files can be opened** after a folder is removed from My folders or found again.
+- **Removing a folder from My folders also removes the favorites that opened only through it.** They used to stay in Favorites and could not be opened. A favorite you opened on its own stays. Favorites left behind before this version stay until you remove them (#54).
+- **A note that was deleted or renamed in one of your folders shows as missing** in Recent and Favorites (#55).
+- **Turning the phone while "Undo" shows in the file panel no longer makes the removal final.** On a phone held sideways, "Undo" is now shown at all.
+- **Shared text no longer disappears when you close the "Unsaved changes" question.** It is kept as its own note and offered once the open note is saved or closed.
+- **Choosing a name in the Save dialog after Android closed the app behind it now saves your note** instead of leaving an empty file.
+- **Voice Access and other accessibility tools that replace the whole text no longer add line breaks to long paragraphs or cut long notes.** In a note with a paragraph over 2,000 characters on one line, such an edit put a line break into it every 2,000 characters on the next save, and a note over 100,000 characters came back cut to its start. Now the tool gets the file's own text, its edit can be undone, and a note too long for the tool is left as it is.
+- **Search in Edit mode finds the right letters after you type.** Next and Previous used to select text beside the match once the note had changed, and typing then replaced the wrong letters. They now search again first, from where you are typing.
+- **A save the disk refused is no longer reported as "Saved".** A write error or a full disk at the last step of a save now shows the save as failed and keeps your text for the next start. Storage apps that cannot confirm a write, such as Drive, save as before.
+- **Save asks before writing over a version another app has just saved.** A Save in the few seconds before the app noticed the change used to write over it without the Overwrite question. A file whose storage app did not answer when it was opened is now checked for changes as soon as it answers.
+- **Text shared from another app is no longer lost when the open note has unsaved changes.** It used to be dropped without a word. Now the app asks, as when another app opens a file: Save keeps your note and opens the shared text as a new file, Discard opens it, and tapping outside keeps your note as it is.
+- **A save kept aside because another app had changed the file is no longer written into the file on a later start.** It stays in the recovery list for you to save as a copy or discard, and a save that is tried again no longer adds the same copy to the list each time.
+- **A save that fails as the file is closed now reports the failure and keeps your text for the next start.** Before, with some storage apps, the copy kept for recovery was already gone when the failure was reported.
+- **Unsaved edits kept from an earlier session are no longer removed by Save As or Allow editing** done right after opening the file. They are offered again the next time you open it.
+- **Read mode and PDF export draw code in the code font of your reading font.** Code blocks, inline code and `<code>` or `<kbd>` text now use JetBrains Mono, or IBM Plex Mono with Book, as Edit mode does, instead of the phone's own monospace font. PDF export always uses Classic, so its code is in JetBrains Mono. Signs such as `->` and `!=` are now joined in Read mode and PDF as well (#52).
+- **Edit mode colours bold and italic text up to the closing marker.** With `*` and `**` the colour stopped right after the opening marker (#48).
+- **Very deeply nested notes have more room before they could crash the app** when they open or are exported to PDF on some Android versions.
+- **A new note opens ready to type** also when you first had to save or discard changes in another file.
+- **Live reload goes on after Save a copy and Allow editing.** The app stopped checking the file for changes made by other apps once it had moved to the new file. Saving something else also no longer hides such a change.
+- **Save stays available after Keep mine and Undo,** as long as the file on disk still holds the other app's version.
+- **The offer to restore unsaved edits goes away with its file** when you close the file or start a new one. The edits stay stored and are offered again the next time you open it.
+- **A file with a tab or a line break in its name stays in Recent.**
+- **Pinch to zoom on a tablet keeps your place** when it starts in the margin beside the text.
+- **The highlight on the place you jumped to fades by itself,** also when you do not touch the screen.
+- **A second PDF export started while one is still running is ignored,** so the two can no longer mix.
+- **TalkBack reads the arrows in Open source licenses as buttons.**
+- **A language picked in Settings now shows on Android 8-12 when the app came from Play.** Play installed only the phone's own language, so picking Polski (or any other) left the app in English. All nine languages now come with every install.
+- **No crash when no file picker opens.** On a phone whose Files app is disabled or missing, Open file, Save a copy, Export as PDF and Add folder now say "Can't open the file picker on this device" instead of closing the app. Rate on Play in a work profile that blocks the Play Store opens the web page instead of crashing.
+- **A licence's page in Open source licenses no longer crashes the app** when the phone is turned or the app goes to the background.
+- **Undo on a removed Favorite or Recent row:** if you star the file again or reopen it before the Undo message goes, it stays in the list.
+- **A PDF export that fails no longer leaves an empty file** where you chose to save it.
+- **Smoother scrolling with a long Recent list.** The app no longer asks the system about each recent file's access on every scroll.
+- **TalkBack reads "Save, unsaved changes" in your language,** not in English.
+- **A formula that does not parse is no longer written to the system log;** only its length is.
+
 ## [1.1.7] - 2026-12-20
 
 ### Added
@@ -672,7 +739,8 @@ The first release: the initial v1 feature set.
 - No accounts, analytics, ads, or telemetry. The reading path makes no network requests by default;
   cloud Mermaid rendering is the only optional networked feature and is off by default.
 
-[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.7...HEAD
+[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.8...HEAD
+[1.1.8]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.4...v1.1.5

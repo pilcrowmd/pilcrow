@@ -61,6 +61,13 @@ class CalloutParseSitesTest {
         assertEquals(mapOf("reader" to TITLE, "search" to TITLE, "pdf" to TITLE), titles)
     }
 
+    @Test
+    fun aTitleWithABracketFormulaReadsTheSameAtEverySite() {
+        val titles = firstBlockAtEachSite("> [!NOTE] Price \\(x^2\\)\n> Body\n")
+            .mapValues { (_, block) -> (block as CalloutBlock).paintedTitle(ReaderWords.ENGLISH) }
+        assertEquals(setOf("Price (x^2)"), titles.values.toSet())
+    }
+
     private companion object {
         const val TITLE = "Fieldwork \$x\$ :smile:"
     }

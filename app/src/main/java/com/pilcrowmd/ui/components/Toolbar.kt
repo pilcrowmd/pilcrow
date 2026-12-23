@@ -31,15 +31,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +93,8 @@ fun PilcrowToolbar(
     // Non-null only for .txt documents; the label reflects the mode to switch TO.
     plainToggleLabel: String? = null,
     onTogglePlainView: () -> Unit = {},
+    // S8-A177 (#51): the Statistics dialog for the open document; no menu item when null.
+    onShowStatistics: (() -> Unit)? = null,
     // M-93: present only when a folder grant would show the note's pictures.
     onShowFolderPictures: (() -> Unit)? = null,
     // M-162b: opens the Files screen; no menu item when null.
@@ -208,6 +205,7 @@ fun PilcrowToolbar(
                     enabled = !isSaving,
                     plainToggleLabel = plainToggleLabel,
                     onTogglePlainView = onTogglePlainView,
+                    onShowStatistics = onShowStatistics,
                     onShowFolderPictures = onShowFolderPictures,
                     onOpenFiles = onOpenFiles,
                     onOpenChanged = onMenuOpenChanged,
@@ -256,22 +254,14 @@ private fun PanelAction(panelShown: Boolean, onToggle: (() -> Unit)?) {
  * The single Reader/Editor switch. It shows the action it performs: [Icons.Outlined.EditNote] "Edit"
  * in Read mode, [Icons.AutoMirrored.Outlined.MenuBook] "Read" in Edit mode. A [MODE_BUTTON_WIDTH] by
  * [MODE_BUTTON_HEIGHT] button, so its whole 48 by 48dp touch area lies inside the bar, with a
- * [MODE_ICON_SIZE] accent glyph (10dp clear above and below inside the 48dp row); a long-press tooltip
- * carries the same word for sighted users (TalkBack reads the label).
+ * [MODE_ICON_SIZE] accent glyph (10dp clear above and below inside the 48dp row); a long-press
+ * shows the same word, as on every icon-only button ([ButtonName]).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModeButton(currentMode: ViewMode, onModeSelected: (ViewMode) -> Unit) {
-    val c = mdColors()
     val editing = currentMode == ViewMode.EDITOR
     val label = stringResource(if (editing) R.string.toolbar_read else R.string.toolbar_edit)
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = {
-            PlainTooltip(containerColor = c.secondarySurface, contentColor = c.primaryText) { Text(label) }
-        },
-        state = rememberTooltipState(),
-    ) {
+    ButtonName(label) {
         IconButton(
             onClick = { onModeSelected(if (editing) ViewMode.READER else ViewMode.EDITOR) },
             modifier = Modifier.size(width = MODE_BUTTON_WIDTH, height = MODE_BUTTON_HEIGHT),
@@ -279,7 +269,7 @@ private fun ModeButton(currentMode: ViewMode, onModeSelected: (ViewMode) -> Unit
             Icon(
                 imageVector = if (editing) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.EditNote,
                 contentDescription = label,
-                tint = c.accent,
+                tint = mdColors().accent,
                 modifier = Modifier.size(MODE_ICON_SIZE),
             )
         }
@@ -294,20 +284,23 @@ private fun ModeButton(currentMode: ViewMode, onModeSelected: (ViewMode) -> Unit
 @Composable
 private fun StarAction(starred: Boolean, onToggle: () -> Unit, enabled: Boolean) {
     val c = mdColors()
+    val label = stringResource(R.string.toolbar_favorite)
     val state = stringResource(if (starred) R.string.file_panel_star_on else R.string.file_panel_star_off)
-    IconToggleButton(
-        checked = starred,
-        onCheckedChange = { onToggle() },
-        enabled = enabled,
-        modifier = Modifier.size(42.dp).semantics { stateDescription = state },
-    ) {
-        val tint = if (starred) c.accent else c.primaryText
-        Icon(
-            imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
-            contentDescription = stringResource(R.string.toolbar_favorite),
-            tint = if (enabled) tint else tint.copy(alpha = DISABLED_ACTION_ALPHA),
-            modifier = Modifier.size(22.dp),
-        )
+    ButtonName(label) {
+        IconToggleButton(
+            checked = starred,
+            onCheckedChange = { onToggle() },
+            enabled = enabled,
+            modifier = Modifier.size(42.dp).semantics { stateDescription = state },
+        ) {
+            val tint = if (starred) c.accent else c.primaryText
+            Icon(
+                imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = label,
+                tint = if (enabled) tint else tint.copy(alpha = DISABLED_ACTION_ALPHA),
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -325,17 +318,19 @@ private fun ActionIcon(
     enabled: Boolean = true,
     tint: Color = mdColors().primaryText,
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(42.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) tint else tint.copy(alpha = DISABLED_ACTION_ALPHA),
-            modifier = Modifier.size(22.dp),
-        )
+    ButtonName(contentDescription) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(42.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) tint else tint.copy(alpha = DISABLED_ACTION_ALPHA),
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -350,23 +345,26 @@ private fun ActionIcon(
  */
 @Composable
 private fun PdfExportActionIcon(onClick: () -> Unit, enabled: Boolean = true) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(42.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.ic_pdf_export),
-                contentDescription = stringResource(R.string.toolbar_export_pdf),
-                tint = mdColors().primaryText,
-                modifier = Modifier.size(24.dp),
-            )
-            Image(
-                painter = painterResource(R.drawable.ic_pdf_export_badge),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-            )
+    val label = stringResource(R.string.toolbar_export_pdf)
+    ButtonName(label) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(42.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pdf_export),
+                    contentDescription = label,
+                    tint = mdColors().primaryText,
+                    modifier = Modifier.size(24.dp),
+                )
+                Image(
+                    painter = painterResource(R.drawable.ic_pdf_export_badge),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
@@ -399,6 +397,7 @@ private fun OverflowMenu(
     enabled: Boolean = true,
     plainToggleLabel: String? = null,
     onTogglePlainView: () -> Unit = {},
+    onShowStatistics: (() -> Unit)? = null,
     onShowFolderPictures: (() -> Unit)? = null,
     onOpenFiles: (() -> Unit)? = null,
     onOpenChanged: (Boolean) -> Unit = {},
@@ -413,13 +412,15 @@ private fun OverflowMenu(
     }
     val moreActions = stringResource(R.string.toolbar_more_actions)
     Box {
-        IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.size(42.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.MoreVert,
-                contentDescription = moreActions,
-                tint = mdColors().primaryText,
-                modifier = Modifier.size(22.dp),
-            )
+        ButtonName(moreActions) {
+            IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.size(42.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = moreActions,
+                    tint = mdColors().primaryText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         // M-308: the popup is a window of its own; TalkBack announced it as "Pop-Up Window".
         DropdownMenu(
@@ -441,6 +442,15 @@ private fun OverflowMenu(
                     onClick = {
                         expanded = false
                         onTogglePlainView()
+                    },
+                )
+            }
+            if (onShowStatistics != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.statistics_title)) },
+                    onClick = {
+                        expanded = false
+                        onShowStatistics()
                     },
                 )
             }

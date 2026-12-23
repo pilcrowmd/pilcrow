@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.storage.Favorite
+import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.NotesFolderStore
 import com.pilcrowmd.storage.StoredFolder
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +47,15 @@ class LocalNotesFolderRepositoryTest {
         val watchers = CopyOnWriteArrayList<() -> Unit>()
         val closed = CopyOnWriteArrayList<String>()
         var refuseGrant = false
+        var grantsUnreadable = false
 
-        override fun persistedTrees(): List<Uri> = grants.filterValues {
+        override fun persistedTrees(): List<Uri> = if (grantsUnreadable) {
+            error("system server busy")
+        } else {
+            grantsHeld()
+        }
+
+        private fun grantsHeld(): List<Uri> = grants.filterValues {
             it and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
         }.keys.toList()
 
@@ -57,7 +66,11 @@ class LocalNotesFolderRepositoryTest {
             grants[treeUri] = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         }
 
+        /** Runs before a grant is given back. */
+        var beforeRelease: () -> Unit = {}
+
         override fun releaseTree(treeUri: Uri) {
+            beforeRelease()
             released += treeUri
             grants.remove(treeUri)
         }
@@ -138,12 +151,27 @@ class LocalNotesFolderRepositoryTest {
         }
     }
 
+    /** The starred files, by URI (the real store matches by file; every URI here names another file). */
+    private class MemoryFavorites : FavoritesStore {
+        var writeFails = false
+        override val favorites = MutableStateFlow<List<Favorite>>(emptyList())
+        override suspend fun add(uri: Uri, name: String, addedAt: Long) {
+            favorites.value = listOf(Favorite(uri, name, addedAt)) + favorites.value.filterNot { it.uri == uri }
+        }
+        override suspend fun remove(uri: Uri) {
+            if (writeFails) throw java.io.IOException("disk full")
+            favorites.value = favorites.value.filterNot { it.uri == uri }
+        }
+    }
+
     private val tree = FakeTree()
     private val store = MemoryStore()
+    private val favorites = MemoryFavorites()
     private val repo = LocalNotesFolderRepository(
         tree,
         store,
         ApplicationProvider.getApplicationContext<Context>().resources,
+        favorites,
     )
 
     private fun treeOf(documentId: String, authority: String = STORAGE) =
@@ -291,6 +319,29 @@ class LocalNotesFolderRepositoryTest {
         watching.cancel()
     }
 
+    /**
+     * S8-A180: Recent asks about its files' access each time [LocalNotesFolderRepository.folders] speaks.
+     * The list without the folder is out before the grant is given back, so it must speak again after that.
+     */
+    @Test
+    fun `S8-A180 - the folders speak again once a removed folder's grant is gone`() = runBlocking {
+        repo.add(work)
+        repo.add(home)
+        val heldThen = CopyOnWriteArrayList<Boolean>()
+        val watching = launch(Dispatchers.IO) { repo.folders.collect { heldThen += work in tree.grants } }
+        withTimeout(5_000) { while (heldThen.isEmpty()) delay(10) }
+        tree.beforeRelease = {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (heldThen.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        }
+
+        repo.remove(work)
+
+        withTimeout(5_000) { while (heldThen.last()) delay(10) }
+        assertEquals("the list alone went out while the grant was held", listOf(true, true, false), heldThen.toList())
+        watching.cancel()
+    }
+
     @Test
     fun `S8-A143 T7 - each folder says which storage it is on`() = runBlocking {
         repo.add(work)
@@ -376,6 +427,92 @@ class LocalNotesFolderRepositoryTest {
         assertEquals(listOf(work), tree.released)
         // DocumentTree has no call that writes, renames or deletes: files cannot be touched.
         assertEquals(setOf(home), tree.grants.keys)
+    }
+
+    /** Stars [uri]; the newest favorite is first, as in the real store. */
+    private suspend fun star(uri: Uri) = favorites.add(uri, uri.lastPathSegment.orEmpty(), 0L)
+
+    private suspend fun starred(): Set<Uri> = favorites.favorites.first().map { it.uri }.toSet()
+
+    @Test
+    fun `S8-A173 #54 - removing a folder drops the favorites only it gave access to`() = runBlocking {
+        repo.add(work)
+        repo.add(home)
+        val inWork = tree.documentUri(work, "primary:Work/Notes/a.md")
+        val deepInWork = tree.documentUri(work, "primary:Work/Notes/sub/c.md")
+        val inHome = tree.documentUri(home, "primary:Home/Notes/h.md")
+        val picked = DocumentsContract.buildDocumentUri(STORAGE, "primary:Download/p.md")
+        // A file of the folder that holds a grant of its own: it still opens without the folder.
+        val ownGrant = tree.documentUri(work, "primary:Work/Notes/b.md")
+        tree.grants[ownGrant] = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        listOf(inWork, deepInWork, inHome, picked, ownGrant).forEach { star(it) }
+
+        repo.remove(work)
+
+        assertEquals(setOf(inHome, picked, ownGrant), starred())
+    }
+
+    @Test
+    fun `S8-A173 #54 - a favorite another grant on the whole folder still opens stays`() = runBlocking {
+        repo.add(work)
+        val inWork = tree.documentUri(work, "primary:Work/Notes/a.md")
+        star(inWork)
+        // The same folder held again under another URI string (as another feature may hold it).
+        tree.grants[Uri.parse("content://$STORAGE/tree/primary%3aWork%2fNotes")] = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+        repo.remove(work)
+
+        assertEquals(setOf(inWork), starred())
+    }
+
+    @Test
+    fun `S8-A173 #54 - when the grants cannot be read, no favorite is dropped`() = runBlocking {
+        repo.add(work)
+        val inWork = tree.documentUri(work, "primary:Work/Notes/a.md")
+        star(inWork)
+        tree.grantsUnreadable = true
+
+        repo.remove(work)
+
+        assertEquals(setOf(inWork), starred())
+        assertTrue(store.folders.value.isEmpty())
+    }
+
+    @Test
+    fun `S8-A173 #54 - a favorites write that fails still removes the folder`() = runBlocking {
+        repo.add(work)
+        star(tree.documentUri(work, "primary:Work/Notes/a.md"))
+        favorites.writeFails = true
+
+        repo.remove(work)
+
+        assertTrue(store.folders.value.isEmpty())
+        assertEquals(listOf(work), tree.released)
+    }
+
+    @Test
+    fun `S8-A173 #54 - a lost folder removed drops its favorites too`() = runBlocking {
+        repo.add(work)
+        val inWork = tree.documentUri(work, "primary:Work/Notes/a.md")
+        star(inWork)
+        tree.grants.remove(work) // the grant was lost
+
+        repo.remove(work)
+
+        assertTrue(starred().isEmpty())
+    }
+
+    @Test
+    fun `S8-A173 #54 - Find again keeps every favorite`() = runBlocking {
+        repo.add(work)
+        repo.add(home)
+        val inHome = tree.documentUri(home, "primary:Home/Notes/h.md")
+        star(inHome)
+        tree.grants.remove(home) // the grant was lost
+
+        repo.findAgain(old = home, picked = treeOf("primary:Archive/Notes"))
+
+        assertEquals(setOf(inHome), starred())
     }
 
     @Test

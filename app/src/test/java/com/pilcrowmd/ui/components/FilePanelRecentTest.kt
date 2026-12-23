@@ -106,6 +106,26 @@ class FilePanelRecentTest {
         missing: Boolean = false,
     ) = PanelRecentRow(uri, name, folder, now - 2 * HOUR, available, missing)
 
+    /** S8-A165: rows that change while a test runs, as the store's would. */
+    private fun showChanging(initial: List<PanelRecentRow>): (List<PanelRecentRow>) -> Unit {
+        var rows by mutableStateOf(initial)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+                FilePanel(
+                    selected = FilePanelTab.RECENT,
+                    onSelect = {},
+                    state = FilePanelState(recentRows = rows, nowMillis = now),
+                    actions = actions,
+                )
+            }
+        }
+        // A write from the test thread reaches the composition once its apply notice is sent.
+        return {
+            rows = it
+            Snapshot.sendApplyNotifications()
+        }
+    }
+
     @Test
     fun aRowShowsItsFolderAndWhenItWasOpened() {
         show(listOf(row(), row(gone, "plan.md", folder = null)))
@@ -364,6 +384,26 @@ class FilePanelRecentTest {
         assertEquals(listOf("new", "pick"), calls)
     }
 
+    /** S8-A168 (F-27): while a file is loading a tap on a row does nothing, whatever the row is. */
+    @Test
+    fun aTapWhileAFileLoadsDoesNothingAndALongPressStillOpensTheMenu() {
+        val lost = Uri.parse("content://p/lost")
+        show(
+            listOf(row(), row(gone, "gone.md", missing = true), row(lost, "lost.md", available = false)),
+            isLoading = true,
+        )
+        for (name in listOf("trip.md", "gone.md", "lost.md")) {
+            composeRule.onNodeWithText(name).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Remove from Recent").assertDoesNotExist()
+        }
+        assertEquals(emptyList<String>(), calls)
+
+        composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Remove from Recent").assertIsDisplayed()
+    }
+
     // An empty Recent during a restore: no buttons, so no Browse all files line and no label pointing
     // at them (their room stays, so nothing moves when they come back).
     @Test
@@ -439,6 +479,40 @@ class FilePanelRecentTest {
         composeRule.onNodeWithText("trip.md").assertExists()
         composeRule.onNodeWithText("Removed from Recent").assertDoesNotExist()
         assertEquals(emptyList<String>(), calls)
+    }
+
+    /**
+     * S8-A165 (F-13): the file opened again (Open file) while its snackbar is up has a new time in
+     * Recent. That is the user's latest word, so the swipe's removal does not run.
+     */
+    @Test
+    fun aRowOpenedAgainWhileItsSnackbarIsUpIsNotRemoved() {
+        composeRule.mainClock.autoAdvance = false
+        val setRows = showChanging(listOf(row(), row(gone, "plan.md")))
+        composeRule.onNodeWithText("trip.md").performTouchInput { swipeLeft() }
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.onNodeWithText("Removed from Recent").assertExists() // precondition: pending
+        setRows(listOf(row().copy(lastOpened = now), row(gone, "plan.md")))
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
+        assertEquals(emptyList<String>(), calls)
+        composeRule.onNodeWithText("trip.md").assertExists()
+    }
+
+    /**
+     * S8-A165: a check that lands while the snackbar is up (the file found missing, its grant gone)
+     * changes the row but is not the user's doing: the removal still runs.
+     */
+    @Test
+    fun aRowWhoseCheckLandsWhileItsSnackbarIsUpIsStillRemoved() {
+        composeRule.mainClock.autoAdvance = false
+        val setRows = showChanging(listOf(row(), row(gone, "plan.md")))
+        composeRule.onNodeWithText("trip.md").performTouchInput { swipeLeft() }
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        setRows(listOf(row(missing = true), row(gone, "plan.md")))
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.onNodeWithText("Removed from Recent").assertExists() // still pending
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
+        assertEquals(listOf("remove $trip"), calls)
     }
 
     @Test

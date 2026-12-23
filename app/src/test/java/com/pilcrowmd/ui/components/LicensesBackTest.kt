@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,6 +35,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
 class LicensesBackTest {
+
+    /** A licence's row: a button, unlike the Close arrow without a content description. */
+    private val licenseRow = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
+        SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -59,7 +64,7 @@ class LicensesBackTest {
         .map { it.config[SemanticsProperties.PaneTitle] }
 
     private fun openFirstLicense() {
-        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).onFirst()
+        composeRule.onAllNodes(licenseRow).onFirst()
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Back").assertExists() // precondition: the detail page
@@ -104,5 +109,15 @@ class LicensesBackTest {
         systemBack()
 
         assertEquals(1, outerBacks)
+    }
+
+    /** S8-A168 (F-23): the two arrows are read as buttons. */
+    @Test
+    fun theArrowsAreButtons() {
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        show()
+        composeRule.onNodeWithContentDescription("Close").assert(button)
+        openFirstLicense()
+        composeRule.onNodeWithContentDescription("Back").assert(button)
     }
 }

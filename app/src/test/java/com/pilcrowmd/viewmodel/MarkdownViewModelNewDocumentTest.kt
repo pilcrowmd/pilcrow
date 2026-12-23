@@ -577,6 +577,44 @@ class MarkdownViewModelNewDocumentTest {
         assertEquals("the new document's state was overwritten", FileLoadState.Success, vm.fileLoadState.value)
     }
 
+    /** S8-A168 (F-14): the note New file here made, opened over unsaved edits, through [answer] to the prompt. */
+    private fun newNoteOverUnsavedEdits(answer: MarkdownViewModel.() -> Unit): MarkdownViewModel {
+        val vm = vmWith()
+        vm.loadAndAwait(mdUri)
+        vm.updateContent(vm.currentDocument.value!!.id, "edited")
+        vm.openNewNote(targetUri)
+        awaitValue(targetUri, "the prompt asks about the edits") { vm.pendingOpenUri.value }
+        assertEquals("precondition: reading", ViewMode.READER, vm.mode.value)
+        vm.answer()
+        awaitValue(targetUri, "the new note is open") { vm.currentDocument.value?.uri }
+        return vm
+    }
+
+    @Test
+    fun aNewNoteOpensInTheEditorAfterDiscard() {
+        assertEquals(ViewMode.EDITOR, newNoteOverUnsavedEdits { discardAndOpenPending() }.mode.value)
+    }
+
+    @Test
+    fun aNewNoteOpensInTheEditorAfterSave() {
+        assertEquals(ViewMode.EDITOR, newNoteOverUnsavedEdits { saveAndOpenPending() }.mode.value)
+    }
+
+    /** A file another app hands over while the new note waits takes its place, and opens as any file does. */
+    @Test
+    fun aFileFromAnotherAppDoesNotInheritTheNewNotesEditor() {
+        val other = Uri.parse("content://test/other.md")
+        val vm = vmWith()
+        vm.loadAndAwait(mdUri)
+        vm.updateContent(vm.currentDocument.value!!.id, "edited")
+        vm.openNewNote(targetUri)
+        awaitValue(targetUri, "the prompt asks about the edits") { vm.pendingOpenUri.value }
+        vm.openFromIntent(other)
+        vm.discardAndOpenPending()
+        awaitValue(other, "the other file is open") { vm.currentDocument.value?.uri }
+        assertEquals(ViewMode.READER, vm.mode.value)
+    }
+
     private fun awaitRestoreEnded(vm: MarkdownViewModel, heldStorage: HeldLastFileStorage) {
         awaitValue(true, "the restore's remembered-file read ended") { heldStorage.readEnded }
         awaitValue(false, "the restore left Loading") { vm.fileLoadState.value is FileLoadState.Loading }

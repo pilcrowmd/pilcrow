@@ -5,6 +5,7 @@ package com.pilcrowmd.domain.usecase
 
 import com.pilcrowmd.domain.markdown.AdapterBlocks
 import com.pilcrowmd.domain.markdown.CodeBlockPiece
+import com.pilcrowmd.domain.markdown.NestingLimit
 import com.pilcrowmd.testing.codeLines
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
@@ -101,7 +102,7 @@ class ReaderBlockForOffsetTest {
 
     @Test
     fun `a document the reader shows as plain text has no block`() {
-        val tooDeep = ">".repeat(150) + " deep"
+        val tooDeep = ">".repeat(NestingLimit.MAX_DEPTH + 50) + " deep"
         assertNull(useCase.readerBlockForOffset(tooDeep, tooDeep.length))
     }
 

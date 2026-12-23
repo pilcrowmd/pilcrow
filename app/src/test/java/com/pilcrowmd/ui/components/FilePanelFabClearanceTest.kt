@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.pilcrowmd.R
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.LocalMDColors
@@ -18,6 +20,8 @@ import com.pilcrowmd.viewmodel.FolderRowUi
 import com.pilcrowmd.viewmodel.PanelFolderRow
 import com.pilcrowmd.viewmodel.PanelFolderUi
 import com.pilcrowmd.viewmodel.PanelRecentRow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -125,6 +129,30 @@ class FilePanelFabClearanceTest {
     @Config(qualifiers = LANDSCAPE)
     fun recentLandscape() = recent()
 
+    /** S8-A180: a low list has no room above the buttons; the Undo snackbar was squeezed to nothing there. */
+    private fun undoIsWholeAndClearOfButtons() {
+        composeRule.mainClock.autoAdvance = false
+        val row = PanelRecentRow(Uri.parse("content://p/0"), lastName, "Notes", now, true)
+        show(FilePanelTab.RECENT, FilePanelState(recentRows = listOf(row), nowMillis = now))
+        composeRule.onNodeWithText(lastName).performTouchInput { swipeLeft() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        val undo = composeRule.onNodeWithText(text(R.string.toolbar_undo)).fetchSemanticsNode()
+        assertEquals("Undo is drawn whole", undo.size.height.toFloat(), undo.boundsInRoot.height, 0.5f)
+        assertTrue("and has a height to tap", undo.boundsInRoot.height > 0)
+        for (label in listOf(R.string.welcome_open_file, R.string.welcome_create_file)) {
+            val button = composeRule.onNodeWithText(text(label)).fetchSemanticsNode().boundsInRoot
+            assertFalse("Undo ${undo.boundsInRoot} must not touch $button", undo.boundsInRoot.overlaps(button))
+        }
+    }
+
+    @Test
+    fun undoPortrait() = undoIsWholeAndClearOfButtons()
+
+    @Test
+    @Config(qualifiers = LOW_LANDSCAPE)
+    fun undoLandscape() = undoIsWholeAndClearOfButtons()
+
     @Test
     fun foldersPortrait() = folders()
 
@@ -152,3 +180,6 @@ class FilePanelFabClearanceTest {
 
 private const val PORTRAIT = "w411dp-h891dp-night-xxhdpi"
 private const val LANDSCAPE = "w891dp-h411dp-night-xxhdpi"
+
+/** What a phone of 360 x 780 dp has left on its side, under the status bar and above the gesture bar. */
+private const val LOW_LANDSCAPE = "w780dp-h336dp-land-night-xxhdpi"

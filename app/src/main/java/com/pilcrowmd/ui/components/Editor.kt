@@ -92,6 +92,8 @@ fun MarkdownEditor(
     lineNumbersEnabled: Boolean = true,
     fontScale: Float = 1.0f,
     fontSet: FontSet = FontSets.DEFAULT,
+    // GitHub #53: false draws the code as typed. The caller passes what the font set allows (drawsCodeLigatures).
+    codeLigatures: Boolean = true,
     themeMode: ThemeMode = ThemeMode.DARK,
     plainText: Boolean = false,
     scrollPosition: Int = 0,
@@ -124,6 +126,9 @@ fun MarkdownEditor(
     var codeEditor by remember { mutableStateOf<CodeEditor?>(null) }
     var lastAppliedFontSizeSp by remember { mutableStateOf(0f) }
     var suppressContentChange by remember { mutableStateOf(false) }
+    // S8-A180: the text last reported from the editor. The document comes back as this very String, so
+    // the update below knows the editor holds it without copying the whole note out again to compare.
+    val reported = remember { ReportedText() }
 
     // Keep the latest callbacks so the (long-lived) event subscriptions always call current lambdas.
     val currentOnContentChange by rememberUpdatedState(onContentChange)
@@ -141,7 +146,9 @@ fun MarkdownEditor(
             receipts += editor.subscribeAlways<ContentChangeEvent> {
                 if (!suppressContentChange) {
                     // S8-A64: the file's text, without the editor's display breaks.
-                    currentOnContentChange(editor.currentFileText())
+                    val fileText = editor.currentFileText()
+                    reported.text = fileText
+                    currentOnContentChange(fileText)
                 }
             }
             receipts += editor.subscribeAlways<SelectionChangeEvent> { event ->
@@ -319,7 +326,8 @@ fun MarkdownEditor(
                     applyEditorLanguage(editor, plainText)
 
                     // Update editor content only if it changed upstream (not on every recomposition)
-                    if (!editor.holdsFile(content)) {
+                    if (content !== reported.text && !editor.holdsFile(content)) {
+                        reported.text = null
                         suppressContentChange = true
                         editor.showFileText(content)
                         suppressContentChange = false
@@ -343,6 +351,9 @@ fun MarkdownEditor(
 
                     // Update line numbers visibility
                     editor.isLineNumberEnabled = lineNumbersEnabled
+
+                    // GitHub #53: Sora's own switch, written only on a change so ON leaves the editor as it was.
+                    if (editor.isLigatureEnabled != codeLigatures) editor.isLigatureEnabled = codeLigatures
                 } catch (e: Exception) {
                     Log.e("MarkdownEditor", "update failed: ${e.message}", e)
                 }
@@ -369,6 +380,14 @@ fun MarkdownEditor(
     }
 }
 
+/** The file text the editor reported at its last edit; null once another text was put in it. */
+private class ReportedText {
+    var text: String? = null
+}
+
+/** The assets the TextMate file registry already reads from. Main thread only, as the editor's setup is. */
+private var textMateAssets: android.content.res.AssetManager? = null
+
 /**
  * Setup TextMate syntax highlighting for markdown.
  * Initializes the TextMate registry, grammar, and theme once per app.
@@ -385,10 +404,14 @@ internal fun setupTextMateHighlighting(
     try {
         // Initialize file provider for TextMate assets
         val fileProvider = io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry.getInstance()
-        val assetsFileResolver = io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver(
-            context.assets,
-        )
-        fileProvider.addFileProvider(assetsFileResolver)
+        // S8-A168 (F-24): once per app, not on every editor mount; the registry keeps every provider it is given.
+        val assets = context.applicationContext.assets
+        if (textMateAssets !== assets) {
+            fileProvider.addFileProvider(
+                io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver(assets),
+            )
+            textMateAssets = assets
+        }
 
         // Load the appropriate TextMate theme (dark, AMOLED or light) based on themeMode
         val themeRegistry = io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry.getInstance()

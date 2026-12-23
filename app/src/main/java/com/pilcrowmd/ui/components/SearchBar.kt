@@ -132,49 +132,55 @@ fun SearchBar(
         )
 
         // Previous match button
-        IconButton(
-            onClick = onPrevious,
-            enabled = matchCount > 0,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.search_previous_match_description),
-                tint = if (matchCount > 0) {
-                    c.primaryText
-                } else {
-                    c.secondaryText
-                },
-            )
+        ButtonName(stringResource(R.string.search_previous_match_description)) {
+            IconButton(
+                onClick = onPrevious,
+                enabled = matchCount > 0,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.search_previous_match_description),
+                    tint = if (matchCount > 0) {
+                        c.primaryText
+                    } else {
+                        c.secondaryText
+                    },
+                )
+            }
         }
 
         // Next match button
-        IconButton(
-            onClick = onNext,
-            enabled = matchCount > 0,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.search_next_match_description),
-                tint = if (matchCount > 0) {
-                    c.primaryText
-                } else {
-                    c.secondaryText
-                },
-            )
+        ButtonName(stringResource(R.string.search_next_match_description)) {
+            IconButton(
+                onClick = onNext,
+                enabled = matchCount > 0,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.search_next_match_description),
+                    tint = if (matchCount > 0) {
+                        c.primaryText
+                    } else {
+                        c.secondaryText
+                    },
+                )
+            }
         }
 
         // Close button (far right)
-        IconButton(
-            onClick = onClose,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.search_close_description),
-                tint = c.primaryText,
-            )
+        ButtonName(stringResource(R.string.search_close_description)) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.search_close_description),
+                    tint = c.primaryText,
+                )
+            }
         }
     }
 }

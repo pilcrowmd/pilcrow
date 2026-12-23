@@ -61,7 +61,7 @@ class PdfThemedColoursTest {
         canvas.drawColor(palette.page.primaryBackground.toArgb())
         builder.forEachBlock(PdfContentLayoutBuilder.ParseSpec(markwon, nodes, PAGE_WIDTH_PX, 1f)) { i, _, view ->
             canvas.save()
-            canvas.translate(0f, bounds[i].first.toFloat())
+            canvas.translate(view.left.toFloat(), bounds[i].first.toFloat())
             view.draw(canvas)
             canvas.restore()
         }

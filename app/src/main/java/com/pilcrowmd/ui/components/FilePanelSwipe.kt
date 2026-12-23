@@ -4,7 +4,9 @@
 package com.pilcrowmd.ui.components
 
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -48,17 +50,22 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import com.pilcrowmd.R
 import com.pilcrowmd.ui.theme.mdColors
@@ -70,55 +77,114 @@ import kotlin.math.roundToInt
  * and can still come back with Undo; once
  * the snackbar goes without Undo it is handed to [onCommit] and kept hidden ([gone]) until the list no
  * longer has it, so it does not flash back while the removal is written.
+ *
+ * S8-A165 (F-13): [pending] is the row as it was swiped. If the list loses it, or its [stamp] (the
+ * time the user last put it there: opened, starred) changes while the snackbar is up, the user has
+ * acted on the file since, so the removal is dropped. Only the stamp counts: the row's other fields
+ * (found, has its grant) are filled in by checks that land later, and must not undo a swipe.
+ *
+ * S8-A180: a rotation or a resize builds the screen again. The row still waiting then ([waitAgainFor])
+ * waits again on the new screen, hidden and with a new snackbar, so Undo stays on offer.
  */
 @Stable
-internal class SwipeRemoval(private val onCommit: (Uri) -> Unit) {
+internal class SwipeRemoval<T>(
+    private val key: (T) -> Uri,
+    private val stamp: (T) -> Any?,
+    private val onCommit: (Uri) -> Unit,
+) {
     val snackbar = SnackbarHostState()
-    var pending by mutableStateOf<Uri?>(null)
+    var pending by mutableStateOf<T?>(null)
         private set
     var gone by mutableStateOf(emptySet<Uri>())
+        private set
 
-    val hidden: Set<Uri> get() = pending?.let { gone + it } ?: gone
+    // The row that waited on the screen before this one, until the list is there to find it in.
+    private var before by mutableStateOf<Uri?>(null)
+
+    /** The row still waiting for its snackbar to end. */
+    val waiting: Uri? get() = pending?.let(key) ?: before
+
+    val hidden: Set<Uri> get() = gone + setOfNotNull(waiting)
+
+    fun waitAgainFor(uri: Uri) {
+        before = uri
+    }
 
     /** A row swiped away. A row still waiting for its snackbar is removed for good first. */
-    fun remove(uri: Uri) {
+    fun remove(row: T) {
         pending?.let(::commit)
-        pending = uri
+        pending = row
     }
 
     fun undo() {
         pending = null
     }
 
-    fun commit(uri: Uri) {
+    fun commit(row: T) {
+        val uri = key(row)
         gone = gone + uri
-        if (pending == uri) pending = null
+        if (pending == row) pending = null
         onCommit(uri)
+    }
+
+    /** The list changed: forget removed rows it no longer has, and drop a pending row the user acted on. */
+    fun onRows(rows: List<T>) {
+        if (before != null && rows.isNotEmpty()) {
+            pending = rows.firstOrNull { key(it) == before }
+            before = null
+        }
+        gone = gone.filterTo(mutableSetOf()) { uri -> rows.any { key(it) == uri } }
+        val swiped = pending ?: return
+        val now = rows.firstOrNull { key(it) == key(swiped) }
+        if (now == null || stamp(now) != stamp(swiped)) pending = null
     }
 }
 
 @Composable
-internal fun rememberSwipeRemoval(
-    rows: List<Uri>,
+internal fun <T> rememberSwipeRemoval(
+    rows: List<T>,
+    key: (T) -> Uri,
+    stamp: (T) -> Any?,
     @StringRes removedText: Int,
     onRemove: (Uri) -> Unit,
-): SwipeRemoval {
+): SwipeRemoval<T> {
     val current by rememberUpdatedState(onRemove)
-    val removal = remember { SwipeRemoval { current(it) } }
-    LaunchedEffect(rows) {
-        removal.gone = removal.gone.filterTo(mutableSetOf()) { uri -> uri in rows }
-    }
+    val currentKey by rememberUpdatedState(key)
+    val currentStamp by rememberUpdatedState(stamp)
+    val newRemoval = { SwipeRemoval<T>({ currentKey(it) }, { currentStamp(it) }) { current(it) } }
+    // With the time: a panel closed by the rotation may be opened again much later, and by then the row
+    // has come back and stays.
+    val saver = Saver<SwipeRemoval<T>, ArrayList<String>>(
+        save = { removal -> removal.waiting?.let { arrayListOf(it.toString(), "${SystemClock.elapsedRealtime()}") } },
+        restore = { (uri, savedAt) ->
+            val fresh = SystemClock.elapsedRealtime() - savedAt.toLong() < WAIT_AGAIN_LIMIT_MS
+            newRemoval().apply { if (fresh) waitAgainFor(Uri.parse(uri)) }
+        },
+    )
+    // A key of its own, one for each list: the panel sits elsewhere in the tree when a rotation changes one
+    // pane to two, and the place in the tree is what the default key is made of.
+    val removal = rememberSaveable(saver = saver, key = "swipe-removal-$removedText") { newRemoval() }
+    LaunchedEffect(rows) { removal.onRows(rows) }
     val removed = stringResource(removedText)
     val undo = stringResource(R.string.toolbar_undo)
     LaunchedEffect(removal.pending) {
-        val uri = removal.pending ?: return@LaunchedEffect
+        val row = removal.pending ?: return@LaunchedEffect
         val result = removal.snackbar.showSnackbar(removed, undo, duration = SnackbarDuration.Short)
-        if (result == SnackbarResult.ActionPerformed) removal.undo() else removal.commit(uri)
+        if (result == SnackbarResult.ActionPerformed) removal.undo() else removal.commit(row)
     }
-    // Leaving the list (another tab, a file opened) ends the chance to undo: the removal stands.
-    DisposableEffect(removal) { onDispose { removal.pending?.let(removal::commit) } }
+    // Leaving the list (another tab, a file opened) ends the chance to undo: the removal stands. A
+    // rotation or a resize is not leaving it: the row waits again on the new screen (S8-A180).
+    val activity = LocalView.current.context as? Activity
+    DisposableEffect(removal) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) removal.pending?.let(removal::commit)
+        }
+    }
     return removal
 }
+
+/** Longer than any rotation takes. */
+private const val WAIT_AGAIN_LIMIT_MS = 10_000L
 
 /**
  * S8-A152: the one-time swipe hint: the tip line above the list and the top row's nudge. S8-A154: one
@@ -252,29 +318,31 @@ internal fun SwipeTip(onClose: () -> Unit) {
  * S8-A154: a panel list whose rows swipe away, shared by Recent, Favorites and My folders: the
  * one-time tip, the rows (the top one carries the hint's nudge), and the Undo snackbar. A removed row
  * is hidden at once and handed to [onRemove] only when the snackbar goes without Undo, so Undo needs
- * nothing stored back. [row] draws a row, [footer] (if any) follows the last one. [bottomClearance]
- * keeps the last item and the snackbar clear of the tab's buttons; a tab without one passes 0.
+ * nothing stored back. [row] draws a row, [footer] (if any) follows the last one. The last
+ * item and the snackbar keep clear of the tab's [buttons] (their size; a tab without any passes zero).
+ * [stamp] is when the user last put the row in the list (see [SwipeRemoval]); null if it has none.
  */
 @Suppress("LongParameterList") // the list's parts, each a plain value; a holder would only rename them
 @Composable
 internal fun <T> SwipeRemoveList(
     rows: List<T>,
     key: (T) -> Uri,
+    stamp: (T) -> Any?,
     @StringRes removedText: Int,
     onRemove: (Uri) -> Unit,
     state: FilePanelState,
     actions: FilePanelActions,
-    bottomClearance: Dp,
+    buttons: DpSize,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
     row: @Composable (item: T) -> Unit,
 ) {
-    val removal = rememberSwipeRemoval(rows.map(key), removedText, onRemove)
+    val removal = rememberSwipeRemoval(rows, key, stamp, removedText, onRemove)
     val hint = rememberSwipeHint(state.swipeHintPending, actions.onSwipeHintShown)
     val shown = rows.filter { key(it) !in removal.hidden }
     Box(modifier = modifier) {
         // The bottom padding lets the last item scroll clear of the buttons.
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomClearance)) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = buttons.height)) {
             if (hint.tipOpen) {
                 item(key = "swipe-tip") { SwipeTip(onClose = hint::close) }
             }
@@ -282,7 +350,7 @@ internal fun <T> SwipeRemoveList(
                 SwipeToRemove(
                     onRemove = {
                         hint.close()
-                        removal.remove(key(item))
+                        removal.remove(item)
                     },
                     // The rows below close the gap smoothly; the top row also carries the hint's nudge.
                     modifier = Modifier.animateItem(),
@@ -298,16 +366,16 @@ internal fun <T> SwipeRemoveList(
         SnackbarHost(
             hostState = removal.snackbar,
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) { PanelSnackbar(it, bottom = maxOf(bottomClearance, SNACKBAR_MIN_BOTTOM)) }
+        ) { PanelSnackbar(it, buttons) }
     }
 }
 
 @Composable
-private fun PanelSnackbar(data: SnackbarData, bottom: Dp) {
+private fun PanelSnackbar(data: SnackbarData, buttons: DpSize) {
     val c = mdColors()
     Snackbar(
         snackbarData = data,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = bottom),
+        modifier = Modifier.clearOfButtons(buttons),
         containerColor = c.secondarySurface,
         contentColor = c.primaryText,
         // Primary text, not the accent: the accent reads 3.7:1 on this surface (as on the bottom bar).
@@ -315,5 +383,20 @@ private fun PanelSnackbar(data: SnackbarData, bottom: Dp) {
     )
 }
 
-/** The snackbar's margin above the bottom bar on a tab without buttons. */
-private val SNACKBAR_MIN_BOTTOM = 16.dp
+/**
+ * The snackbar's margins: above the tab's [buttons]. A phone on its side has no room there, and the snackbar was
+ * squeezed to nothing: it goes beside them (S8-A180).
+ */
+private fun Modifier.clearOfButtons(buttons: DpSize): Modifier = layout { measurable, constraints ->
+    val beside = buttons.height > 0.dp && constraints.maxHeight < (buttons.height + SNACKBAR_ROOM).roundToPx()
+    val margin = SNACKBAR_MARGIN.roundToPx()
+    val end = if (beside) buttons.width.roundToPx() + margin / 2 else margin
+    val bottom = if (beside) margin else maxOf(buttons.height, SNACKBAR_MARGIN).roundToPx()
+    val snackbar = measurable.measure(constraints.offset(-margin - end, -bottom))
+    layout(snackbar.width + margin + end, snackbar.height + bottom) { snackbar.placeRelative(margin, 0) }
+}
+
+private val SNACKBAR_MARGIN = 16.dp
+
+/** The height a snackbar of one line needs, with a little air above it. */
+private val SNACKBAR_ROOM = 64.dp

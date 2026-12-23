@@ -163,8 +163,8 @@ enum class SaveFault(val outcome: FaultOutcome) {
 
     /**
      * The provider accepted every byte into its own buffer and failed to commit at close, leaving the
-     * target as the "wt" open left it (empty). Only the @Ignored M-355 finding uses it: the outcome
-     * the save path SHOULD guarantee is [FaultOutcome.SLOT_KEPT], and it does not.
+     * target as the "wt" open left it (empty). The slot outlives the failed close (M-355, F-03), so the
+     * outcome is [FaultOutcome.SLOT_KEPT].
      */
     CLOSE_THROWS_PROVIDER_UNCOMMITTED(FaultOutcome.SLOT_KEPT),
 }

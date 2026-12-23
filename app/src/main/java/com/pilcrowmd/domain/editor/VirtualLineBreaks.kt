@@ -87,6 +87,20 @@ class VirtualLineBreaks {
         return out.toString()
     }
 
+    /** The file text of [piece], a part of the editor text that starts at editor offset [start]. */
+    fun stripFrom(piece: CharSequence, start: Int): String {
+        val out = StringBuilder(piece.length)
+        var from = 0
+        for (i in countBefore(start) until size) {
+            val b = offsets[i] - start
+            if (b >= piece.length) break
+            out.append(piece, from, b)
+            from = b + 1
+        }
+        out.append(piece, from, piece.length)
+        return out.toString()
+    }
+
     /** The file offset of editor offset [editorOffset]. */
     fun toFile(editorOffset: Int): Int = editorOffset - countBefore(editorOffset)
 

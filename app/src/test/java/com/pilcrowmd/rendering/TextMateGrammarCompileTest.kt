@@ -105,6 +105,67 @@ class TextMateGrammarCompileTest {
 
     @Test
     fun `the editor's Markdown grammar recognises strikethrough`() {
+        assertTrue("~~del~~", STRIKE in scopesAt("a ~~del~~ b", "del"))
+        assertTrue("opening ~~", "punctuation.definition.strikethrough.markdown" in scopesAt("a ~~del~~ b", "~~"))
+        // The rewritten part: a closing run after `_` must not be followed by a word character.
+        assertTrue("~~a_~~ b", STRIKE in scopesAt("~~a_~~ b", "a_"))
+        assertTrue("~~a_~~b", STRIKE !in scopesAt("~~a_~~b", "a_"))
+    }
+
+    /**
+     * pilcrow#48: tm4e escapes a back-reference in an `end` pattern twice, so an end written `\1` never saw
+     * a `*` and the span closed right after its opening marker. Each case has a letter per character: b bold,
+     * i italic, B both, `.` neither; the markers are part of the span.
+     */
+    @Test
+    fun `bold and italic in the editor run from the opening marker to the closing one`() {
+        val cases = listOf(
+            "*it* x" to "iiii..",
+            "**bo** x" to "bbbbbb..",
+            "_it_ x" to "iiii..",
+            "__bo__ x" to "bbbbbb..",
+            "***x*** y" to "bbBBBbb..",
+            "*a* b *c* d" to "iii...iii..",
+            "**a** b **c** d" to "bbbbb...bbbbb..",
+            "**a *b* c** d" to "bbbbBBBbbbb..",
+            "*a **b** c* d" to "iiiBBBBBiii..",
+            "**a *b***" to "bbbbBBBbb",
+            "*a **b***" to "iiiBBBBBi",
+            "**a _b_ c** d" to "bbbbBBBbbbb..",
+            // A second `**` before the first is closed: the first pair is it, and the rest of the line is plain.
+            "**a **b** c" to "bbbbbbbbb..",
+            "__a __b__ c" to "bbbbbbbbb..",
+            "*two words*, x" to "iiiiiiiiiii...",
+            "- *a* **b** c" to "..iii.bbbbb..",
+            "> *a* **b** c" to "..iii.bbbbb..",
+            "# *a* **b** c" to "..iii.bbbbb..",
+            "| *a* | **b** |" to "..iii...bbbbb..",
+            // A backslash is text, and an escaped marker does not close.
+            "*a\\b* c" to "iiiii..",
+            "*a\\* b* c" to "iiiiiii..",
+            "**a\\** b** c" to "bbbbbbbbbb..",
+            // No closing marker: no emphasis.
+            "*open" to ".....",
+            "**open" to "......",
+        )
+        for ((line, expected) in cases) assertEquals(line, "$line\n$expected", "$line\n${emphasis(line)}")
+    }
+
+    private fun emphasis(line: String): String = buildString {
+        for (token in markdownGrammar.tokenizeLine(line, null as IStateStack?, null).tokens) {
+            val bold = "markup.bold.markdown" in token.scopes
+            val italic = "markup.italic.markdown" in token.scopes
+            val mark = when {
+                bold && italic -> 'B'
+                bold -> 'b'
+                italic -> 'i'
+                else -> '.'
+            }
+            for (at in token.startIndex until token.endIndex.coerceAtMost(line.length)) append(mark)
+        }
+    }
+
+    private val markdownGrammar by lazy {
         val registry = Registry(
             object : IRegistryOptions {
                 override fun getGrammarSource(scopeName: String): IGrammarSource? {
@@ -114,17 +175,13 @@ class TextMateGrammarCompileTest {
                 }
             },
         )
-        val grammar = registry.loadGrammar(MARKDOWN_SCOPE)!!
-        fun scopesAt(line: String, probe: String): List<String> {
-            val at = line.indexOf(probe)
-            val tokens = grammar.tokenizeLine(line, null as IStateStack?, null).tokens
-            return tokens.first { at >= it.startIndex && at < it.endIndex }.scopes
-        }
-        assertTrue("~~del~~", STRIKE in scopesAt("a ~~del~~ b", "del"))
-        assertTrue("opening ~~", "punctuation.definition.strikethrough.markdown" in scopesAt("a ~~del~~ b", "~~"))
-        // The rewritten part: a closing run after `_` must not be followed by a word character.
-        assertTrue("~~a_~~ b", STRIKE in scopesAt("~~a_~~ b", "a_"))
-        assertTrue("~~a_~~b", STRIKE !in scopesAt("~~a_~~b", "a_"))
+        registry.loadGrammar(MARKDOWN_SCOPE)!!
+    }
+
+    private fun scopesAt(line: String, probe: String): List<String> {
+        val at = line.indexOf(probe)
+        val tokens = markdownGrammar.tokenizeLine(line, null as IStateStack?, null).tokens
+        return tokens.first { at >= it.startIndex && at < it.endIndex }.scopes
     }
 
     /** The role of the run covering the first character of [word] within [line] of [code], or null. */

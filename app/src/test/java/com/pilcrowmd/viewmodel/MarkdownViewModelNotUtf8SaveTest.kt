@@ -42,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * NEW-12: **a file is never written back in a different encoding than it was read in.**
@@ -74,7 +75,9 @@ class MarkdownViewModelNotUtf8SaveTest {
     private lateinit var storageScope: CoroutineScope
     private lateinit var walDir: File
     private lateinit var docsDir: File
-    private val files = mutableMapOf<Uri, File>()
+
+    // Read by the mocked resolver on the IO threads while a test adds files: a concurrent map (S8-A170).
+    private val files = ConcurrentHashMap<Uri, File>()
 
     /** When set, a "wt" open truncates its file and the write then dies — the WAL's danger window. */
     @Volatile

@@ -14,7 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import com.pilcrowmd.R
 import com.pilcrowmd.ui.theme.mdColors
 import com.pilcrowmd.viewmodel.PanelFavoriteRow
@@ -35,12 +35,13 @@ internal fun FavoritesList(state: FilePanelState, actions: FilePanelActions, mod
     SwipeRemoveList(
         rows = state.favoriteRows,
         key = { it.uri },
+        stamp = { it.addedAt },
         removedText = R.string.file_panel_removed_favorite,
         onRemove = actions.onRemoveFavorite,
         state = state,
         actions = actions,
         // No buttons on Favorites: nothing to keep the last row or the snackbar clear of.
-        bottomClearance = 0.dp,
+        buttons = DpSize.Zero,
         modifier = modifier,
     ) { row ->
         PanelRow(
@@ -53,11 +54,11 @@ internal fun FavoritesList(state: FilePanelState, actions: FilePanelActions, mod
                 favoriteSecondLine(row, state.lastOpenedOf(row.uri), state.nowMillis)
             },
             onClick = when {
+                state.isLoading -> ({}) // a file is still loading: a tap does nothing (S8-A168)
                 row.missing -> ({ removing = row })
-                row.available && !state.isLoading -> ({ actions.onOpenRecent(row.uri) })
+                row.available -> ({ actions.onOpenRecent(row.uri) })
                 // A favorite that lost its grant cannot open: a tap offers Remove, as before the star.
-                !row.available -> ({ removing = row })
-                else -> null
+                else -> ({ removing = row })
             },
             dimmed = !row.available || row.missing,
             // S8-A154: Remove from Favorites on long-press and in TalkBack's actions, as the swipe's

@@ -1,0 +1,154 @@
+name: Renderer fuzz
+
+# The nightly renderer fuzz run (Safeguard 3, "render never crashes"): the full fixed-seed set of
+# 2,000 generated Markdown inputs through the reader's model, bind, layout, draw, math, TOC and search
+# paths, via `./gradlew testFuzzDebug`. The PR gate runs only the first 200 of the same set
+# (RendererFuzzSliceTest, inside testDebugUnitTest). The split: about 200 in the gate, the full 2,000
+# nightly on the home runner, and the nightly report says when a night did not run.
+#
+# `workflow_dispatch` runs any seed and size by hand; the seed is printed in the log and in the name
+# of every finding file, so a run replays exactly.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Seed to run (default: the gate slice seed, 20260927)'
+        required: false
+        default: '20260927'
+      cases:
+        description: 'Number of generated inputs'
+        required: false
+        default: '2000'
+
+# One campaign at a time; a second request waits rather than competing for the runner.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # the skipped-night check reads this workflow's own runs
+
+jobs:
+  fuzz:
+    # The home runner only. If it is offline the night's job waits in the queue and
+    # GitHub drops it after 24 h; the next run that does start names that night below.
+    runs-on: [self-hosted, linux, pilcrow-ci-home]
+    # A real hang fails the job here instead of holding the runner. The 2,000-case set took 151 s on a
+    # hosted runner (the old gate slice), and the home runner builds faster, so 30 minutes is generous.
+    timeout-minutes: 30
+    env:
+      FUZZ_SEED: ${{ inputs.seed || '20260927' }}
+      FUZZ_CASES: ${{ inputs.cases || '2000' }}
+    steps:
+      # Same pinned actions as ci.yml; see the notes there before bumping any of them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Runs first, so a night whose build then fails still reports the nights before it. Each night
+      # is dated by when GitHub created its scheduled run (UTC), from the first scheduled run there
+      # has ever been, over the last 14 nights: clean, FAILED, cancelled or timed out (the runner
+      # was offline and GitHub dropped the queued job, or the 30-minute cap), or did NOT run (no run
+      # at all). Not a gate: it warns and writes the job summary; the fuzz result alone decides the
+      # job's colour.
+      - name: Report nights that did not run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WINDOW_DAYS: '14'
+        run: |
+          if ! command -v python3 >/dev/null; then
+            echo "::warning::Skipped-night check could not run: python3 is missing on this runner."
+            echo "Skipped-night check: COULD NOT RUN (python3 missing)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! python3 - <<'PY'
+          import datetime as dt, json, os, urllib.request
+          repo, token = os.environ["REPO"], os.environ["GH_TOKEN"]
+          base = f"https://api.github.com/repos/{repo}/actions/workflows/fuzz.yml/runs?event=schedule"
+          def get(query):
+              req = urllib.request.Request(base + query, headers={"Authorization": f"Bearer {token}",
+                                                                  "Accept": "application/vnd.github+json"})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          day_of = lambda run: dt.date.fromisoformat(run["created_at"][:10])
+          today = dt.datetime.now(dt.timezone.utc).date()
+          total = get("&per_page=1")["total_count"]
+          if total == 0:
+              body, lines, missed = "Nightly fuzz: no scheduled run yet (this run was started by hand).", [], []
+          else:
+              window_start = today - dt.timedelta(days=int(os.environ["WINDOW_DAYS"]))
+              window = get(f"&per_page=100&created=%3E%3D{window_start.isoformat()}")
+              runs = window["workflow_runs"]
+              # Fewer runs in the window than ever: older ones exist, so the window is the span. Otherwise
+              # every scheduled run there has been is in it, and the span starts at the first of them.
+              start = window_start if window["total_count"] < total else min(day_of(r) for r in runs)
+              by_day = {}
+              for r in runs:
+                  by_day.setdefault(day_of(r), []).append(r)
+              def state(rs):
+                  done = [r["conclusion"] for r in rs if r["status"] == "completed"]
+                  if "success" in done: return "clean"
+                  if "failure" in done: return "FAILED"
+                  if len(done) < len(rs): return "running"
+                  if done: return "cancelled or timed out"
+                  return None
+              lines, missed = [], []
+              day = start
+              while day <= today:
+                  s = state(by_day.get(day, []))
+                  if s is None and day < today:
+                      s = "did NOT run"
+                  if s is not None:
+                      lines.append(f"| {day} | {s} |")
+                  if s in ("did NOT run", "cancelled or timed out"):
+                      missed.append(f"{day} ({s})")
+                  day += dt.timedelta(days=1)
+              head = f"Nightly fuzz, nights {start} to {today} (UTC)"
+              body = f"{head}: {len(missed)} did not run: {', '.join(missed)}." if missed else f"{head}: every night ran."
+          print(body)
+          for m in missed:
+              print(f"::warning::Nightly fuzz did not run on {m}.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(f"### {body}\n\n")
+              if lines:
+                  out.write("| Night | Result |\n|---|---|\n" + "\n".join(lines) + "\n\n")
+          PY
+          then
+            echo "::warning::Skipped-night check failed; the nights are unchecked."
+            echo "Skipped-night check: FAILED to run; the nights are unchecked." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Held at v5 on purpose; see the note in ci.yml before changing it.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Clean (mandatory — defeats the Kotlin 2.3.10 incremental-cache bug)
+        run: ./gradlew clean
+
+      - name: Fuzz the renderer
+        run: |
+          echo "fuzz seed=$FUZZ_SEED cases=$FUZZ_CASES"
+          echo "Fuzz run: seed $FUZZ_SEED, $FUZZ_CASES cases." >> "$GITHUB_STEP_SUMMARY"
+          ./gradlew testFuzzDebug -PfuzzSeed="$FUZZ_SEED" -PfuzzCases="$FUZZ_CASES" --rerun-tasks
+
+      # Every crash, hang and lost neighbour is written here as it is found (input + minimised
+      # input + stack), so a run that fails, or is killed by the timeout mid-hang, still leaves
+      # the reproducer behind.
+      - name: Upload findings and reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-${{ env.FUZZ_SEED }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            app/build/fuzz-findings/**
+            app/build/reports/tests/testFuzzDebug/**
+            app/build/test-results/testFuzzDebug/**
+          retention-days: 14
+          if-no-files-found: ignore

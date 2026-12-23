@@ -42,7 +42,7 @@ class PdfLightExportGoldenTest {
         canvas.drawColor(Color.WHITE)
         builder.forEachBlock(spec) { index, _, view ->
             canvas.save()
-            canvas.translate(0f, bounds[index].first.toFloat())
+            canvas.translate(view.left.toFloat(), bounds[index].first.toFloat())
             view.draw(canvas)
             canvas.restore()
         }

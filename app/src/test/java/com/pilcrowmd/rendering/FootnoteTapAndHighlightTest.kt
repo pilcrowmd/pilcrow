@@ -3,7 +3,9 @@
 
 package com.pilcrowmd.rendering
 
+import android.app.Activity
 import android.graphics.RectF
+import android.os.Looper
 import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.URLSpan
@@ -18,9 +20,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
+import java.time.Duration
 import kotlin.math.abs
 
 /**
@@ -57,6 +62,25 @@ class FootnoteTapAndHighlightTest {
             RecyclerView.NO_POSITION,
             highlightedBlock(plain),
         )
+    }
+
+    /** S8-A168 (F-31): the end of the tint asks for a repaint; without one it stays on a screen at rest. */
+    @Test
+    fun `the arrival tint is repainted away when its time is up`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val list = RecyclerView(activity).also { applyReaderBottomSpacer(it) }
+        activity.setContentView(list)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idle()
+        highlightOnArrival(list, 7)
+        main.idleFor(Duration.ofMillis(600))
+        assertEquals("still tinted half way", 7, highlightedBlock(list))
+        shadowOf(list).clearWasInvalidated()
+
+        main.idleFor(Duration.ofMillis(700))
+
+        assertEquals(RecyclerView.NO_POSITION, highlightedBlock(list))
+        assertTrue("the list is asked to draw again", shadowOf(list).wasInvalidated())
     }
 
     // --- widened tap target --------------------------------------------------------------

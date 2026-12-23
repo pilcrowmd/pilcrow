@@ -87,7 +87,7 @@ class HtmlCodeTagTest {
         val block = markwon.render(markwon.parse("<pre><code>val a = 1\nval b = 2</code></pre>")) as Spanned
         assertEquals("val a = 1\nval b = 2", block.toString())
         val spans = block.getSpans(0, block.length, Any::class.java)
-        assertEquals(listOf(CodeSpan::class.java), spans.map { it.javaClass })
+        assertTrue("one inline-code span: ${spans.toList()}", spans.singleOrNull() is CodeSpan)
         assertEquals(0 to block.length, block.getSpanStart(spans[0]) to block.getSpanEnd(spans[0]))
     }
 }

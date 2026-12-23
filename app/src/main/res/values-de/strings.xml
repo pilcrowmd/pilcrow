@@ -71,6 +71,7 @@
     <string name="toolbar_search">Suchen</string>
     <string name="toolbar_contents">Inhaltsverzeichnis</string>
     <string name="toolbar_save">Speichern</string>
+    <string name="toolbar_save_unsaved">Speichern, nicht gespeicherte Änderungen</string>
     <string name="toolbar_saving">Wird gespeichert</string>
     <string name="toolbar_undo">Rückgängig machen</string>
     <string name="toolbar_redo">Wiederholen</string>
@@ -186,6 +187,9 @@
     <string name="settings_formatting_bar_summary">Schaltflächen für Fett, Listen und Links über der Tastatur</string>
     <string name="settings_wrap_code_lines">Lange Codezeilen umbrechen</string>
     <string name="settings_wrap_code_lines_summary">Im Lesemodus umbrechen statt seitlich scrollen</string>
+    <string name="settings_code_ligatures">Code-Ligaturen</string>
+    <string name="settings_code_ligatures_summary">Paare wie -&gt; und != zu einem Zeichen verbinden</string>
+    <string name="settings_code_ligatures_none">Diese Schrift hat keine Ligaturen</string>
     <string name="settings_full_screen_reading">Vollbild-Lesen</string>
     <string name="settings_full_screen_reading_summary">Obere Leiste und Navigationsleiste beim Lesen ausblenden</string>
     <string name="settings_full_screen_reading_hint">Wischen Sie vom oberen oder unteren Rand herein, um sie für ein paar Sekunden wieder einzublenden.</string>
@@ -195,6 +199,9 @@
     <string name="settings_pdf_colors">PDF-Farben</string>
     <string name="settings_pdf_colors_light">Hell für den Druck</string>
     <string name="settings_pdf_colors_theme">App-Design übernehmen</string>
+    <string name="settings_pdf_margins">PDF-Ränder</string>
+    <string name="settings_pdf_margins_normal">Normal</string>
+    <string name="settings_pdf_margins_narrow">Schmal</string>
     <string name="settings_email_us">Schreiben Sie uns</string>
     <string name="settings_email_us_summary">Sagen Sie uns, was wir bauen sollen</string>
     <string name="settings_report_issue">Problem auf GitHub melden</string>
@@ -314,10 +321,12 @@
     </plurals>
     <string name="welcome_browse_folders">Meine Ordner</string>
     <string name="note_link_cannot_open">Diese Datei kann nicht geöffnet werden</string>
+    <string name="system_picker_missing">Die Dateiauswahl lässt sich auf diesem Gerät nicht öffnen</string>
     <string name="note_link_not_found">Notiz nicht gefunden: %1$s</string>
     <string name="footnote_marker">Fußnote %1$s</string>
     <string name="footnote_sheet_close">Schließen</string>
     <string name="settings_section_general">Allgemein</string>
+    <string name="settings_start_tab">Tab beim Start</string>
     <string name="settings_confirm_exit">Vor dem Beenden bestätigen</string>
     <string name="settings_confirm_exit_summary">Auf dem Startbildschirm zweimal Zurück drücken, um die App zu verlassen</string>
 
@@ -376,4 +385,36 @@
     <string name="file_panel_new_file_taken">Hier gibt es bereits eine Datei mit diesem Namen.</string>
     <string name="file_panel_new_file_failed">Die Datei konnte nicht erstellt werden. Versuchen Sie einen anderen Namen.</string>
     <string name="file_panel_read_only">Dieser Ordner ist schreibgeschützt, daher können hier keine neuen Dateien erstellt werden.</string>
+    <string name="statistics_title">Statistik</string>
+    <string name="statistics_words">Wörter</string>
+    <string name="statistics_characters">Zeichen</string>
+    <string name="statistics_characters_without_spaces">Zeichen ohne Leerzeichen</string>
+    <string name="statistics_paragraphs">Absätze</string>
+    <string name="statistics_lines">Zeilen</string>
+    <string name="statistics_headings">Überschriften</string>
+    <string name="statistics_reading_time">Lesezeit</string>
+    <string name="statistics_counting">Wird gezählt…</string>
+    <string name="statistics_note_markdown">Zählt den Text, wie ihn der Lesemodus zeigt. Lesezeit: %1$s Wörter pro Minute.</string>
+    <string name="statistics_note_plain">Zählt den Text, wie er geschrieben ist. Lesezeit: %1$s Wörter pro Minute.</string>
+    <string name="statistics_note_large">Diese Datei ist zu lang, um sie wie im Lesemodus zu zählen, daher wird der Text gezählt, wie er geschrieben ist. Lesezeit: %1$s Wörter pro Minute.</string>
+    <string name="statistics_row_description">%1$s: %2$s</string>
+    <string name="statistics_under_a_minute">&lt; 1 Min.</string>
+    <string name="statistics_under_a_minute_spoken">weniger als eine Minute</string>
+    <string name="statistics_hours_and_minutes">%1$s %2$s</string>
+    <plurals name="statistics_minutes">
+        <item quantity="one">%1$s Min.</item>
+        <item quantity="other">%1$s Min.</item>
+    </plurals>
+    <plurals name="statistics_hours">
+        <item quantity="one">%1$s Std.</item>
+        <item quantity="other">%1$s Std.</item>
+    </plurals>
+    <plurals name="statistics_minutes_spoken">
+        <item quantity="one">%1$s Minute</item>
+        <item quantity="other">%1$s Minuten</item>
+    </plurals>
+    <plurals name="statistics_hours_spoken">
+        <item quantity="one">%1$s Stunde</item>
+        <item quantity="other">%1$s Stunden</item>
+    </plurals>
 </resources>

@@ -5,16 +5,16 @@ LaTeX that most note apps and AI assistants produce. PilcrowMD draws them on you
 
 **What to look for**
 
-- Every formula is drawn as maths, not shown as `$…$` source – except the few in **Part F**, which
-  are known gaps and should fall back to their source text without breaking anything around them.
+- Every formula is drawn as maths, not shown as `$…$` source, also the less common ways of writing
+  one in **Part F**. Only the last formula there is broken on purpose: it cannot be drawn properly,
+  but it must not break anything around it.
 - Inline formulas sit inside the sentence; display formulas (`$$…$$`) are centred on their own line.
 - Change **Settings → Reading text size**: formulas grow and shrink with the text.
 - Wide formulas should scroll or fit; nothing should be cut off at the right edge.
 - Try both themes (**Settings → Theme**): formulas stay readable on both.
 
-**Known gaps in version 1.1.7** – we know about these, no need to report them:
+**Known gaps in version 1.1.8** – we know about these, no need to report them:
 
-- `\( … \)` and `\[ … \]` are not treated as maths; use `$…$` and `$$…$$`.
 - When a file is reopened, its formulas can show as source for a moment before they are drawn.
 
 Found something not on this list? Please open an issue at
@@ -145,7 +145,7 @@ $$
 
 Plain-text chemistry (no maths needed): H₂O, CO₂, Ca²⁺, ¹⁴C, 2 H₂ + O₂ → 2 H₂O.
 
-## Part F – known gaps (these should fall back to source text, without breaking the page)
+## Part F – less common ways to write a formula (these should be drawn too)
 
 Equation number:
 
@@ -170,7 +170,8 @@ A formula inside a table:
 | Energy   | $E = mc^{2}$       |
 | Area     | $A = \pi r^{2}$    |
 
-A formula that cannot be parsed at all: $\frac{1}{$ – the text after it must still show.
+A formula that is broken on purpose, with a bracket that never closes: $\frac{1}{$ – it may look
+half-drawn, but the text after it must still show.
 
 The text after it.
 

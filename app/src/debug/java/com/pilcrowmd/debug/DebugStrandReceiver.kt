@@ -9,7 +9,6 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.pilcrowmd.PilcrowApplication
-import com.pilcrowmd.repository.LocalFileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +36,7 @@ import kotlinx.coroutines.withTimeout
 class DebugStrandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? PilcrowApplication ?: return
-        val repo = app.container.fileRepository as? LocalFileRepository ?: return
+        val repo = app.container.fileRepository.journalOwner() ?: return
 
         val suffix = intent.getStringExtra("key")?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
         // A path-based ExternalStorageProvider URI under a folder the app was never granted: any

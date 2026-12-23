@@ -41,6 +41,9 @@ internal fun NoteLinksEffect(
         linksViewModel?.let { forwardBareLinks(it, viewModel) }
     }
     LaunchedEffect(linksViewModel) {
+        linksViewModel?.backNotes?.collect(viewModel::setLinkBackNotes)
+    }
+    LaunchedEffect(linksViewModel) {
         linksViewModel?.events?.collect { event ->
             handleNoteLinkEvent(event, viewModel, context, { uri, type -> openExternally(context, uri, type) }) {
                 currentShowMessage.value(it)

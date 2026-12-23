@@ -40,6 +40,7 @@ import com.pilcrowmd.R
 fun TextView.enableBlockSelection() {
     setTextIsSelectable(true)
     movementMethod = ReaderMovementMethod
+    setOnLongClickListener(NearestWordOnEmptySpace)
     // A prose block already has FootnoteMarkerAccessibility, which applies the same rule; replacing it
     // here would silently take away every marker's TalkBack button (M-76).
     if (!ViewCompat.hasAccessibilityDelegate(this)) ViewCompat.setAccessibilityDelegate(this, NoClickWithoutListener)
@@ -80,7 +81,17 @@ internal fun TextView.isPlainTap(event: MotionEvent): Boolean = !hasSelection() 
  * the shared movement method, because split touches send each block its own DOWN; keyed by downTime,
  * so a lone UP, with no DOWN on record, still taps.
  */
-private class DownPoint(val downTime: Long, val rawX: Float, val rawY: Float)
+private class DownPoint(val downTime: Long, val rawX: Float, val rawY: Float, val x: Float, val y: Float)
+
+/**
+ * Where the finger now long-pressing this block went down, in the block's own coordinates; null when none is
+ * down. It is forgotten here: the platform keeps the ACTION_UP of a long-press from the movement method,
+ * which forgets it for every other gesture.
+ */
+internal fun TextView.takeFingerDown(): Pair<Float, Float>? = (getTag(R.id.reader_down_point) as? DownPoint)?.let {
+    setTag(R.id.reader_down_point, null)
+    it.x to it.y
+}
 
 private fun TextView.movedPastSlop(up: MotionEvent): Boolean {
     val down = getTag(R.id.reader_down_point) as? DownPoint ?: return false
@@ -106,8 +117,10 @@ private fun TextView.movedPastSlop(up: MotionEvent): Boolean {
 object ReaderMovementMethod : ArrowKeyMovementMethod() {
     override fun onTouchEvent(widget: TextView, buffer: Spannable, event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN ->
-                widget.setTag(R.id.reader_down_point, DownPoint(event.downTime, event.rawX, event.rawY))
+            MotionEvent.ACTION_DOWN -> widget.setTag(
+                R.id.reader_down_point,
+                DownPoint(event.downTime, event.rawX, event.rawY, event.x, event.y),
+            )
             MotionEvent.ACTION_POINTER_DOWN -> {
                 widget.setTag(R.id.reader_down_point, null)
                 endBlockSelection(widget)

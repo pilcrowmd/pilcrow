@@ -76,12 +76,13 @@ PilcrowMD 1.1.7 makes room for a tablet screen:
 - **Full GitHub-Flavored Markdown** – headings, emphasis, lists, task lists, blockquotes, tables,
   fenced code, thematic breaks, links, and pictures stored with the note (web pictures are not downloaded).
 - **Native syntax highlighting** for fenced code blocks, with a one-tap copy button.
-- **LaTeX math** – inline (`$…$` or `$$…$$`) and block `$$…$$`, rendered as crisp native bitmaps
-  (no WebView). Single-`$` parsing is currency-aware, so `$5 and $10` stays plain text.
+- **LaTeX math** – inline (`$…$`, `$$…$$` or `\(…\)`) and block (`$$…$$` or `\[…\]`), rendered as
+  crisp native bitmaps (no WebView). Single-`$` parsing is currency-aware, so `$5 and $10` stays
+  plain text, and ordinary escaped brackets such as `\[not a link\]` stay text too.
 - **File panel** – with no file open, the app shows three tabs: Recent (the last 30 files you
-  opened), Favorites and My folders. Each action is a button with a short label: Open file and
-  New file on Recent, Add folder on My folders, New file here inside a folder. Swipe a Recent row
-  left to remove it, with Undo.
+  opened), Favorites and My folders. Each action is a button, with a label until you have used
+  it: Open file and New file on Recent, Add folder on My folders, New file here inside a folder.
+  Swipe a Recent row left to remove it, with Undo.
 - **Favorites** – star a file from the reader's toolbar or with the star on any row.
 - **Reader + source editor** – toggle between a polished reader and a real code editor with
   Markdown highlighting, a line-number gutter, and soft wrap.

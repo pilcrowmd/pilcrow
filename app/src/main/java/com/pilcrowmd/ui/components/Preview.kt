@@ -78,6 +78,7 @@ import com.pilcrowmd.domain.markdown.ReaderModel
 import com.pilcrowmd.domain.markdown.ScrollPercent
 import com.pilcrowmd.domain.model.SearchMatch
 import com.pilcrowmd.rendering.AnchorTargets
+import com.pilcrowmd.rendering.ButtonNameHandler
 import com.pilcrowmd.rendering.CodeHighlighting
 import com.pilcrowmd.rendering.DetailsDecoration
 import com.pilcrowmd.rendering.DetailsState
@@ -127,10 +128,9 @@ import kotlin.math.roundToInt
  * `onScrollChanged`, and restored via `LinearLayoutManager.scrollToPositionWithOffset` — robust to
  * block heights changing between sessions, unlike a single absolute pixel offset.
  *
- * IMPORTANT: `update` runs on EVERY recomposition (including every scroll, since `scrollPosition`
- * is a parameter). So every side effect here is guarded to fire ONLY when its own input actually
- * changes — otherwise normal scrolling would re-run setMarkdown / smoothScroll every frame and
- * destroy the scroll experience.
+ * IMPORTANT: `update` runs on EVERY recomposition. So every side effect here is guarded to fire
+ * ONLY when its own input actually changes — otherwise a recomposition while scrolling would re-run
+ * setMarkdown / smoothScroll and destroy the scroll experience.
  *
  * Search highlighting is applied at BIND time by ProseBlockEntry via a shared
  * [SearchHighlight] (survives recycling); this composable just updates it and calls
@@ -150,6 +150,8 @@ fun MarkdownPreview(
     fontScale: Float = 1.0f,
     fontSet: FontSet = FontSets.DEFAULT,
     wrapCodeLines: Boolean = false,
+    // GitHub #53: false draws the code as typed. The caller passes what the font set allows (drawsCodeLigatures).
+    codeLigatures: Boolean = true,
     scrollPosition: ScrollAnchor = ScrollAnchor(),
     onScrollChanged: (ScrollAnchor) -> Unit = {},
     onFontScaleChange: (Float) -> Unit = {},
@@ -225,6 +227,7 @@ fun MarkdownPreview(
     // sheet open; keyed on the text, so another document closes it and the same text re-prepared does not.
     var openNoteBlock by rememberSaveable(model?.content) { mutableStateOf<Int?>(null) }
     val openNoteAt = rememberUpdatedState<(Int) -> Unit> { openNoteBlock = it }
+    var pressedViewButton by remember { mutableStateOf<PressedViewButton?>(null) }
     val lastSearchKey = remember { mutableStateOf<String?>(null) }
     val lastJumpSeq = remember { mutableStateOf(0) }
     val lastCaretRevealSeq = remember { mutableStateOf(0) }
@@ -370,15 +373,22 @@ fun MarkdownPreview(
                     setTag(R.id.note_link_handler, NoteLinkHandler { currentOnNoteLink.value(it) })
                     // M-76: a marker tap opens its note in the sheet below.
                     setFootnoteTapHandler { openNoteAt.value(it) }
+                    // S8-A174: a long-press on a note's back arrow, a View, shows its name in the tooltip below.
+                    // Its place is measured in the list's frame, which fills this Box as the tooltip's anchor does.
+                    setTag(
+                        R.id.button_name_handler,
+                        ButtonNameHandler { pressedViewButton = PressedViewButton.of(it, parent as View) },
+                    )
                     addItemDecoration(DetailsDecoration(context, detailsState, c))
                     adapter = RecyclerAdapterEntries.buildMarkdownAdapter(
                         context,
-                        renderer.markwonFor(c, fontScale),
+                        renderer.markwonFor(c, fontScale, fontSet.monoRegular, codeLigatures),
                         fontScale,
                         fontSet,
                         searchHighlight,
                         c,
                         wrapCodeLines,
+                        codeLigatures,
                         detailsState,
                         codeHighlighting,
                         mermaidDiagrams,
@@ -514,7 +524,7 @@ fun MarkdownPreview(
                 // already-populated (swapAdapter keeps the recycled-view pool), then restore the anchor
                 // synchronously so the first layout of the new adapter lands in place — no blank frame,
                 // no reposition flash. A render-mode toggle arrives as a new model instead (path 1).
-                val configKey = "${liveFontScale.value}|${fontSet.id}|$wrapCodeLines|" +
+                val configKey = "${liveFontScale.value}|${fontSet.id}|$wrapCodeLines|$codeLigatures|" +
                     "${c.primaryBackground}|$imageAccessKey"
                 if (configKey != lastConfig.value) {
                     // Keep the user's place across the rebuild: the live anchor mid-reading (e.g. the
@@ -531,12 +541,13 @@ fun MarkdownPreview(
                     val newAdapter = RecyclerAdapterEntries.buildMarkdownAdapter(
                         rv.context,
                         // M-121: the instance matches the scale, so the maths is sized with the text.
-                        renderer.markwonFor(c, liveFontScale.value),
+                        renderer.markwonFor(c, liveFontScale.value, fontSet.monoRegular, codeLigatures),
                         liveFontScale.value,
                         fontSet,
                         searchHighlight,
                         c,
                         wrapCodeLines,
+                        codeLigatures,
                         detailsState,
                         codeHighlighting,
                         mermaidDiagrams,
@@ -544,7 +555,7 @@ fun MarkdownPreview(
                         words = renderer.words,
                     )
                     // Populate before attaching → no empty frame.
-                    val markwon = renderer.markwonFor(c, liveFontScale.value)
+                    val markwon = renderer.markwonFor(c, liveFontScale.value, fontSet.monoRegular, codeLigatures)
                     newAdapter.show(markwon, model, detailsState, anchorTargets, seamState)
                     rv.detailsDecoration()?.scheme = c
                     // The tail is two body lines, so it follows the scale and the font the blocks were built at.
@@ -591,7 +602,7 @@ fun MarkdownPreview(
                     lastModel.value = model
                     // A tint is an index into the blocks being replaced (M-06).
                     clearReaderHighlight(rv)
-                    val markwon = renderer.markwonFor(c, liveFontScale.value)
+                    val markwon = renderer.markwonFor(c, liveFontScale.value, fontSet.monoRegular, codeLigatures)
                     adapter.show(markwon, model, detailsState, anchorTargets, seamState)
                     adapter.notifyDataSetChanged()
                     pendingRestore.post(rv, restore)
@@ -708,6 +719,8 @@ fun MarkdownPreview(
                 .padding(top = 8.dp, end = 12.dp),
         )
 
+        pressedViewButton?.let { ViewButtonName(it) }
+
         // S8-A7: the style the entry drew the diagram with (same token object [c]), so the cached picture answers.
         openDiagram?.let { OpenDiagramViewer(it, mermaidRenderer, MermaidStyle.from(c)) { openDiagram = null } }
 
@@ -715,7 +728,7 @@ fun MarkdownPreview(
         (openNoteBlock?.let { model?.blocks?.getOrNull(it) } as? FootnoteDefinitionBlock)?.let { note ->
             FootnoteSheet(
                 note = note,
-                markwon = renderer.markwonFor(c, liveFontScale.value),
+                markwon = renderer.markwonFor(c, liveFontScale.value, fontSet.monoRegular, codeLigatures),
                 fontScale = liveFontScale.value,
                 fontSet = fontSet,
                 onDismiss = { openNoteBlock = null },
@@ -756,9 +769,13 @@ internal fun applyPinchFrameKeepingFocus(rv: RecyclerView, focusX: Float, focusY
 /** A point of text: the block at adapter [position], [fraction] of the way down its height. */
 private class PinchFocalAnchor(val position: Int, val fraction: Float)
 
-/** The point of text under ([x], [y]), or null when no block is there (a gap, or past the end). */
+/**
+ * The point of text under ([x], [y]), or null when no block is there (a gap, or past the end). A pinch
+ * that starts beside the text (the side margin on a tablet) takes the block at its height (S8-A168, F-28).
+ */
 private fun pinchFocalAnchorUnder(rv: RecyclerView, x: Float, y: Float): PinchFocalAnchor? {
-    val block = rv.findChildViewUnder(x, y) ?: return null
+    val columnCentre = (rv.paddingLeft + rv.width - rv.paddingRight) / 2f
+    val block = rv.findChildViewUnder(x, y) ?: rv.findChildViewUnder(columnCentre, y) ?: return null
     val position = rv.getChildAdapterPosition(block)
     if (position == RecyclerView.NO_POSITION || block.height <= 0) return null
     return PinchFocalAnchor(position, (y - block.top) / block.height)
@@ -1194,22 +1211,24 @@ private fun rememberTouchExplorationEnabled(): Boolean {
 @Composable
 private fun JumpButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     val c = mdColors()
-    Surface(
-        shape = CircleShape,
-        color = c.secondarySurface.copy(alpha = 0.85f),
-        // M-220: the label and the role sit on the clickable node itself, so TalkBack reads one node,
-        // "Scroll to top, button", rather than merging a label up from the icon.
-        modifier = Modifier
-            .size(40.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = c.secondaryText,
-            modifier = Modifier.padding(8.dp),
-        )
+    ButtonName(description) {
+        Surface(
+            shape = CircleShape,
+            color = c.secondarySurface.copy(alpha = 0.85f),
+            // M-220: the label and the role sit on the clickable node itself, so TalkBack reads one node,
+            // "Scroll to top, button", rather than merging a label up from the icon.
+            modifier = Modifier
+                .size(40.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description },
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = c.secondaryText,
+                modifier = Modifier.padding(8.dp),
+            )
+        }
     }
 }
 

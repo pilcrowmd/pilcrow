@@ -319,16 +319,15 @@ class LocalFileRepositorySaveFaultTest {
     fun `a descriptor whose close throws after a full write reports failure over complete new bytes`() {
         failSave(SaveFault.CLOSE_THROWS_AFTER_FULL_WRITE)
         assertArrayEquals(NEW, target.readBytes())
+        assertTrue("F-03: a failed close keeps the slot", rig.slotFile(uri, ".committing").exists())
         assertRelaunchLandsOn(NEW, "close throws after a full write")
     }
 
     /**
-     * M-355. `saveFile` discards the slot BEFORE `pfd.close()`. A provider that buffers the bytes and
-     * reports its commit failure at close leaves the target as the "wt" open left it (empty) with no
-     * slot to recover from. Latent on stock Android (AOSP's `ParcelFileDescriptor.close()` swallows
-     * close errors), live for any provider or wrapper whose close() reports failure.
+     * M-355, F-03 (S8-A170). A provider that buffers the bytes and reports its commit failure at close
+     * leaves the target as the "wt" open left it (empty). The slot is discarded only after the close, so
+     * the save is a failure and the slot recovers the text. (Before, it was discarded first: nothing left.)
      */
-    @Ignore("M-355: the WAL slot is discarded before pfd.close(), so a failure reported at close is unrecoverable")
     @Test
     fun `a provider that fails to commit at close keeps the slot for recovery`() {
         failSave(SaveFault.CLOSE_THROWS_PROVIDER_UNCOMMITTED)

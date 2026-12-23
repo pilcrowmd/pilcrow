@@ -81,6 +81,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * the operation: the offer starts null, the draft file starts absent or present as the test arranges
  * it, the mode starts as the reader.
  */
+@Suppress("LargeClass") // every test shares the kill-and-reopen fixture
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Category(MainDispatcherSuite::class)
@@ -271,9 +272,14 @@ class MarkdownViewModelDraftRecoveryTest {
      * the draft put it back (on a slow CI runner, the orphan Discard test).
      */
     private suspend fun keepDraft(target: Uri, text: String, killAfter: Boolean = true): MarkdownViewModel {
-        val (vm, writes) = firstProcess()
+        val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val drafts = RecordingDrafts(LocalDraftRepository(draftDir, scope = writes))
+        val vm = newVm(drafts = drafts)
         vm.loadFile(target)
         vm.awaitOpen(target)
+        // S8-A170: the document is shown just before its draft is looked up. Once the look-up is asked it
+        // holds the file, so the draft typed below is written after it ends and is never offered back.
+        poll("the load's draft look-up to be asked") { drafts.reads.get() > 0 }
         vm.type(text)
         val before = draftFiles().size
         poll("the draft of $target to be written") {
@@ -606,6 +612,8 @@ class MarkdownViewModelDraftRecoveryTest {
         val vm = newVm(drafts = drafts)
         vm.loadFile(uri)
         vm.awaitOpen()
+        // S8-A170: the load's own look-up is counted before the baseline below is taken, not after.
+        poll("the load's draft look-up to be asked") { drafts.reads.get() == 1 }
         vm.type("original\ntyped\n")
         poll("the draft to be written") {
             vm.flushDraft()
@@ -892,5 +900,177 @@ class MarkdownViewModelDraftRecoveryTest {
         }
 
         assertNotNull("the orphan is the oldest but is protected", store.read(gone))
+    }
+
+    // ── S8-A168 (F-16): an offer never outlives the document it was made for ───────────────────
+
+    /** An edit of [uri] after the offer went is kept as a draft again: the file is no longer held. */
+    private suspend fun assertDraftsAreWrittenAgain(vm: MarkdownViewModel) {
+        val text = "original\ntyped later\n"
+        vm.type(text)
+        poll("the later edit to be kept") {
+            vm.flushDraft()
+            draftFiles().any { text.trim() in it.readText() }
+        }
+    }
+
+    @Test
+    fun `closing the file drops its offer and keeps the draft`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val (vm, _) = reopenWithOffer()
+
+        vm.closeFile()
+        vm.currentDocument.first { it == null }
+
+        assertNull("no offer over the start screen", vm.recoveryOffer.value)
+        assertEquals("the draft stays stored", 1, draftFiles().size)
+        reopenWithOffer(vm = vm) // and is offered again
+    }
+
+    @Test
+    fun `a new document drops the offer of the file it replaced and keeps the draft`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val (vm, _) = reopenWithOffer()
+
+        vm.newDocument()
+        vm.currentDocument.first { it != null && it.uri == null }
+
+        assertNull("no offer over the new document", vm.recoveryOffer.value)
+        assertEquals("the draft stays stored", 1, draftFiles().size)
+    }
+
+    /** The real store, but the first look-up waits at [gate] and then finds nothing. */
+    private class FirstLookUpFindsNothing(private val inner: DraftRepository) : DraftRepository by inner {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        private val lookUps = AtomicInteger()
+
+        override suspend fun read(uri: Uri): Draft? {
+            if (lookUps.getAndIncrement() > 0) return inner.read(uri)
+            started.complete(Unit)
+            gate.await()
+            return null
+        }
+    }
+
+    /**
+     * The file is loaded twice, and the first load's look-up answers last. It must not give up the hold:
+     * the next keystroke would be written over the draft the user is being asked about.
+     */
+    @Test
+    fun `a late look-up of an earlier load leaves the offer and its draft alone`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val drafts = FirstLookUpFindsNothing(LocalDraftRepository(draftDir))
+        val counting = CountingDrafts(drafts)
+        val vm = newVm(drafts = counting)
+        vm.loadFile(uri)
+        drafts.started.await() // the document is on screen before its look-up starts
+        reopenWithOffer(vm = vm)
+
+        drafts.gate.complete(Unit) // Main is unconfined: the late look-up runs to its end in here
+        vm.type("something else\n")
+        vm.flushDraft()
+
+        assertNotNull("the offer stays", vm.recoveryOffer.value)
+        assertEquals("nothing is written over the draft", 0, counting.detached.get())
+    }
+
+    /** The file now holds what the draft holds, so the look-up of the reload finds nothing to offer. */
+    @Test
+    fun `loading the same file again replaces its offer, and drafts are written again`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val (vm, _) = reopenWithOffer()
+
+        files.texts[uri] = "original\ntyped\n"
+        vm.loadFile(uri)
+        vm.currentDocument.first { it?.content == "original\ntyped\n" }
+        poll("the draft that equals the file to be removed") { draftFiles().isEmpty() }
+
+        poll("the offer to go") { vm.recoveryOffer.value == null }
+        assertDraftsAreWrittenAgain(vm)
+    }
+
+    @Test
+    fun `reloading over the edits drops the offer, and drafts are written again`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val (vm, _) = reopenWithOffer()
+
+        files.texts[uri] = "from another app\n"
+        vm.reloadChangedFile(discardEdits = true)
+        vm.currentDocument.first { it?.content == "from another app\n" }
+
+        poll("the offer to go with its draft") { vm.recoveryOffer.value == null }
+        poll("the thrown away draft to go") { draftFiles().isEmpty() }
+        assertDraftsAreWrittenAgain(vm)
+    }
+
+    @Test
+    fun `Save as to another file drops the offer made for the old one`() = inRealTime {
+        val copy = Uri.parse("content://test/copy.md")
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val (vm, _) = reopenWithOffer()
+
+        vm.saveActiveDocumentAs(copy)
+        vm.awaitOpen(copy)
+
+        poll("the offer to go: it is not the copy's") { vm.recoveryOffer.value == null }
+    }
+
+    /** S8-A170: Save-As while the old file's draft is still looked up. Nobody answered it, so it stays stored. */
+    @Test
+    fun `Save as during the look-up keeps the old file's unanswered draft`() = inRealTime {
+        val copy = Uri.parse("content://test/copy.md")
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val drafts = GatedDrafts(LocalDraftRepository(draftDir), slowUri = uri)
+        val vm = newVm(drafts = drafts)
+        vm.loadFile(uri)
+        vm.awaitOpen()
+        withTimeout(5_000) { drafts.lookupStarted.await() }
+
+        vm.saveActiveDocumentAs(copy)
+        vm.awaitOpen(copy)
+        drafts.gate.complete(Unit)
+        withTimeout(5_000) { drafts.lookupFinished.await() }
+        delay(LATE_OFFER_MS)
+
+        assertNull("no offer over the copy", vm.recoveryOffer.value)
+        assertEquals("original\ntyped\n", LocalDraftRepository(draftDir).read(uri)?.text)
+        val (_, offer) = reopenWithOffer(uri)
+        assertEquals("and it is offered when the old file is opened again", uri, offer.uri)
+    }
+
+    /** Closed while its draft is looked up, then a new document saved under the same address. */
+    @Test
+    fun `a look-up that ends after its file was closed offers nothing`() = inRealTime {
+        files.texts[uri] = "original\n"
+        keepDraft(uri, "original\ntyped\n")
+        val drafts = GatedDrafts(LocalDraftRepository(draftDir), slowUri = uri)
+        val vm = newVm(drafts = drafts)
+        vm.loadFile(uri)
+        vm.awaitOpen()
+        drafts.lookupStarted.await()
+        vm.closeFile()
+        vm.newDocument()
+        vm.type("another text\n")
+        vm.saveActiveDocumentAs(uri)
+        vm.awaitOpen()
+
+        drafts.gate.complete(Unit)
+        drafts.lookupFinished.await()
+        delay(LATE_OFFER_MS)
+
+        assertNull("the closed document's offer", vm.recoveryOffer.value)
+    }
+
+    private companion object {
+        /** Room for an offer that must not come: the look-up answers from the store's own thread. */
+        const val LATE_OFFER_MS = 200L
     }
 }

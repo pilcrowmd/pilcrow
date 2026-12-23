@@ -182,6 +182,39 @@ class MainActivityIntentReplayTest {
         }
     }
 
+    /**
+     * S8-A176 item 1: text shared onto unsaved edits waits behind the Save/Discard prompt, and a
+     * rotation while the prompt is up neither loses it nor delivers it a second time.
+     */
+    @Test
+    fun `text shared onto unsaved edits survives a rotation once and opens on Discard`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java, viewIntent(fileA)).setup()
+        awaitValue(fileA, "launch file A opened") { controller.viewModel().currentDocument.value?.uri }
+        val vm = controller.viewModel()
+        vm.updateContent(vm.currentDocument.value!!.id, "# a.md\nmy edit\n")
+        awaitValue(true, "A has unsaved edits") { vm.currentDocument.value?.dirty == true }
+
+        controller.newIntent(
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "shared"),
+        )
+        awaitValue("shared", "the shared text waits behind the prompt") {
+            controller.viewModel().pendingSharedText.value
+        }
+
+        controller.recreate()
+        settle()
+
+        assertEquals(
+            "the text is kept once through the rotation",
+            "shared",
+            controller.viewModel().pendingSharedText.value,
+        )
+        assertEquals("A stays open", fileA, controller.viewModel().currentDocument.value?.uri)
+
+        controller.viewModel().discardAndOpenPending()
+        awaitValue("shared", "Discard opens the shared text") { controller.viewModel().currentDocument.value?.content }
+    }
+
     private companion object {
         const val AWAIT_TIMEOUT_MS = 5_000L
         const val POLL_MS = 5L

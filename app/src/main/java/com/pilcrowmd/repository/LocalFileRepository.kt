@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import com.pilcrowmd.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +21,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.SyncFailedException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -44,7 +47,13 @@ private const val PREFIX_CHUNK = 64 * 1024
  * @param walBaseDir a durable, non-evictable directory (e.g. `Context.noBackupFilesDir`). Cache dirs
  *   MUST NOT be used: Android can wipe them under storage pressure, defeating recovery.
  */
-class LocalFileRepository(private val contentResolver: ContentResolver, walBaseDir: File) : FileRepository {
+class LocalFileRepository(
+    private val contentResolver: ContentResolver,
+    walBaseDir: File,
+    // fsync(2) with its error code, which java.io's FileDescriptor.sync() does not pass on. A seam: no
+    // descriptor's fsync can be made to fail on a developer machine.
+    private val fsync: (FileDescriptor) -> Unit = Os::fsync,
+) : FileRepository {
 
     private val journal = PendingSaveJournal(walBaseDir)
 
@@ -145,7 +154,8 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
      * 1. Stage the full new content + target URI durably and mark commit intent — BEFORE the target
      *    is touched ([PendingSaveJournal.stage]).
      * 2. Open the target "wt" (this truncates it) and write + fsync the bytes.
-     * 3. On success, discard the staged slot.
+     * 3. Close the target, then, with no error from either, discard the staged slot (F-03: a provider
+     *    can report a failed commit only at close).
      *
      * If the target open itself fails, the target was never truncated, so the slot is discarded (no
      * stale recovery later). If the failure happens after the target is opened (it may now be
@@ -182,9 +192,13 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                 }
 
                 // Past this point the target is being truncated/written: keep the slot on any failure.
+                var closed = false
                 try {
                     withContext(NonCancellable) {
                         writeAndSync(pfd, bytes)
+                        // A provider can report a failed commit only at close: the slot goes after it (F-03).
+                        closed = true
+                        pfd.close()
                         journal.discard(key) // durable success → drop the slot (even if cancelled)
                     }
                     Result.success(Unit)
@@ -196,7 +210,8 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                         ),
                     )
                 } finally {
-                    pfd.close()
+                    // After a failed write: the write's error is the one to report, not a second one from close.
+                    if (!closed) runCatching { pfd.close() }
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -214,12 +229,18 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
         journalMutex.withLock {
             try {
                 var recovered = 0
-                for (entry in journal.recoverableEntries()) {
+                // A file's own pending save first: it may write the file, which a set-aside copy is only
+                // compared with. And a copy the file holds is let go (DONE) only when no pending save of
+                // that file is left to write over it later: otherwise its text would be gone then.
+                val stillPending = HashSet<Uri>()
+                for (entry in journal.recoverableEntries().sortedBy { isSetAsideKey(it.key) }) {
+                    val setAside = isSetAsideKey(entry.key)
+                    if (setAside && entry.uri in stillPending) continue
                     try {
                         when (verdictFor(entry.uri, entry.key, entry.file)) {
                             // Another app changed the file since the save began: keep the slot, so it
                             // is offered as Save a copy / Discard and the other app's text is not overwritten (G5).
-                            RecoveryVerdict.CONFLICT -> continue
+                            RecoveryVerdict.CONFLICT -> if (!setAside) stillPending += entry.uri
                             // The write had finished; only the slot's clean-up was missed.
                             RecoveryVerdict.DONE -> journal.discard(entry.key)
                             RecoveryVerdict.APPLY -> {
@@ -230,6 +251,7 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
                         }
                     } catch (_: Exception) {
                         // Leave the slot in place; retry on the next launch.
+                        if (!setAside) stillPending += entry.uri
                     }
                 }
                 Result.success(recovered)
@@ -289,7 +311,8 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
     /**
      * A `DocumentsProvider` answers a query for a document that is gone with no cursor (it catches its
      * own FileNotFoundException and returns null) or, for some providers, an empty one: both read as
-     * [FileCheck.Missing]. A refused query (lost grant, SecurityException) or any other failure, of
+     * [FileCheck.Missing], as does an IllegalArgumentException for a note of a folder whose top still
+     * answers (S8-A173, #55). A refused query (lost grant, SecurityException) or any other failure, of
      * any exception type, is
      * [FileCheck.Unknown]: the lost-grant state has its own "needs reopening" text.
      */
@@ -313,11 +336,34 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
             throw e // a newer check replaced this one; never swallow the cancel
         } catch (_: FileNotFoundException) {
             FileCheck.Missing
+        } catch (_: IllegalArgumentException) {
+            // S8-A173 (#55): a document gone from a folder the app holds a grant on is reported so by
+            // ExternalStorageProvider ("Failed to determine if … is child of …", around its own
+            // FileNotFoundException). Missing only when the folder itself still answers, so a provider
+            // that cannot answer at all stays Unknown.
+            if (folderAnswers(uri)) FileCheck.Missing else FileCheck.Unknown
         } catch (_: Exception) {
             // A provider can throw anything across Binder (UnsupportedOperationException, SQLiteException,
             // IllegalStateException...). This runs on every resume, so it must never crash: Unknown.
             FileCheck.Unknown
         }
+    }
+
+    /** Whether the top of the folder tree [uri] sits in answers a query with a row; false for any other URI. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // no answer of any kind is "no"
+    private fun folderAnswers(uri: Uri): Boolean = try {
+        val root = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+        contentResolver.query(
+            root,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+            null,
+            null,
+            null,
+        )?.use { it.moveToFirst() } == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 
     override fun hasPersistedPermission(uri: Uri): Boolean =
@@ -458,13 +504,16 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
      * recovered onto only if it is still what the save began with, is empty or part-written by that
      * save (a prefix of the staged bytes), or already holds the staged bytes. Anything else is a file
      * another app changed in between. A target that cannot be read is left to the write, which fails
-     * and keeps the slot, as before.
+     * and keeps the slot, as before. A set-aside copy ([PendingSaveJournal.park]) is DONE or CONFLICT only.
      */
     private fun verdictFor(uri: Uri, key: String, staged: File): RecoveryVerdict {
-        val targetPrint = fingerprintOfTarget(uri) ?: return RecoveryVerdict.APPLY
-        val stagedPrint = FileInputStream(staged).use { ByteFingerprint.of(it) }
+        val targetPrint = fingerprintOfTarget(uri)
+        val stagedPrint by lazy { FileInputStream(staged).use { ByteFingerprint.of(it) } }
         return when {
-            targetPrint == stagedPrint -> RecoveryVerdict.DONE
+            targetPrint != null && targetPrint == stagedPrint -> RecoveryVerdict.DONE
+            // A copy set aside by park() is only ever offered to the user, never written back (F-02).
+            isSetAsideKey(key) -> RecoveryVerdict.CONFLICT
+            targetPrint == null -> RecoveryVerdict.APPLY
             targetPrint == journal.baselineOf(key) -> RecoveryVerdict.APPLY
             targetPrint.startsWith("0:") -> RecoveryVerdict.APPLY
             isPrefixOfStaged(uri, staged) -> RecoveryVerdict.APPLY
@@ -523,13 +572,23 @@ class LocalFileRepository(private val contentResolver: ContentResolver, walBaseD
         }
     }
 
-    /** Flush and fsync; tolerate virtual providers (e.g. Drive) whose descriptors can't fsync. */
+    /**
+     * Flush and fsync. A descriptor that cannot be synced at all (a pipe or socket of a virtual
+     * provider such as Drive: [CANNOT_SYNC]) is fine: the flush handed the bytes to the provider, which
+     * owns durability from there. Any other failure is the disk refusing the bytes (EIO, ENOSPC,
+     * EDQUOT, ...): the save has failed, and the caller keeps its staged copy (S8-A179).
+     */
     private fun FileOutputStream.flushAndSync() {
         flush()
         try {
-            fd.sync()
-        } catch (_: SyncFailedException) {
-            // The flush handed the bytes to the provider; it owns durability from here.
+            fsync(fd)
+        } catch (e: ErrnoException) {
+            if (e.errno !in CANNOT_SYNC) throw IOException(e.message, e)
         }
+    }
+
+    private companion object {
+        /** fsync(2)'s answers for a descriptor that has nothing to sync, not for a failed write. */
+        val CANNOT_SYNC = setOf(OsConstants.EINVAL, OsConstants.ENOSYS, OsConstants.EOPNOTSUPP)
     }
 }

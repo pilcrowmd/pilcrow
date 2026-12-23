@@ -49,7 +49,7 @@ internal object ListSplitter {
         var open: ListBlock? = null
         var openChars = 0
         var openSpans = 0
-        var number = (list as? OrderedList)?.startNumber ?: 0
+        var number = startOf(list)
         for (item in generateSequence(list.firstChild) { it.next }.toList()) {
             val chars = inline.chars(item)
             val spans = inline.weight(item)
@@ -139,8 +139,11 @@ internal object ListSplitter {
         return chunks
     }
 
+    /** The number of [list]'s first item: its start number if it is ordered, else 0 (unused). */
+    internal fun startOf(list: ListBlock): Int = (list as? OrderedList)?.startNumber ?: 0
+
     /** An empty list of [list]'s kind and look; an ordered one starts at [number]. */
-    private fun emptyLike(list: ListBlock, number: Int): ListBlock = when (list) {
+    internal fun emptyLike(list: ListBlock, number: Int): ListBlock = when (list) {
         is OrderedList -> OrderedList().also {
             it.startNumber = number
             it.delimiter = list.delimiter

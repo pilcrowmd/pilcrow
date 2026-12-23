@@ -43,7 +43,7 @@ internal fun resolveLatexSynchronously(text: Spanned, textSizePx: Float, @ColorI
             asyncDrawable.setResult(math)
             resolved = true
         }.onFailure { e ->
-            Log.w("JLatexMath", "Synchronous LaTeX render failed: ${e.message}")
+            Log.w("JLatexMath", mathRejectedLog(asyncDrawable.destination, e))
         }
     }
     return resolved

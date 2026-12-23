@@ -13,9 +13,9 @@ import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.export.PdfExporter
 import com.pilcrowmd.rendering.EmojiGlyphs
 import com.pilcrowmd.rendering.MarkwonRenderer
-import com.pilcrowmd.rendering.isReaderFormula
 import com.pilcrowmd.rendering.mermaid.MermaidDiagramRenderer
 import com.pilcrowmd.rendering.mermaid.WebViewMermaidRenderer
+import com.pilcrowmd.rendering.readerFormulaSource
 import com.pilcrowmd.rendering.readerWords
 import com.pilcrowmd.repository.AssetEmojiTable
 import com.pilcrowmd.repository.DraftRepository
@@ -124,7 +124,7 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
 
     /** M-162b: the notes folders, over the same folder grants as [folderAccessRepository]. */
     override val notesFolderRepository: NotesFolderRepository by lazy {
-        LocalNotesFolderRepository(documentTree, notesFolderStore, appContext.resources)
+        LocalNotesFolderRepository(documentTree, notesFolderStore, appContext.resources, favoritesStore)
     }
 
     /** M-160: links between notes, over the notes folders and the same folder grants. */
@@ -179,7 +179,7 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
      * Stateless; encapsulates parsing logic. Built once and reused.
      */
     override val parseMarkdownHeadingsUseCase: ParseMarkdownHeadingsUseCase by lazy {
-        ParseMarkdownHeadingsUseCase()
+        ParseMarkdownHeadingsUseCase(readerParse = markwonRenderer::parseStartForReader)
     }
 
     /**
@@ -188,7 +188,7 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
      * Stateless; built once and reused.
      */
     override val searchMarkdownUseCase: SearchMarkdownUseCase by lazy {
-        SearchMarkdownUseCase(readerWords, emojiShortcodes, isFormula = ::isReaderFormula)
+        SearchMarkdownUseCase(readerWords, emojiShortcodes, formulaSource = ::readerFormulaSource)
     }
 
     /**

@@ -3,7 +3,6 @@
 
 package com.pilcrowmd.ui.components
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -22,14 +21,10 @@ import com.pilcrowmd.di.PLAY_STORE_INSTALLER
  */
 fun openStoreListing(context: Context) {
     val id = context.packageName
-    try {
-        context.startActivity(storeIntent("market://details?id=$id").setPackage(PLAY_STORE_INSTALLER))
-    } catch (_: ActivityNotFoundException) {
-        try {
-            context.startActivity(storeIntent("https://play.google.com/store/apps/details?id=$id"))
-        } catch (_: ActivityNotFoundException) {
-            // No browser either. Nothing to open, and nothing worth crashing over.
-        }
+    val playApp = storeIntent("market://details?id=$id").setPackage(PLAY_STORE_INSTALLER)
+    if (!startedSafely { context.startActivity(playApp) }) {
+        // With no browser either there is nothing to open, and nothing worth crashing over.
+        startedSafely { context.startActivity(storeIntent("https://play.google.com/store/apps/details?id=$id")) }
     }
 }
 

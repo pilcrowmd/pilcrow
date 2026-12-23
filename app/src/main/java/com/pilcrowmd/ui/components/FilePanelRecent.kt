@@ -29,7 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilcrowmd.R
@@ -47,25 +47,26 @@ import com.pilcrowmd.viewmodel.PanelRecentRow
  * removes the row at once, with Undo in a snackbar; the removal is written only when the snackbar
  * goes without Undo (or the list leaves the screen), so Undo needs nothing stored back. The first
  * time ever the list has a row, the top row nudges left and back and a tip says the swipe exists.
- * [clearance] keeps the last row and the Browse all files line clear of the tab's buttons.
+ * The last row and the Browse all files line scroll clear of the tab's [buttons].
  */
 @Composable
 internal fun RecentList(
     state: FilePanelState,
     actions: FilePanelActions,
-    clearance: Dp,
+    buttons: DpSize,
     modifier: Modifier = Modifier,
 ) {
     var removing by remember { mutableStateOf<PanelRecentRow?>(null) }
     SwipeRemoveList(
         rows = state.recentRows,
         key = { it.uri },
+        stamp = { it.lastOpened },
         removedText = R.string.file_panel_removed_recent,
         onRemove = actions.onRemoveRecent,
         state = state,
         actions = actions,
         modifier = modifier,
-        bottomClearance = clearance,
+        buttons = buttons,
         // S8-A157: "Browse all files" after the last row (it was the foot of the + sheet); off while a
         // restore runs, as the rows are.
         footer = if (state.isLoading) null else ({ BrowseAllFiles(actions.onOpenAnyFile, TextAlign.Start) }),
@@ -100,8 +101,9 @@ private fun RecentRow(row: PanelRecentRow, state: FilePanelState, actions: FileP
             recentSecondLine(row, state.nowMillis)
         },
         onClick = when {
+            state.isLoading -> ({}) // a file is still loading: a tap does nothing (S8-A168)
             row.missing -> onAskRemove
-            row.available && !state.isLoading -> ({ actions.onOpenRecent(row.uri) })
+            row.available -> ({ actions.onOpenRecent(row.uri) })
             else -> null
         },
         dimmed = !row.available || row.missing,

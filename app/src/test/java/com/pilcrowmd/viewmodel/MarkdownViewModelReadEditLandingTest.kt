@@ -486,6 +486,46 @@ class MarkdownViewModelReadEditLandingTest {
         }
     }
 
+    /** S8-A180 item 3: a search ahead is parses, and one already in a parse cannot be stopped there. */
+    @Test
+    fun `stop after stop, one search ahead runs at a time and the newest place wins`() {
+        val spy = io.mockk.spyk(ParseMarkdownHeadingsUseCase())
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val searched = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val parsing = java.util.concurrent.CountDownLatch(1)
+        io.mockk.every { spy.offsetOfReaderBlock(any(), any(), any(), any()) } answers {
+            most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            searched += secondArg<Int>()
+            try {
+                parsing.await(10, java.util.concurrent.TimeUnit.SECONDS) // a parse no cancel can end
+                callOriginal()
+            } finally {
+                running.decrementAndGet()
+            }
+        }
+        val vm = vm(parseHeadings = spy)
+        vm.openInReader(uriJagged)
+        vm.onReaderMoved()
+        val stop = { block: Int ->
+            vm.updateReaderMiddle(block, 0f, 2000)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(READER_SETTLE_MILLIS + 50))
+        }
+        stop(10)
+        awaitValue(1, "the first search is in its parse") { running.get() }
+
+        for (block in listOf(20, 30, 40)) stop(block)
+        assertHolds(SETTLE_MILLIS, "no second search beside the first") { running.get() == 1 }
+        parsing.countDown()
+        awaitValue(true, "a landing is worked out") { vm.landingReady }
+
+        assertEquals("searches at once", 1, most.get())
+        assertEquals("the places left in between were never searched", listOf(10, 40), searched.toList())
+        vm.readEditBudgetNs = 1L // the tap has no time for a search of its own
+        vm.switchTo(ViewMode.EDITOR)
+        assertEquals("the newest place", startOfJagged(40), vm.editorCursor.value)
+    }
+
     @Test
     fun `a document too long to be worth it is not searched ahead`() {
         val vm = vm()

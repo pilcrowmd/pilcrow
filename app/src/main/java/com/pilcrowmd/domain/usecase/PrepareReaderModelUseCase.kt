@@ -4,6 +4,7 @@
 package com.pilcrowmd.domain.usecase
 
 import com.pilcrowmd.domain.markdown.AdapterBlocks
+import com.pilcrowmd.domain.markdown.DeepStack
 import com.pilcrowmd.domain.markdown.Details
 import com.pilcrowmd.domain.markdown.HeadingAnchors
 import com.pilcrowmd.domain.markdown.ParagraphSplitter
@@ -51,7 +52,7 @@ class PrepareReaderModelUseCase(
         renderMode == RenderMode.PLAIN -> plain(content, renderMode, PlainReason.PLAIN_TEXT)
         content.length > markdownCeilingChars -> plain(content, renderMode, PlainReason.TOO_LARGE)
         else -> try {
-            markdown(content, renderMode, bareLinks)
+            DeepStack.run { markdown(content, renderMode, bareLinks) }
         } catch (e: OutOfMemoryError) {
             // Sound only because the parse is one discardable computation: everything it allocated
             // is unreachable once this frame unwinds. A second line only — an allocation on another

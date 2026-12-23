@@ -199,6 +199,7 @@ jobs:
             app/build/test-results/testDebugUnitTest/**
             app/build/reports/tests/testMainDispatcherDebug/**
             app/build/test-results/testMainDispatcherDebug/**
+            app/build/fuzz-findings/**
             app/build/reports/roborazzi/**
             app/build/outputs/roborazzi/**
             app/build/reports/lint-results-release.*

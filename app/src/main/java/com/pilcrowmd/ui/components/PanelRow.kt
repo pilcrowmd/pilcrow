@@ -53,7 +53,9 @@ import com.pilcrowmd.ui.theme.mdColors
  * the same as ⋮). The ⋮ is a real button labelled with the file's name for TalkBack; long-press is a
  * shortcut for it, never the only way in. The row owns its ⋮ menu, anchored at the ⋮ button and
  * drawn in the token colours; the menu closes before an item's action runs. [onClick] null: the row
- * cannot be opened (lost grant, or a restore is running), so a tap opens the menu instead. S8-A143
+ * cannot be opened (a lost grant), so a tap opens the menu instead. S8-A168: while a file is loading,
+ * every file row (Recent, Favorites, a note in a folder) passes an [onClick] that does nothing, so a
+ * tap then opens no menu and no Remove sheet. S8-A143
  * T8: [menu] null: the row has no ⋮ and no long-press (a subfolder); [marked]: one accent dot after
  * the name for a new or changed note, which TalkBack reads as "new or changed". S8-A145 T12: the
  * same [menu] items are the row's TalkBack custom actions, so the long-press menu is in TalkBack's
@@ -159,13 +161,15 @@ private fun RowMenu(
     val moreLabel = stringResource(R.string.file_panel_row_more, name)
     Box {
         if (showButton) {
-            IconButton(onClick = { setOpen(true) }) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = moreLabel,
-                    tint = c.secondaryText,
-                    modifier = Modifier.size(20.dp),
-                )
+            ButtonName(moreLabel) {
+                IconButton(onClick = { setOpen(true) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = moreLabel,
+                        tint = c.secondaryText,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
         DropdownMenu(
@@ -192,15 +196,18 @@ data class PanelStar(val starred: Boolean, val onToggle: () -> Unit)
 @Composable
 private fun StarButton(star: PanelStar) {
     val c = mdColors()
-    IconButton(onClick = star.onToggle) {
-        Icon(
-            imageVector = if (star.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
-            contentDescription = stringResource(
-                if (star.starred) R.string.file_panel_remove_favorite else R.string.file_panel_add_favorite,
-            ),
-            tint = if (star.starred) c.accent else c.secondaryText,
-            modifier = Modifier.size(22.dp),
-        )
+    val label = stringResource(
+        if (star.starred) R.string.file_panel_remove_favorite else R.string.file_panel_add_favorite,
+    )
+    ButtonName(label) {
+        IconButton(onClick = star.onToggle) {
+            Icon(
+                imageVector = if (star.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = label,
+                tint = if (star.starred) c.accent else c.secondaryText,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 

@@ -72,6 +72,7 @@
     <string name="toolbar_search">Buscar</string>
     <string name="toolbar_contents">Índice</string>
     <string name="toolbar_save">Guardar</string>
+    <string name="toolbar_save_unsaved">Guardar, cambios sin guardar</string>
     <string name="toolbar_saving">Guardando</string>
     <string name="toolbar_undo">Deshacer</string>
     <string name="toolbar_redo">Rehacer</string>
@@ -188,6 +189,9 @@
     <string name="settings_formatting_bar_summary">Botones de negrita, listas y enlaces sobre el teclado</string>
     <string name="settings_wrap_code_lines">Ajustar líneas de código</string>
     <string name="settings_wrap_code_lines_summary">En modo de lectura, ajusta las líneas en lugar de desplazarlas horizontalmente</string>
+    <string name="settings_code_ligatures">Ligaduras en el código</string>
+    <string name="settings_code_ligatures_summary">Une pares como -&gt; y != en un solo símbolo</string>
+    <string name="settings_code_ligatures_none">Esta fuente no tiene ligaduras</string>
     <string name="settings_full_screen_reading">Lectura a pantalla completa</string>
     <string name="settings_full_screen_reading_summary">Oculta la barra superior y la de navegación al leer</string>
     <string name="settings_full_screen_reading_hint">Desliza desde el borde superior o inferior para mostrarlas unos segundos.</string>
@@ -197,6 +201,9 @@
     <string name="settings_pdf_colors">Colores del PDF</string>
     <string name="settings_pdf_colors_light">Modo claro al imprimir</string>
     <string name="settings_pdf_colors_theme">Usar el tema de la app</string>
+    <string name="settings_pdf_margins">Márgenes del PDF</string>
+    <string name="settings_pdf_margins_normal">Normales</string>
+    <string name="settings_pdf_margins_narrow">Estrechos</string>
     <string name="settings_email_us">Escríbenos</string>
     <string name="settings_email_us_summary">Dinos qué construir</string>
     <string name="settings_report_issue">Notificar un problema en GitHub</string>
@@ -323,10 +330,12 @@
     </plurals>
     <string name="welcome_browse_folders">Mis carpetas</string>
     <string name="note_link_cannot_open">No se puede abrir este archivo</string>
+    <string name="system_picker_missing">No se puede abrir el selector de archivos en este dispositivo</string>
     <string name="note_link_not_found">Nota no encontrada: %1$s</string>
     <string name="footnote_marker">Nota al pie %1$s</string>
     <string name="footnote_sheet_close">Cerrar</string>
     <string name="settings_section_general">General</string>
+    <string name="settings_start_tab">Pestaña inicial</string>
     <string name="settings_confirm_exit">Confirmar antes de salir</string>
     <string name="settings_confirm_exit_summary">En la pantalla de inicio, pulsa Atrás dos veces para salir de la app</string>
 
@@ -386,4 +395,40 @@
     <string name="file_panel_new_file_taken">Ya hay un archivo con este nombre.</string>
     <string name="file_panel_new_file_failed">No se pudo crear el archivo. Prueba con otro nombre.</string>
     <string name="file_panel_read_only">Esta carpeta es de solo lectura, así que no se pueden crear archivos nuevos aquí.</string>
+    <string name="statistics_title">Estadísticas</string>
+    <string name="statistics_words">Palabras</string>
+    <string name="statistics_characters">Caracteres</string>
+    <string name="statistics_characters_without_spaces">Caracteres sin espacios</string>
+    <string name="statistics_paragraphs">Párrafos</string>
+    <string name="statistics_lines">Líneas</string>
+    <string name="statistics_headings">Encabezados</string>
+    <string name="statistics_reading_time">Tiempo de lectura</string>
+    <string name="statistics_counting">Contando…</string>
+    <string name="statistics_note_markdown">Cuenta el texto tal como lo muestra el modo de lectura. Tiempo de lectura: %1$s palabras por minuto.</string>
+    <string name="statistics_note_plain">Cuenta el texto tal como está escrito. Tiempo de lectura: %1$s palabras por minuto.</string>
+    <string name="statistics_note_large">Este archivo es demasiado largo para contarlo como lo muestra el modo de lectura, así que se cuenta el texto tal como está escrito. Tiempo de lectura: %1$s palabras por minuto.</string>
+    <string name="statistics_row_description">%1$s: %2$s</string>
+    <string name="statistics_under_a_minute">&lt; 1 min</string>
+    <string name="statistics_under_a_minute_spoken">menos de un minuto</string>
+    <string name="statistics_hours_and_minutes">%1$s %2$s</string>
+    <plurals name="statistics_minutes">
+        <item quantity="one">%1$s min</item>
+        <item quantity="many">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <plurals name="statistics_hours">
+        <item quantity="one">%1$s h</item>
+        <item quantity="many">%1$s h</item>
+        <item quantity="other">%1$s h</item>
+    </plurals>
+    <plurals name="statistics_minutes_spoken">
+        <item quantity="one">%1$s minuto</item>
+        <item quantity="many">%1$s de minutos</item>
+        <item quantity="other">%1$s minutos</item>
+    </plurals>
+    <plurals name="statistics_hours_spoken">
+        <item quantity="one">%1$s hora</item>
+        <item quantity="many">%1$s de horas</item>
+        <item quantity="other">%1$s horas</item>
+    </plurals>
 </resources>

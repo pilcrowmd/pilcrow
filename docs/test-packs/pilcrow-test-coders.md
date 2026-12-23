@@ -15,15 +15,15 @@
   code blocks** and they should wrap instead.
 - Try a few blocks in both reading mode and Edit mode.
 
-**Known gaps in version 1.1.7** – we know about these, no need to report them:
+**Known gaps in version 1.1.8** – we know about these, no need to report them:
 
-- Inside a list, a quote or a callout, a block in one of the languages new in version 1.0.12 (such
-  as those in Part B) shows as plain text.
+- Inside a quote or a callout, or as the first thing in a list item, a block in one of the languages
+  new in version 1.0.12 (such as those in Part B) shows as plain text.
 - In Edit mode, the code inside a fence is one flat colour.
 - A code block over 10,000 characters or 2,000 lines shows plain for a moment before its colours
   appear.
 - The code font joins some character groups into one symbol: `-->` can look like a single long
-  arrow.
+  arrow. Settings > Code ligatures turns this off.
 
 Found something not on this list? Please open an issue at
 <https://github.com/pilcrowmd/pilcrow/issues> and say which pack and which block.

@@ -33,7 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -52,15 +55,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.pilcrowmd.R
+import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.ui.theme.DISABLED_ACTION_ALPHA
 import com.pilcrowmd.ui.theme.mdColors
 import com.pilcrowmd.viewmodel.PanelFolderUi
 
 /**
- * S8-A157: the labelled buttons a tab shows, bottom right (spec, 18 Dec): Recent has Open file
+ * S8-A157: the buttons a tab shows, bottom right (spec, 18 Dec): Recent has Open file
  * and, above it, a smaller New file; My folders has Add folder; inside a folder, New file here.
- * Favorites has none.
+ * Favorites has none. S8-A174: each has a label beside it until it was tapped once.
  */
 internal enum class FilePanelButtons { RECENT, ADD_FOLDER, NEW_FILE_HERE }
 
@@ -110,6 +115,7 @@ internal fun PanelBody(
     val roomOf = buttonRoomOf(selected, state)
     val shown = shownButtonsOf(selected, state)
     val writable = state.openFolderWritable
+    val labelled = rememberLabelledButtons(state.tappedButtons)
     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         // The buttons keep BUTTONS_START free on their left, so a long label wraps before it crosses it.
         val loose = constraints.copy(
@@ -118,13 +124,13 @@ internal fun PanelBody(
             maxWidth = (constraints.maxWidth - BUTTONS_START.roundToPx()).coerceAtLeast(0),
         )
         val buttons = subcompose(BodySlot.BUTTONS) {
-            if (shown != null) ButtonStack(shown, writable, actions)
+            if (shown != null) ButtonStack(shown, labelled, writable, actions)
         }.map { it.measure(loose) }
         val measured = when {
             shown != null -> buttons
             roomOf == null -> emptyList()
             else -> subcompose(BodySlot.ROOM) {
-                Box(Modifier.clearAndSetSemantics {}) { ButtonStack(roomOf, writable, FilePanelActions()) }
+                Box(Modifier.clearAndSetSemantics {}) { ButtonStack(roomOf, labelled, writable, FilePanelActions()) }
             }.map { it.measure(loose) }
         }
         val room = DpSize(
@@ -141,9 +147,37 @@ internal fun PanelBody(
 
 private enum class BodySlot { ROOM, BUTTONS, LIST }
 
+/**
+ * S8-A174: the buttons that show their label now: those not in [tapped]. Read when the panel comes on
+ * screen (opened, or the app returned to) and then kept, so a label does not vanish under the finger
+ * that taps its button. None while [tapped] is not known yet, so a label already gone never flashes up.
+ */
+@Composable
+private fun rememberLabelledButtons(tapped: Set<PanelButton>?): Set<PanelButton> {
+    var timesShown by remember { mutableIntStateOf(0) }
+    LifecycleStartEffect(Unit) {
+        timesShown++
+        onStopOrDispose {}
+    }
+    return remember(timesShown, tapped == null) {
+        if (tapped == null) emptySet() else PanelButton.entries.toSet() - tapped
+    }
+}
+
 /** The buttons, right-aligned, the main one lowest; a long label wraps instead of being cut. */
 @Composable
-private fun ButtonStack(buttons: FilePanelButtons, writable: Boolean, actions: FilePanelActions) {
+private fun ButtonStack(
+    buttons: FilePanelButtons,
+    labelled: Set<PanelButton>,
+    writable: Boolean,
+    actions: FilePanelActions,
+) {
+    val tap = { button: PanelButton, action: () -> Unit ->
+        {
+            actions.onButtonTapped(button)
+            action()
+        }
+    }
     Column(
         modifier = Modifier.padding(top = BUTTONS_TOP, end = BUTTONS_MARGIN, bottom = BUTTONS_MARGIN),
         horizontalAlignment = Alignment.End,
@@ -151,16 +185,31 @@ private fun ButtonStack(buttons: FilePanelButtons, writable: Boolean, actions: F
     ) {
         when (buttons) {
             FilePanelButtons.RECENT -> {
-                SecondaryButton(R.string.welcome_create_file, Icons.AutoMirrored.Outlined.NoteAdd, actions.onNewFile)
-                MainButton(R.string.welcome_open_file, Icons.Outlined.FolderOpen, actions.onOpenFile)
+                SecondaryButton(
+                    R.string.welcome_create_file,
+                    Icons.AutoMirrored.Outlined.NoteAdd,
+                    tap(PanelButton.NEW_FILE, actions.onNewFile),
+                    labelled = PanelButton.NEW_FILE in labelled,
+                )
+                MainButton(
+                    R.string.welcome_open_file,
+                    Icons.Outlined.FolderOpen,
+                    tap(PanelButton.OPEN_FILE, actions.onOpenFile),
+                    labelled = PanelButton.OPEN_FILE in labelled,
+                )
             }
-            FilePanelButtons.ADD_FOLDER ->
-                MainButton(R.string.files_add_folder, Icons.Outlined.CreateNewFolder, actions.onAddFolder)
+            FilePanelButtons.ADD_FOLDER -> MainButton(
+                R.string.files_add_folder,
+                Icons.Outlined.CreateNewFolder,
+                tap(PanelButton.ADD_FOLDER, actions.onAddFolder),
+                labelled = PanelButton.ADD_FOLDER in labelled,
+            )
             // A read-only folder keeps the button, dimmed and marked disabled; the reason is said under the path.
             FilePanelButtons.NEW_FILE_HERE -> MainButton(
                 R.string.file_panel_new_file_here,
                 Icons.AutoMirrored.Outlined.NoteAdd,
-                actions.onNewFileHere,
+                tap(PanelButton.NEW_FILE_HERE, actions.onNewFileHere),
+                labelled = PanelButton.NEW_FILE_HERE in labelled,
                 enabled = writable,
             )
         }
@@ -173,12 +222,19 @@ private fun ButtonStack(buttons: FilePanelButtons, writable: Boolean, actions: F
  * TalkBack says it is disabled.
  */
 @Composable
-private fun MainButton(@StringRes label: Int, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+private fun MainButton(
+    @StringRes label: Int,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    labelled: Boolean,
+    enabled: Boolean = true,
+) {
     val c = mdColors()
     TaggedButton(
         label = label,
         icon = icon,
         onClick = onClick,
+        labelled = labelled,
         enabled = enabled,
         container = if (enabled) c.accent else c.secondarySurface,
         content = if (enabled) c.onAccent else c.secondaryText.copy(alpha = DISABLED_ACTION_ALPHA),
@@ -190,7 +246,7 @@ private fun MainButton(@StringRes label: Int, icon: ImageVector, onClick: () -> 
 
 /** The smaller button above the main one: the same shape language, on the secondary surface. */
 @Composable
-private fun SecondaryButton(@StringRes label: Int, icon: ImageVector, onClick: () -> Unit) {
+private fun SecondaryButton(@StringRes label: Int, icon: ImageVector, onClick: () -> Unit, labelled: Boolean) {
     val c = mdColors()
     // The border keeps its outline where the surface is close to the page and a shadow does not show
     // (AMOLED's near-black card, M-92).
@@ -198,6 +254,7 @@ private fun SecondaryButton(@StringRes label: Int, icon: ImageVector, onClick: (
         label = label,
         icon = icon,
         onClick = onClick,
+        labelled = labelled,
         enabled = true,
         container = c.secondarySurface,
         content = c.primaryText,
@@ -217,7 +274,8 @@ private val SECONDARY = ButtonSize(side = 42.dp, corner = 12.dp, icon = 20.dp, e
  * Tag and button are one clickable node: a tap on either runs [onClick], and TalkBack stops once and
  * reads the tag's text once (the icon says nothing). The press shows on the button. A long tag wraps
  * and never pushes into its button, which keeps its size. A smaller button is centred over the main
- * one, as in the mockup.
+ * one, as in the mockup. S8-A174: not [labelled], the tag is left out and the icon carries the name for
+ * TalkBack instead; the button stays where it was. A long-press shows the name either way.
  */
 @Suppress("LongParameterList") // the button's parts, each a plain value
 @Composable
@@ -225,6 +283,7 @@ private fun TaggedButton(
     @StringRes label: Int,
     icon: ImageVector,
     onClick: () -> Unit,
+    labelled: Boolean,
     enabled: Boolean,
     container: Color,
     content: Color,
@@ -232,52 +291,63 @@ private fun TaggedButton(
     border: BorderStroke?,
 ) {
     val c = mdColors()
+    val name = stringResource(label)
     val press = remember { MutableInteractionSource() }
     val pill = if (enabled) c.accent.copy(alpha = TAG_TINT).compositeOver(c.secondarySurface) else c.secondarySurface
-    Row(
-        modifier = Modifier
-            // Outside the clickable, so the touch area and TalkBack's frame end at the button's edge.
-            .padding(end = (MAIN.side - size.side) / 2)
-            .clickable(
-                interactionSource = press,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            // The 42 dp button still gets a 48 dp tall touch target (Material's minimum).
-            .heightIn(min = MIN_TOUCH),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Off (a read-only folder), the pill drops its accent tint and takes the off button's outline.
-        Box(
+    // The padding is outside the clickable, so the touch area and TalkBack's frame end at the button's edge.
+    ButtonName(name, Modifier.padding(end = (MAIN.side - size.side) / 2)) {
+        Row(
             modifier = Modifier
-                .weight(1f, fill = false)
-                .testTag(PANEL_TAG_PILL)
-                .background(pill, TAG_SHAPE)
-                .then(if (enabled) Modifier else Modifier.border(1.dp, c.border, TAG_SHAPE))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .clickable(
+                    interactionSource = press,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                // The 42 dp button still gets a 48 dp tall touch target (Material's minimum).
+                .heightIn(min = MIN_TOUCH),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(label),
-                color = if (enabled) c.primaryText else c.secondaryText.copy(alpha = DISABLED_ACTION_ALPHA),
-                fontSize = 13.sp,
-                lineHeight = 17.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End,
-            )
-        }
-        Spacer(Modifier.width(TAG_GAP))
-        Surface(
-            shape = RoundedCornerShape(size.corner),
-            color = container,
-            contentColor = content,
-            shadowElevation = if (enabled) size.elevation else 0.dp,
-            border = border,
-            modifier = Modifier.size(size.side).testTag(PANEL_BUTTON_TAG),
-        ) {
-            Box(Modifier.indication(centredPresses(press, size.side), ripple()), contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(size.icon))
+            if (labelled) {
+                // Off (a read-only folder), the pill drops its accent tint and takes the off button's outline.
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag(PANEL_TAG_PILL)
+                        .background(pill, TAG_SHAPE)
+                        .then(if (enabled) Modifier else Modifier.border(1.dp, c.border, TAG_SHAPE))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = name,
+                        color = if (enabled) c.primaryText else c.secondaryText.copy(alpha = DISABLED_ACTION_ALPHA),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End,
+                    )
+                }
+                Spacer(Modifier.width(TAG_GAP))
+            }
+            Surface(
+                shape = RoundedCornerShape(size.corner),
+                color = container,
+                contentColor = content,
+                shadowElevation = if (enabled) size.elevation else 0.dp,
+                border = border,
+                modifier = Modifier.size(size.side).testTag(PANEL_BUTTON_TAG),
+            ) {
+                Box(
+                    Modifier.indication(centredPresses(press, size.side), ripple()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = if (labelled) null else name,
+                        modifier = Modifier.size(size.icon),
+                    )
+                }
             }
         }
     }

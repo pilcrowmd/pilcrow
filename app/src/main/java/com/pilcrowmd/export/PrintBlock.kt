@@ -3,9 +3,11 @@
 
 package com.pilcrowmd.export
 
+import android.text.Spanned
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import io.noties.markwon.core.spans.CodeBlockSpan
 
 /**
  * One top-level block as pagination sees it (issue #43).
@@ -91,8 +93,11 @@ private fun keptWithHeadings(blocks: List<PrintBlock>, index: Int, pageStartY: I
  * block's bottom padding (a strip of code background, or a page of its own at the document's end).
  * A full-height leaf beside the text, such as a footnote's leading rule, leaves no candidate, so that
  * block keeps the old rule and moves whole: safe for a short block.
+ *
+ * S8-A184: a code block, alone or inside a list, quote or note, counts as one drawn thing when it fits on a
+ * page of [pageHeightPx], so it is not cut. A taller one is cut between its lines ([codeAtoms]).
  */
-internal fun lineBreaksOf(root: View): IntArray {
+internal fun lineBreaksOf(root: View, pageHeightPx: Int): IntArray {
     val atoms = mutableListOf<Pair<Int, Int>>() // [top, bottom) spans a cut may not go through
     val candidates = mutableListOf<Int>()
 
@@ -108,6 +113,8 @@ internal fun lineBreaksOf(root: View): IntArray {
                     atoms += lineTop to lineBottom
                     candidates += lineBottom
                 }
+                codeAtoms(view, pageHeightPx - (root.height - layout.height))
+                    .mapTo(atoms) { (top, bottom) -> textTop + top to textTop + bottom }
             }
             view is ViewGroup -> for (i in 0 until view.childCount) {
                 val child = view.getChildAt(i)
@@ -131,4 +138,41 @@ internal fun lineBreaksOf(root: View): IntArray {
         }
         furthestEnd <= cut && cut < lastContent
     }.toIntArray()
+}
+
+/**
+ * S8-A184: the spans of [view]'s layout no page may end in because of its code blocks: the whole block when it
+ * fits in [roomPx], a page less the padding round the text. Otherwise only its two ends, each the blank line
+ * Markwon pads the code with and the code line next to it, so no page shows a strip of empty frame.
+ */
+private fun codeAtoms(view: TextView, roomPx: Int): List<Pair<Int, Int>> {
+    val text = view.text as? Spanned ?: return emptyList()
+    val layout = view.layout
+    return text.getSpans(0, text.length, CodeBlockSpan::class.java).flatMap { span ->
+        val first = layout.getLineForOffset(text.getSpanStart(span))
+        val last = layout.getLineForOffset(text.getSpanEnd(span))
+        val top = layout.getLineTop(first)
+        val bottom = layout.getLineBottom(last)
+        if (bottom - top <= roomPx) {
+            listOf(top to bottom)
+        } else {
+            listOf(top to layout.getLineBottom(first + 1), layout.getLineTop(last - 1) to bottom)
+        }
+    }
+}
+
+/** S8-A184: the width this block has on a page [contentWidthPx] wide: its layout's side margins are kept free. */
+internal fun View.printedWidth(contentWidthPx: Int): Int {
+    val margins = layoutParams as? ViewGroup.MarginLayoutParams ?: return contentWidthPx
+    return contentWidthPx - margins.marginStart - margins.marginEnd
+}
+
+/** Measures this block [widthPx] wide and as tall as it needs, and lays it out at its start margin. */
+internal fun View.layOutForPrint(widthPx: Int) {
+    val start = (layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+    measure(
+        View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+    )
+    layout(start, 0, start + widthPx, measuredHeight)
 }

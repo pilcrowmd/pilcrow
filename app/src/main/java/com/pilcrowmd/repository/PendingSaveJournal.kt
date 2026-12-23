@@ -5,6 +5,7 @@ package com.pilcrowmd.repository
 
 import android.net.Uri
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,21 +74,26 @@ internal class PendingSaveJournal(walBaseDir: File) {
     }
 
     /**
-     * Keep the pending slot of [uri] as a slot of its own, listed beside whatever is staged for [uri]
-     * next. For a slot recovery found the file had been changed under (G5): a later successful save
-     * must not take it away, since its text did not come from the text that save is writing.
+     * Set the pending slot of [uri] aside as a slot of its own, then drop the pending slot. For a slot
+     * recovery found the file had been changed under (G5): a later successful save must not take it
+     * away, since its text did not come from the text that save is writing. From here its text lives
+     * only in the set-aside copy, which is offered to the user and never written back by itself (F-02),
+     * so a failed open cannot bring the pending slot back beside it.
      */
     fun park(uri: Uri) {
         val key = keyOf(uri)
-        val parked = "$key-kept-${System.nanoTime()}"
         val content = File(dir, "$key.content")
         if (!content.exists()) return
-        val tmp = File(dir, "$parked.content.tmp")
-        content.copyTo(tmp, overwrite = true)
-        atomicMove(tmp, File(dir, "$parked.content"))
-        atomicWrite(File(dir, "$parked.uri"), uri.toString().toByteArray(Charsets.UTF_8))
-        // The committing marker last: a slot without it is dropped, so a kill half-way keeps the original only.
-        atomicWrite(File(dir, "$parked.committing"), ByteArray(0))
+        // One copy per text: a save retried after a failed open finds the one it set aside before (F-02).
+        val print by lazy { fingerprintOf(content) }
+        if (keptCopiesOf(dir, key).none { it.length() == content.length() && fingerprintOf(it) == print }) {
+            val parked = "$key$KEPT${System.nanoTime()}"
+            durableCopy(content, File(dir, "$parked.content"))
+            atomicWrite(File(dir, "$parked.uri"), uri.toString().toByteArray(Charsets.UTF_8))
+            // The committing marker last: a slot without it is dropped, so a kill half-way keeps the original only.
+            atomicWrite(File(dir, "$parked.committing"), ByteArray(0))
+        }
+        discard(key) // only once a complete copy holds the text
     }
 
     /** The fingerprint [stage] recorded for [key]'s target, or null if none was (older slots). */
@@ -184,6 +190,23 @@ internal class PendingSaveJournal(walBaseDir: File) {
     }
 }
 
+/** Infix of a set-aside copy's key: `<key>-kept-<nanotime>` ([PendingSaveJournal.park]). */
+private const val KEPT = "-kept-"
+
+/** Whether [key] is a copy [PendingSaveJournal.park] set aside: offered, never written back by itself (F-02). */
+internal fun isSetAsideKey(key: String): Boolean = KEPT in key
+
+/** The complete set-aside copies of [key]: a half-made one is dropped at the next start, so it does not count. */
+private fun keptCopiesOf(dir: File, key: String): List<File> = dir.listFiles().orEmpty().filter { f ->
+    val name = f.name.removeSuffix(".content")
+    f.name.endsWith(".content") &&
+        name.startsWith("$key$KEPT") &&
+        File(dir, "$name.uri").exists() &&
+        File(dir, "$name.committing").exists()
+}
+
+private fun fingerprintOf(file: File): String = FileInputStream(file).use { ByteFingerprint.of(it) }
+
 /** Durably write [bytes] to [finalFile] via temp file + fsync + atomic move (replace). */
 private fun atomicWrite(finalFile: File, bytes: ByteArray) {
     val tmp = File(finalFile.parentFile, "${finalFile.name}.tmp")
@@ -212,7 +235,18 @@ private fun keepOlderCopy(dir: File, key: String) {
         File(dir, "$key.content.prev").delete() // a leftover from a crashed save is not an older copy
         return
     }
-    val tmp = File(dir, "$key.content.prev.tmp")
-    content.copyTo(tmp, overwrite = true)
-    atomicMove(tmp, File(dir, "$key.content.prev"))
+    durableCopy(content, File(dir, "$key.content.prev"))
+}
+
+/** Copy [from] to [to] via a temp file, fsync and an atomic move, like [atomicWrite]: never a partial [to]. */
+private fun durableCopy(from: File, to: File) {
+    val tmp = File(to.parentFile, "${to.name}.tmp")
+    FileInputStream(from).use { input ->
+        FileOutputStream(tmp).use { out ->
+            input.copyTo(out)
+            out.flush()
+            out.fd.sync()
+        }
+    }
+    atomicMove(tmp, to)
 }

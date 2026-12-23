@@ -45,7 +45,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w411dp-h1600dp-night-xhdpi")
+@Config(qualifiers = "w411dp-h1760dp-night-xhdpi")
 class SettingsScreenshotTest(private val themeMode: ThemeMode) {
 
     @get:Rule
@@ -96,7 +96,7 @@ class SettingsScreenshotTest(private val themeMode: ThemeMode) {
      * wrap it had on the phone never showed here.
      */
     @Test
-    @Config(qualifiers = "w384dp-h1600dp-night-xhdpi")
+    @Config(qualifiers = "w384dp-h1760dp-night-xhdpi")
     fun settingsAboutReleaseMonth() {
         val scheme = colorScheme()
         composeRule.setContent {
@@ -118,7 +118,7 @@ class SettingsScreenshotTest(private val themeMode: ThemeMode) {
      * not show it: every other golden here is a phone and keeps its look). A NEW golden.
      */
     @Test
-    @Config(qualifiers = "w800dp-h1600dp-night-xhdpi")
+    @Config(qualifiers = "w800dp-h1760dp-night-xhdpi")
     fun settingsReadingWidthTablet() {
         val scheme = colorScheme()
         composeRule.setContent {

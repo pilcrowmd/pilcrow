@@ -180,4 +180,18 @@ class LocalDraftRepositoryTest {
         assertEquals("the real draft is untouched", draft(real), repo.read(real))
         assertEquals(listOf("${DraftFile.keyOf(real)}.draft"), draftFiles())
     }
+
+    /** S8-A178: a note with no file is only ever removed by the user, and takes no file's place in the limit. */
+    @Test
+    fun `trim neither removes nor counts notes that have no file`() = runBlocking {
+        val repo = LocalDraftRepository(baseDir)
+        val notes = List(3) { NewNoteDraft.newAddress() }
+        notes.forEach { repo.write(draft(it, savedAt = 1L)) }
+        val files = List(3) { uri("file$it") }
+        files.forEachIndexed { i, file -> repo.write(draft(file, savedAt = 10L + i)) }
+
+        repo.trim(limit = 2, keep = files.last()) { false }
+
+        assertEquals((notes + files.drop(1)).toSet(), repo.list().map { it.uri }.toSet())
+    }
 }

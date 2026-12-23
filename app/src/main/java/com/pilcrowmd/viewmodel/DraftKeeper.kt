@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /** When a draft is written (milliseconds). */
 internal data class DraftTiming(
@@ -56,10 +57,11 @@ data class OrphanDraft(val uri: Uri, val displayName: String, val savedAt: Long)
  * has decided about the one already stored ([release]); otherwise the first keystroke would
  * overwrite the very text the user is about to be asked about.
  *
- * Documents without a file (never saved, M-91) have no draft: a draft is found again by its file.
+ * A note without a file (never saved, M-91) is kept the same way under an address of its own
+ * ([Document.draftKey], S8-A178). Save As moves it to its file: its draft goes once the file is written.
  */
-// Two over the threshold, since S8-A55 (moveDraft) and S8-A75 (discard): moving or dropping a draft is this
-// class's job, and each needs the same scope, store and hold list as writing one.
+// Over the threshold since S8-A55 (moveDraft), S8-A75 (discard) and S8-A178 (setAside, takeBack): moving,
+// keeping or dropping a draft is this class's job, and each needs the same store and lists as writing one.
 @Suppress("TooManyFunctions")
 internal class DraftKeeper(
     private val drafts: DraftRepository,
@@ -73,6 +75,16 @@ internal class DraftKeeper(
     private var pending: Job? = null
     private var pendingSince: Long? = null
     private val held = HashSet<Uri>()
+
+    // Files whose stored draft was looked up and not yet answered (S8-A170). Their draft stays stored
+    // whatever happens to the document meanwhile (Save-As, Allow editing, a save, a close): only the
+    // user's answer, or a newer draft this keeper wrote over it, lets it go. Concurrent: in tests the
+    // keeper's continuations resume on IO threads.
+    private val unanswered: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
+
+    // Notes with no file that are kept, as they are then, when another document takes their place (S8-A178).
+    // With what to do once they have left the screen.
+    private val setAside = ConcurrentHashMap<Uri, () -> Unit>()
 
     // Fingerprint of the baseline, computed once per baseline text (the text, not its value, is the key).
     private class Printed(val text: String, val print: String)
@@ -92,16 +104,22 @@ internal class DraftKeeper(
     fun onDocument(doc: Document?) {
         val previous = last
         last = doc
-        if (previous?.uri != null && stoppedBeingDirty(previous, doc)) {
+        val gone = previous?.draftKey
+        if (gone != null && stoppedBeingDirty(previous, doc)) {
             // Saved, edited back to the original, or discarded on purpose: nothing left to protect.
             cancelPending()
-            val gone = previous.uri
-            scope.launch { drafts.delete(gone) }
+            val onLeft = setAside[gone]
+            if (onLeft != null && doc?.id != previous.id) {
+                keepAsItLeft(previous, gone)
+                onLeft()
+            } else if (gone !in unanswered) {
+                scope.launch { drafts.delete(gone) }
+            }
         } else if (movedToAnotherFile(previous, doc)) {
-            moveDraft(from = previous!!.uri!!, doc = doc!!)
+            moveDraft(from = gone!!, doc = doc!!)
         }
         warmBaselinePrint(doc)
-        val uri = doc?.uri
+        val uri = doc?.draftKey
         when {
             doc == null || !doc.dirty || uri == null || uri in held -> cancelPending()
             doc.content.length > EditorSupport.EDIT_CEILING_CHARS -> cancelPending()
@@ -115,20 +133,22 @@ internal class DraftKeeper(
      * crash in between never leaves the edits without a draft.
      */
     private fun moveDraft(from: Uri, doc: Document) {
+        val keepOld = from in unanswered
         scope.launch {
-            val to = doc.uri ?: return@launch
+            val to = doc.draftKey ?: return@launch
             if (doc.dirty && to !in held && doc.content.length <= EditorSupport.EDIT_CEILING_CHARS) {
                 val draft = withContext(cpu) { draftOf(doc, to) }
                 if (drafts.write(draft).isFailure) return@launch
+                if (to !in held) unanswered -= to // the stored one is written over, unless looked up again meanwhile
             }
-            drafts.delete(from)
+            if (!keepOld) drafts.delete(from)
         }
     }
 
     /** Write the draft of the dirty document now, surviving the caller's scope: the app is going away. */
     fun flush() {
         val doc = slot.document.value ?: return
-        val uri = doc.uri ?: return
+        val uri = doc.draftKey ?: return
         if (!doc.dirty || uri in held || doc.content.length > EditorSupport.EDIT_CEILING_CHARS) return
         cancelPending()
         drafts.writeDetached(draftOf(doc, uri))
@@ -137,7 +157,13 @@ internal class DraftKeeper(
     /** Do not write a draft for [uri] until [release]: the user is about to be asked about the stored one. */
     fun hold(uri: Uri) {
         held += uri
+        unanswered += uri
         cancelPending()
+    }
+
+    /** The user answered the offer of [uri]'s stored draft: it is no longer kept apart from the document's. */
+    fun answered(uri: Uri) {
+        unanswered -= uri
     }
 
     /** The user decided: drafts for [uri] are written again, starting with the document as it is now. */
@@ -170,7 +196,26 @@ internal class DraftKeeper(
      */
     suspend fun discard(uri: Uri) {
         cancelPending()
+        unanswered -= uri
         drafts.delete(uri)
+    }
+
+    /** Store [note] as it was when another document took its place: it has no file, so no line ending or baseline. */
+    private fun keepAsItLeft(note: Document, address: Uri) {
+        drafts.writeDetached(Draft(address, note.content, "LF", ByteFingerprint.of(""), timing.now()))
+    }
+
+    /**
+     * The note kept under [address], which has no file, is about to be replaced on screen and not thrown
+     * away. [onLeft] runs when that has happened, with its text stored; not if it was empty by then.
+     */
+    fun setAside(address: Uri, onLeft: () -> Unit) {
+        setAside[address] = onLeft
+    }
+
+    /** The note kept under [address] is on screen as any other again: discarding it removes its draft. */
+    fun takeBack(address: Uri) {
+        setAside.remove(address)
     }
 
     private fun cancelPending() {
@@ -191,18 +236,25 @@ internal class DraftKeeper(
             pending = null
             pendingSince = null
             val current = last ?: return@launch
-            val uri = current.uri ?: return@launch
+            val uri = current.draftKey ?: return@launch
             if (!current.dirty || uri in held) return@launch
             val draft = withContext(cpu) { draftOf(current, uri) }
             // The document may have been saved or thrown away while the draft was being built: its delete
-            // is already issued, and this write would bring the draft back.
-            if (last?.id != current.id || last?.dirty != true || uri in held) return@launch
+            // is already issued, and this write would bring the draft back. The same when it moved to a file.
+            if (!stillOwed(current, uri)) return@launch
             if (drafts.write(draft).isFailure) {
                 android.util.Log.w("DraftKeeper", "could not write the draft")
                 return@launch
             }
+            if (uri !in held) unanswered -= uri // the stored one is written over, unless looked up again meanwhile
             drafts.trim(MAX_DRAFTS, keep = uri, isProtected = protectedOnce)
         }
+    }
+
+    /** Whether the draft just built from [doc] is still the one to store under [uri]. */
+    private fun stillOwed(doc: Document, uri: Uri): Boolean {
+        val now = last ?: return false
+        return now.id == doc.id && now.draftKey == uri && now.dirty && uri !in held
     }
 
     private fun draftOf(doc: Document, uri: Uri): Draft =
@@ -232,6 +284,6 @@ internal class DraftKeeper(
 private fun stoppedBeingDirty(previous: Document, doc: Document?): Boolean =
     previous.dirty && (doc == null || doc.id != previous.id || !doc.dirty)
 
-/** The same document, now with a different file (S8-A55 "Allow editing"). */
+/** The same document, now with a different file (S8-A55 "Allow editing"), or with its first one (Save As). */
 private fun movedToAnotherFile(previous: Document?, doc: Document?): Boolean =
-    previous?.uri != null && doc != null && doc.id == previous.id && doc.uri != previous.uri
+    previous?.draftKey != null && doc != null && doc.id == previous.id && doc.draftKey != previous.draftKey

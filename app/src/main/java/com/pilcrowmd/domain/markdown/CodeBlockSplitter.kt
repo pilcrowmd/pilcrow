@@ -96,12 +96,14 @@ object CodeBlockSplitter {
      * inside as well. A TextView runs minikin's line breaker over its whole text on the main thread,
      * wrapped (S8-A62 e3) or not (S8-A65 e5: a CJK line has a break chance at every char), and for one
      * line of 1 MB that froze the reader. With wrap off the pieces show as stacked rows that pan together.
+     * [onCut] hears of each block that was cut, with its pieces (S8-A167: a block lifted out of a list hands
+     * its indent on to them).
      */
-    fun split(document: Node) {
+    fun split(document: Node, onCut: (whole: Node, pieces: List<Node>) -> Unit = { _, _ -> }) {
         var block = document.firstChild
         while (block != null) {
             val next = block.next
-            if (block is FencedCodeBlock && block !is CodeBlockPiece && isCut(block)) splitBlock(block)
+            if (block is FencedCodeBlock && block !is CodeBlockPiece && isCut(block)) onCut(block, splitBlock(block))
             block = next
         }
     }
@@ -113,16 +115,19 @@ object CodeBlockSplitter {
         return literal.length > LONG_BLOCK_CHARS || lineCount(literal) > LONG_BLOCK_LINES
     }
 
-    private fun splitBlock(block: FencedCodeBlock) {
+    private fun splitBlock(block: FencedCodeBlock): List<Node> {
         val literal = block.literal
         val group = CodeBlockGroup(block.info, literal, pieceStarts(literal))
+        val pieces = ArrayList<Node>(group.pieceCount)
         var anchor: Node = block
         for (index in 0 until group.pieceCount) {
             val piece = CodeBlockPiece(group, index, block)
             anchor.insertAfter(piece)
             anchor = piece
+            pieces += piece
         }
         block.unlink()
+        return pieces
     }
 
     /**

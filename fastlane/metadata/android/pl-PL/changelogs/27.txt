@@ -1,0 +1,7 @@
+- PDF: szerokie tabele drukują się w całości, a wyśrodkowane kolumny są na środku. Nowe ustawienie: Marginesy PDF.
+- Nowa, niezapisana notatka nie znika, gdy Android zamknie aplikację.
+- Statystyki w menu ⋮: słowa, znaki, czas czytania.
+- Wzory zapisane jako \( \) i \[ \] są wyświetlane.
+- Nowe ustawienie: Karta startowa (Ostatnie, Ulubione lub Moje foldery).
+- Tryb czytania: tabele i kod w listach wyglądają tak samo jak poza nimi.
+- Przytrzymaj ikonę, aby zobaczyć jej nazwę.

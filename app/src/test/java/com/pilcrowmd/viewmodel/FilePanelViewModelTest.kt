@@ -11,16 +11,19 @@ import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoriteSet
 import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.FileAliases
+import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.storage.PanelHintStore
 import com.pilcrowmd.storage.ProviderLabels
 import com.pilcrowmd.storage.fileKey
 import com.pilcrowmd.storage.mediaRowKey
 import com.pilcrowmd.testing.MainDispatcherSuite
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -36,6 +39,7 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** S8-A142 T4: the file panel's Favorites state and the Recent rows it shows. */
@@ -68,8 +72,11 @@ class FilePanelViewModelTest {
     }
 
     /** Answers [checkFile] from [answers] after a suspension, like the real repository on IO. */
-    private class FakeFiles(private val answers: Map<Uri, FileCheck>, val granted: MutableSet<Uri> = mutableSetOf()) :
-        FileRepository by mockk() {
+    private class FakeFiles(
+        private val answers: Map<Uri, FileCheck>,
+        // Read on IO by hasPersistedPermission while the ViewModel adds to it: a concurrent set (S8-A170).
+        val granted: MutableSet<Uri> = ConcurrentHashMap.newKeySet(),
+    ) : FileRepository by mockk() {
         val asked = mutableListOf<Uri>()
         val taken = mutableListOf<Uri>()
         override fun hasPersistedPermission(uri: Uri): Boolean = uri in granted
@@ -168,7 +175,8 @@ class FilePanelViewModelTest {
         val store = FakeStore().apply {
             state.value = listOf(Favorite(starred, "s.md", 2L), Favorite(lost, "l.md", 1L))
         }
-        val files = FakeFiles(mapOf(starred to FileCheck.Present(9L)), granted = mutableSetOf(starred))
+        val granted: MutableSet<Uri> = ConcurrentHashMap.newKeySet<Uri>().apply { add(starred) }
+        val files = FakeFiles(mapOf(starred to FileCheck.Present(9L)), granted = granted)
         val vm = vm(store, files)
         vm.checkFiles(listOf(recent))
         withTimeout(5_000) { vm.fileChecks.first { it.isNotEmpty() } }
@@ -357,6 +365,57 @@ class FilePanelViewModelTest {
             marks++
             state.value = true
         }
+
+        val tapped = MutableStateFlow(emptySet<PanelButton>())
+        override val tappedButtons = tapped
+
+        /** Held until completed, so a test can look before the write lands. */
+        val tapWrite = CompletableDeferred<Unit>()
+
+        override suspend fun markButtonTapped(button: PanelButton) {
+            tapWrite.await()
+            tapped.value += button
+        }
+    }
+
+    // S8-A174
+
+    @Test
+    fun aTapBeforeTheStoreAnswersIsInItsFirstAnswerAndStoredOnce() = runBlocking<Unit> {
+        val answer = CompletableDeferred<Unit>()
+        val marks = mutableListOf<PanelButton>()
+        val hints = object : PanelHintStore by PanelHintStore.NONE {
+            override val tappedButtons = flow {
+                answer.await()
+                emit(setOf(PanelButton.ADD_FOLDER)) // read before the write below landed
+            }
+            override suspend fun markButtonTapped(button: PanelButton) {
+                marks += button
+            }
+        }
+        val vm = vm(hints = hints)
+        vm.markButtonTapped(PanelButton.NEW_FILE)
+        vm.markButtonTapped(PanelButton.NEW_FILE)
+        assertEquals("not read yet", null, vm.tappedButtons.value)
+        answer.complete(Unit)
+        val first = withTimeout(5_000) { vm.tappedButtons.first { it != null } }
+        assertEquals(setOf(PanelButton.ADD_FOLDER, PanelButton.NEW_FILE), first)
+        assertEquals(listOf(PanelButton.NEW_FILE), marks)
+    }
+
+    @Test
+    fun aTappedPanelButtonIsKnownAtOnceStoredAndKnownOnALaterStart() = runBlocking<Unit> {
+        val hints = FakeHints()
+        val vm = vm(hints = hints)
+        // Null until the store answers, so a label that is gone cannot flash; wait for its empty set.
+        withTimeout(5_000) { vm.tappedButtons.first { it == emptySet<PanelButton>() } }
+        vm.markButtonTapped(PanelButton.OPEN_FILE)
+        assertEquals("precondition: not written yet", emptySet<PanelButton>(), hints.tapped.value)
+        assertEquals("known before the write lands", setOf(PanelButton.OPEN_FILE), vm.tappedButtons.value)
+        hints.tapWrite.complete(Unit)
+        withTimeout(5_000) { hints.tapped.first { it == setOf(PanelButton.OPEN_FILE) } }
+        val later = vm(hints = hints)
+        withTimeout(5_000) { later.tappedButtons.first { it == setOf(PanelButton.OPEN_FILE) } }
     }
 
     @Test

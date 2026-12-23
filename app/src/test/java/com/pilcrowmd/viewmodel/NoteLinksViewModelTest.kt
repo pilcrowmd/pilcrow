@@ -249,12 +249,14 @@ class NoteLinksViewModelTest {
         val screen = screenWithIndexOpen()
         val anchor = ScrollAnchor(index = 5, offset = 0)
         screen.reader.updatePreviewScroll(anchor)
-        awaitValue(anchor, "index.md's place is saved") { runBlocking { storage.getScrollPosition(index) } }
+        // S8-A180: not on disk yet, since the reader has not stopped; following the link stores it.
+        awaitValue(anchor, "index.md's place is live") { screen.reader.previewScroll.value }
 
         screen.links.follow(index, "projects/plan.md#goals")
         awaitValue(plan, "plan.md opened") { screen.reader.currentDocument.value?.uri }
         awaitValue(true, "Back is a link Back") { screen.links.canGoBack.value }
         assertEquals(NoteLanding(plan, "goals"), screen.links.landing.value)
+        assertEquals("Back still needs index.md (S8-A180)", setOf(index), screen.links.backNotes.value)
 
         val state = BackNavState(
             showFiles = false,
@@ -274,6 +276,7 @@ class NoteLinksViewModelTest {
         awaitValue(index, "Back opens index.md") { screen.reader.currentDocument.value?.uri }
         assertEquals("at the block it was showing", anchor, screen.reader.previewScroll.value)
         awaitValue(false, "the history is used up") { screen.links.canGoBack.value }
+        assertEquals("and no note is held for Back", emptySet<Uri>(), screen.links.backNotes.value)
         assertNull("Back restores the saved place, it does not land on a heading", screen.links.landing.value)
     }
 

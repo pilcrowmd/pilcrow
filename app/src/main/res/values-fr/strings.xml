@@ -72,6 +72,7 @@
     <string name="toolbar_search">Rechercher</string>
     <string name="toolbar_contents">Sommaire</string>
     <string name="toolbar_save">Enregistrer</string>
+    <string name="toolbar_save_unsaved">Enregistrer, modifications non enregistrées</string>
     <string name="toolbar_saving">Enregistrement</string>
     <string name="toolbar_undo">Annuler</string>
     <string name="toolbar_redo">Rétablir</string>
@@ -188,6 +189,9 @@
     <string name="settings_formatting_bar_summary">Gras, listes et liens au-dessus du clavier</string>
     <string name="settings_wrap_code_lines">Renvoi à la ligne dans les blocs de code</string>
     <string name="settings_wrap_code_lines_summary">En lecture, renvoyer à la ligne sans défilement latéral</string>
+    <string name="settings_code_ligatures">Ligatures du code</string>
+    <string name="settings_code_ligatures_summary">Fusionner les paires comme -&gt; et != en un seul symbole</string>
+    <string name="settings_code_ligatures_none">Cette police n\'a pas de ligatures</string>
     <string name="settings_full_screen_reading">Lecture en plein écran</string>
     <string name="settings_full_screen_reading_summary">Masquer les barres du haut et de navigation</string>
     <string name="settings_full_screen_reading_hint">Balayez depuis le bord supérieur ou inférieur pour les réafficher quelques secondes.</string>
@@ -197,6 +201,9 @@
     <string name="settings_pdf_colors">Couleurs du PDF</string>
     <string name="settings_pdf_colors_light">Clair pour l\'impression</string>
     <string name="settings_pdf_colors_theme">Suivre le thème de l\'appli</string>
+    <string name="settings_pdf_margins">Marges du PDF</string>
+    <string name="settings_pdf_margins_normal">Normales</string>
+    <string name="settings_pdf_margins_narrow">Étroites</string>
     <string name="settings_email_us">Écrivez-nous</string>
     <string name="settings_email_us_summary">Dites-nous quoi créer</string>
     <string name="settings_report_issue">Signaler un problème sur GitHub</string>
@@ -323,10 +330,12 @@
     </plurals>
     <string name="welcome_browse_folders">Mes dossiers</string>
     <string name="note_link_cannot_open">Impossible d\'ouvrir ce fichier</string>
+    <string name="system_picker_missing">Impossible d\'ouvrir le sélecteur de fichiers sur cet appareil</string>
     <string name="note_link_not_found">Note introuvable : %1$s</string>
     <string name="footnote_marker">Note de bas de page %1$s</string>
     <string name="footnote_sheet_close">Fermer</string>
     <string name="settings_section_general">Général</string>
+    <string name="settings_start_tab">Onglet au démarrage</string>
     <string name="settings_confirm_exit">Confirmer avant de quitter</string>
     <string name="settings_confirm_exit_summary">Sur l\'écran d\'accueil, appuyez deux fois sur Retour pour quitter l\'app</string>
 
@@ -386,4 +395,40 @@
     <string name="file_panel_new_file_taken">Un fichier portant ce nom existe déjà ici.</string>
     <string name="file_panel_new_file_failed">Impossible de créer le fichier. Essayez un autre nom.</string>
     <string name="file_panel_read_only">Ce dossier est en lecture seule, impossible d\'y créer de nouveaux fichiers.</string>
+    <string name="statistics_title">Statistiques</string>
+    <string name="statistics_words">Mots</string>
+    <string name="statistics_characters">Caractères</string>
+    <string name="statistics_characters_without_spaces">Caractères sans espaces</string>
+    <string name="statistics_paragraphs">Paragraphes</string>
+    <string name="statistics_lines">Lignes</string>
+    <string name="statistics_headings">Titres</string>
+    <string name="statistics_reading_time">Temps de lecture</string>
+    <string name="statistics_counting">Comptage…</string>
+    <string name="statistics_note_markdown">Compte le texte tel que l\'affiche le mode lecture. Temps de lecture : %1$s mots par minute.</string>
+    <string name="statistics_note_plain">Compte le texte tel qu\'il est écrit. Temps de lecture : %1$s mots par minute.</string>
+    <string name="statistics_note_large">Ce fichier est trop long pour être compté tel que l\'affiche le mode lecture : le texte est compté tel qu\'il est écrit. Temps de lecture : %1$s mots par minute.</string>
+    <string name="statistics_row_description">%1$s : %2$s</string>
+    <string name="statistics_under_a_minute">&lt; 1 min</string>
+    <string name="statistics_under_a_minute_spoken">moins d\'une minute</string>
+    <string name="statistics_hours_and_minutes">%1$s %2$s</string>
+    <plurals name="statistics_minutes">
+        <item quantity="one">%1$s min</item>
+        <item quantity="many">%1$s min</item>
+        <item quantity="other">%1$s min</item>
+    </plurals>
+    <plurals name="statistics_hours">
+        <item quantity="one">%1$s h</item>
+        <item quantity="many">%1$s h</item>
+        <item quantity="other">%1$s h</item>
+    </plurals>
+    <plurals name="statistics_minutes_spoken">
+        <item quantity="one">%1$s minute</item>
+        <item quantity="many">%1$s de minutes</item>
+        <item quantity="other">%1$s minutes</item>
+    </plurals>
+    <plurals name="statistics_hours_spoken">
+        <item quantity="one">%1$s heure</item>
+        <item quantity="many">%1$s d\'heures</item>
+        <item quantity="other">%1$s heures</item>
+    </plurals>
 </resources>

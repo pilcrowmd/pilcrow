@@ -563,6 +563,91 @@ class DraftKeeperTest {
         assertTrue(rig.drafts.writes.isEmpty())
     }
 
+    // ── a stored draft the user has not answered (S8-A170) ─────────────────────────────────────
+
+    /** The ViewModel's order on Save-As and Allow editing: the hold ends, then the document moves. */
+    @Test
+    fun `an unanswered stored draft stays when its document moves to another file`() = runTest {
+        val rig = Rig(this)
+        rig.open(file, "original\n")
+        stored(rig, text = EARLIER_RUN, baseline = ByteFingerprint.of("original\n"))
+        rig.keeper.hold(file)
+
+        rig.keeper.release(file)
+        rig.adopt(other)
+        rig.elapse(60_000)
+
+        assertEquals("nobody answered it: it stays", EARLIER_RUN, rig.drafts.stored[file]?.text)
+        assertTrue(rig.drafts.deletes.isEmpty())
+    }
+
+    @Test
+    fun `an unanswered stored draft stays when the text typed meanwhile moves to another file`() = runTest {
+        val rig = Rig(this)
+        rig.open(file, "original\n")
+        stored(rig, text = EARLIER_RUN, baseline = ByteFingerprint.of("original\n"))
+        rig.keeper.hold(file)
+        rig.type("typed during the look-up\n")
+
+        rig.keeper.release(file)
+        rig.adopt(other)
+        rig.elapse(60_000)
+
+        assertEquals(EARLIER_RUN, rig.drafts.stored[file]?.text)
+        assertEquals("the new text goes with it", "typed during the look-up\n", rig.drafts.stored[other]?.text)
+    }
+
+    @Test
+    fun `an unanswered stored draft stays when the text typed meanwhile is saved`() = runTest {
+        val rig = Rig(this)
+        rig.open(file, "original\n")
+        stored(rig, text = EARLIER_RUN, baseline = ByteFingerprint.of("original\n"))
+        rig.keeper.hold(file)
+        rig.type("typed during the look-up\n")
+
+        rig.save("typed during the look-up\n")
+        rig.elapse(60_000)
+
+        assertEquals(EARLIER_RUN, rig.drafts.stored[file]?.text)
+        assertTrue(rig.drafts.deletes.isEmpty())
+    }
+
+    /**
+     * A look-up that failed (the ViewModel then releases without an answer) leaves the file unanswered. The
+     * document's own draft written over the stored one ends that: a save then removes it, as before.
+     */
+    @Test
+    fun `a draft written over an unanswered one is removed by the save as before`() = runTest {
+        val rig = Rig(this)
+        rig.open(file, "original\n")
+        rig.keeper.hold(file)
+        rig.keeper.release(file)
+        rig.type("edited\n")
+        rig.elapse(1_500)
+        assertEquals("fixture: the document's own draft", "edited\n", rig.drafts.stored[file]?.text)
+
+        rig.save("edited\n")
+
+        assertNull(rig.drafts.stored[file])
+    }
+
+    /** The other side: once answered (here, Restore), the draft goes with the document as before. */
+    @Test
+    fun `an answered stored draft moves with its document as before`() = runTest {
+        val rig = Rig(this)
+        rig.open(file, "original\n")
+        stored(rig, text = EARLIER_RUN, baseline = ByteFingerprint.of("original\n"))
+        rig.keeper.hold(file)
+
+        rig.keeper.answered(file)
+        rig.keeper.release(file)
+        rig.adopt(other)
+        rig.elapse(60_000)
+
+        assertNull("answered: it goes with the document", rig.drafts.stored[file])
+        assertEquals(listOf(file), rig.drafts.deletes)
+    }
+
     // ── which stored drafts are offered (T5a) ──────────────────────────────────────────────────
 
     private fun stored(rig: Rig, text: String, baseline: String) {
@@ -624,5 +709,9 @@ class DraftKeeperTest {
     private fun Rig.keeperFlush() {
         keeper.flush()
         settle()
+    }
+
+    private companion object {
+        const val EARLIER_RUN = "typed in an earlier run, never answered"
     }
 }

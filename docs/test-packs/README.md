@@ -18,7 +18,7 @@ know are not right yet – so you can tell a known gap from something new.
 
 **How to download on a phone.** Open a file above, then tap **Raw** (or the download button) and
 save it. Open the saved file with PilcrowMD from your Files app, or from inside PilcrowMD with
-**Open**.
+**Open file**, on the Recent tab of the file panel.
 
 **Found a problem that is not in the file's known-gaps list?** Please
 [open an issue](https://github.com/pilcrowmd/pilcrow/issues) and say which pack and which section,

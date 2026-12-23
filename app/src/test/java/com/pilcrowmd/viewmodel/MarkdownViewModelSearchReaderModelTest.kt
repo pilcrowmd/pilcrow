@@ -171,9 +171,10 @@ class MarkdownViewModelSearchReaderModelTest {
 
     @Test
     fun `a search that runs out of memory finds nothing and says so`() {
-        // The scan asks isFormula about every inline container; throwing there is running out of memory
+        // The scan asks formulaSource about every inline container; throwing there is running out of memory
         // in the middle of the scan.
-        val vm = vm(search = SearchMarkdownUseCase(ReaderWords.ENGLISH, isFormula = { throw OutOfMemoryError("test") }))
+        val search = SearchMarkdownUseCase(ReaderWords.ENGLISH, formulaSource = { throw OutOfMemoryError("test") })
+        val vm = vm(search = search)
         val said = AtomicInteger()
         val scope = CoroutineScope(Dispatchers.Main + Job())
         scope.launch { vm.searchOutOfMemory.collect { said.incrementAndGet() } }
@@ -201,13 +202,13 @@ class MarkdownViewModelSearchReaderModelTest {
         val release = CountDownLatch(1)
         val search = SearchMarkdownUseCase(
             ReaderWords.ENGLISH,
-            isFormula = {
+            formulaSource = {
                 if (armed.compareAndSet(true, false)) {
                     inFirstScan.countDown()
                     release.await(WAIT_SECONDS, TimeUnit.SECONDS)
                     throw OutOfMemoryError("test")
                 }
-                false
+                null
             },
         )
         val vm = vm(search = search)

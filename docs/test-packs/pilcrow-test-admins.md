@@ -24,7 +24,7 @@ keys do not exist.
   Makefile, HTTP and CSV. The `text`, `nginx` and `log` blocks show as plain, readable monospace.
 - Search for *ERROR*. It appears in the log section.
 
-**Known gaps in version 1.1.7** – we know about these, no need to report them:
+**Known gaps in version 1.1.8** – we know about these, no need to report them:
 
 - Opening very large log files: see the Big file pack.
 
@@ -64,7 +64,7 @@ spec:
             - containerPort: 8443
 ```
 
-The same text as ` ```yml ` (not coloured yet, indentation kept):
+The same text as ` ```yml ` (a short name for `yaml`, coloured the same, indentation kept):
 
 ```yml
 apiVersion: apps/v1

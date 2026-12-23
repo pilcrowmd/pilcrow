@@ -1,0 +1,7 @@
+- PDF: wide tables print whole and centred columns stay centred. New: Settings > PDF margins.
+- A new note you never saved is kept when Android closes the app.
+- Statistics in the ⋮ menu: words, characters, reading time.
+- Formulas written as \( \) and \[ \] are drawn.
+- Settings > Start tab: Recent, Favorites or My folders.
+- Read mode: tables and code inside lists look as they do elsewhere.
+- Long-press an icon to see its name.

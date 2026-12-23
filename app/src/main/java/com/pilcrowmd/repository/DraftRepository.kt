@@ -20,7 +20,8 @@ data class Draft(val uri: Uri, val text: String, val lineEnding: String, val bas
 data class DraftInfo(val uri: Uri, val baseline: String, val savedAt: Long, val chars: Int)
 
 /**
- * Where unsaved text is kept between keystrokes and the next save. One draft per file.
+ * Where unsaved text is kept between keystrokes and the next save. One draft per file, and one per
+ * note that has no file yet ([NewNoteDraft]).
  *
  * App-private storage that is not backed up and not evictable, no network. A draft is never written
  * over the file it belongs to: the file is only ever written by the user's own save.
@@ -41,7 +42,8 @@ interface DraftRepository {
     /**
      * Keep at most [limit] drafts: remove the oldest first, but never [keep] and never a draft for
      * which [isProtected] answers true. A draft whose file changed is the user's to discard, so the
-     * store may end up holding more than [limit] of them.
+     * store may end up holding more than [limit] of them. Notes with no file ([NewNoteDraft]) are
+     * neither counted nor removed.
      */
     suspend fun trim(limit: Int, keep: Uri, isProtected: suspend (DraftInfo) -> Boolean)
 

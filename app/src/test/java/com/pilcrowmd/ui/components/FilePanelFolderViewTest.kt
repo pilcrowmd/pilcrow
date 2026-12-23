@@ -166,12 +166,14 @@ class FilePanelFolderViewTest {
         composeRule.onNodeWithText("Remove from Favorites").assertDoesNotExist()
     }
 
+    /** S8-A168 (F-27): while a file is loading a tap on a note opens neither the note nor a menu. */
     @Test
     fun aNoteDoesNotOpenWhileARestoreRuns() {
         show(shown("Notes"), loading = true)
         composeRule.onNodeWithText("plan.md").performClick()
         composeRule.waitForIdle()
         assertEquals(emptyList<String>(), calls)
+        composeRule.onNodeWithText("Add to Favorites").assertDoesNotExist()
     }
 
     @Test

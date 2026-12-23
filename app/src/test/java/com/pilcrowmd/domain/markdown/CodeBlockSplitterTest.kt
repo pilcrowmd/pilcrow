@@ -229,30 +229,37 @@ class CodeBlockSplitterTest {
     }
 
     @Test
-    fun `a small mermaid block is untouched, and so is one nested in a list`() {
+    fun `a small mermaid block is untouched, and a big one in a list is cut once lifted`() {
         val small = "graph TD\n" + (1..20).joinToString("") { "  A$it --> B$it\n" }
         val blocks = blocksOf(parser.parseDocument(fenced(small, "mermaid"))!!)
         assertEquals(1, blocks.size)
         assertFalse(blocks.single() is CodeBlockPiece)
 
-        // Over the gate but not top-level: the reader never routes it to the diagram, so it is not cut here.
+        // S8-A167: over the gate in a list item, it is lifted to the top level and cut like a top-level one, so
+        // it is shown as source and search counts it.
         val big = lines(5_100, width = 10).lines().joinToString("\n") { if (it.isEmpty()) it else "  $it" }
         val nested = parser.parseDocument("- item\n\n  ```mermaid\n$big  ```\n")!!
-        assertFalse(containsPiece(nested))
+        assertTrue(containsPiece(nested))
+        // First in its item, it stays in the list, so it is not cut.
+        val first = parser.parseDocument("- ```mermaid\n$big  ```\n")!!
+        assertFalse(containsPiece(first))
     }
 
     @Test
-    fun `a long block inside a list item or a block quote is not cut, it is not top-level`() {
+    fun `a long block lifted out of a list item is cut, one inside a block quote is not`() {
         val code = lines(2_100)
         val inList = "- item\n\n  ```rust\n" + code.lines().joinToString("\n") { if (it.isEmpty()) it else "  $it" } +
             "  ```\n"
         val inQuote = "> ```rust\n" + code.lines().joinToString("\n") { if (it.isEmpty()) it else "> $it" } + "> ```\n"
 
-        listOf(inList, inQuote).forEach { md ->
-            val document = parser.parseDocument(md)!!
-            assertEquals("one top-level block", 1, blocksOf(document).size)
-            assertFalse("nothing was cut anywhere", containsPiece(document))
-        }
+        // S8-A167: the list's fence is lifted into a top-level block of its own and cut like one; the quote's
+        // stays in the quote, whole.
+        val lifted = blocksOf(parser.parseDocument(inList)!!)
+        assertTrue("lifted and cut", lifted.drop(1).all { it is CodeBlockPiece } && lifted.size > 2)
+        assertEquals(code, lifted.drop(1).joinToString("") { (it as CodeBlockPiece).literal })
+        val quoted = parser.parseDocument(inQuote)!!
+        assertEquals(1, blocksOf(quoted).size)
+        assertFalse("nothing was cut in the quote", containsPiece(quoted))
         // Control: the very same lines at the top level are cut.
         assertTrue(containsPiece(parser.parseDocument(fenced(code))!!))
     }

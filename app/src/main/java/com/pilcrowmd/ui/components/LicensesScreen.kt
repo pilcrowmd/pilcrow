@@ -92,6 +92,9 @@ fun LicensesScreen(modifier: Modifier = Modifier, onClose: () -> Unit) {
  *
  * [textAsset] names the entry's own notice file in assets (copyright lines + licence text); without
  * one, the detail view shows the generic text for [license].
+ *
+ * Serializable (S8-A165, F-05): the open licence is kept with `rememberSaveable`, which can only save
+ * what a Bundle takes; without it, rotating or leaving the app on a licence's page crashed.
  */
 data class License(
     val name: String,
@@ -99,7 +102,7 @@ data class License(
     val license: String,
     val description: String? = null,
     val textAsset: String? = null,
-)
+) : java.io.Serializable
 
 /**
  * Licenses list (LazyColumn of all deps + curated entries).
@@ -112,7 +115,7 @@ fun LicensesListView(
     onClose: () -> Unit,
 ) {
     val c = mdColors()
-    val dependencies = loadDependencies(context)
+    val dependencies = remember(context) { loadDependencies(context) }
     val listTitle = stringResource(R.string.licenses_pane_title)
 
     Column(
@@ -146,14 +149,16 @@ fun LicensesListView(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.licenses_close),
-                        tint = c.secondaryText,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clickable { onClose() },
-                    )
+                    ButtonName(stringResource(R.string.licenses_close)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.licenses_close),
+                            tint = c.secondaryText,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clickable(role = Role.Button) { onClose() },
+                        )
+                    }
                 }
             }
 
@@ -305,14 +310,16 @@ fun LicenseDetailView(license: License, onBack: () -> Unit) {
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = stringResource(R.string.licenses_back),
-                tint = c.secondaryText,
-                modifier = Modifier
-                    .size(24.dp)
-                    .clickable { onBack() },
-            )
+            ButtonName(stringResource(R.string.licenses_back)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(R.string.licenses_back),
+                    tint = c.secondaryText,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clickable(role = Role.Button) { onBack() },
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -536,7 +543,7 @@ fun loadDependencies(context: Context): List<License> {
     val jsonDeps = runCatching {
         val jsonString = context.assets.open("open_source_licenses.json")
             .bufferedReader()
-            .readText()
+            .use { it.readText() }
         val jsonArray = JSONArray(jsonString)
         (0 until jsonArray.length()).mapNotNull { index ->
             val obj = jsonArray.optJSONObject(index) ?: return@mapNotNull null
@@ -600,6 +607,6 @@ fun loadLicenseText(context: Context, licenseName: String): String {
     }
     // Graceful degradation (Safeguard 3): a missing/unreadable asset falls back, never crashes.
     return runCatching {
-        context.assets.open(fileName).bufferedReader().readText()
+        context.assets.open(fileName).bufferedReader().use { it.readText() }
     }.getOrDefault(fallback)
 }

@@ -43,7 +43,18 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
                     nodeVisitor: MarkwonVisitor.NodeVisitor<in N>?,
                 ): MarkwonVisitor.Builder {
                     builder.on(node, nodeVisitor?.let { checked(it) })
+                    // Markwon looks a visitor up by the exact class, so our own maths nodes need it too.
+                    when (node) {
+                        JLatexMathNode::class.java -> register(BracketMathNode::class.java, nodeVisitor)
+                        JLatexMathBlock::class.java -> register(BracketMathBlock::class.java, nodeVisitor)
+                    }
                     return this
+                }
+
+                /** [visitor] was given for a class that [ours] extends, so it can take [ours] as well. */
+                @Suppress("UNCHECKED_CAST")
+                private fun <N : Node> register(ours: Class<N>, visitor: MarkwonVisitor.NodeVisitor<*>?) {
+                    builder.on(ours, visitor?.let { checked(it as MarkwonVisitor.NodeVisitor<in N>) })
                 }
             },
         )
@@ -112,7 +123,7 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
     }
 
     private fun rejected(latex: String, error: Throwable): Boolean {
-        Log.w("JLatexMath", "parse error for LaTeX '$latex': ${error.message}")
+        Log.w("JLatexMath", mathRejectedLog(latex, error))
         return false
     }
 
@@ -192,3 +203,10 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
 
 /** Marks the source text of a formula that failed to parse (see [MathSourceFallbackPlugin]). */
 class MathSourceSpan
+
+/**
+ * S8-A165 (F-01): the log line for a formula that did not parse or render. Only its length and the error's
+ * type: the source is the user's text, and the parser's message can quote it, so neither is logged.
+ */
+internal fun mathRejectedLog(latex: String, error: Throwable): String =
+    "LaTeX failed (${latex.length} chars): ${error.javaClass.simpleName}"

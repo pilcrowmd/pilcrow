@@ -85,13 +85,15 @@ fun FilePanel(
             // spec), so a TalkBack heading jump lands just above the list; inside a folder the path is
             // the next heading.
             PanelTitle(title, Modifier.weight(1f))
-            IconButton(onClick = actions.onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.welcome_settings_description),
-                    tint = c.secondaryText,
-                    modifier = Modifier.size(22.dp),
-                )
+            ButtonName(stringResource(R.string.welcome_settings_description)) {
+                IconButton(onClick = actions.onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.welcome_settings_description),
+                        tint = c.secondaryText,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
 
@@ -224,13 +226,13 @@ private fun TabList(selected: FilePanelTab, state: FilePanelState, actions: File
     val full = Modifier.fillMaxSize()
     when {
         selected == FilePanelTab.RECENT && state.recentRows.isNotEmpty() ->
-            RecentList(state = state, actions = actions, clearance = room.height, modifier = full)
+            RecentList(state = state, actions = actions, buttons = room, modifier = full)
         selected == FilePanelTab.FAVORITES && state.favoriteRows.isNotEmpty() ->
             FavoritesList(state = state, actions = actions, modifier = full)
         selected == FilePanelTab.MY_FOLDERS && state.openFolder != null ->
             FolderView(state.openFolder, state = state, actions = actions, clearance = room.height, modifier = full)
         selected == FilePanelTab.MY_FOLDERS && state.folderRows.isNotEmpty() ->
-            FoldersList(state = state, actions = actions, clearance = room.height, modifier = full)
+            FoldersList(state = state, actions = actions, buttons = room, modifier = full)
         else -> EmptyTab(
             tab = selected,
             room = room,

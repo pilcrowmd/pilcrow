@@ -45,6 +45,7 @@ class MarkdownViewModelPickerStartTest {
 
     private val vmStore = ViewModelStore()
     private val revoked = mutableSetOf<Uri>()
+    private val mainThreadChecks = java.util.Collections.synchronizedList(mutableListOf<Uri>())
     private lateinit var context: Context
     private lateinit var storage: LocalStorageManager
     private lateinit var storageScope: CoroutineScope
@@ -71,7 +72,10 @@ class MarkdownViewModelPickerStartTest {
         override suspend fun recoverPendingSaves() = Result.success(0)
         override suspend fun takePersistableUriPermission(uri: Uri): Result<Unit> = Result.success(Unit)
         override suspend fun displayName(uri: Uri): String = uri.lastPathSegment ?: "doc.md"
-        override fun hasPersistedPermission(uri: Uri): Boolean = uri !in revoked
+        override fun hasPersistedPermission(uri: Uri): Boolean {
+            if (Looper.myLooper() == Looper.getMainLooper()) mainThreadChecks += uri
+            return uri !in revoked
+        }
         override fun hasPersistedWritePermission(uri: Uri): Boolean = true
         override suspend fun strandedSlots() = Result.success(emptyList<com.pilcrowmd.repository.StrandedSlot>())
         override suspend fun saveStrandedSlotToTarget(slotKey: String, targetUri: Uri) = Result.success(Unit)
@@ -170,6 +174,22 @@ class MarkdownViewModelPickerStartTest {
         awaitValue(first, "the file is a recent") { vm.pickerStartUri() }
         revoked += first
         assertEquals("the picker keeps the system default, with no error", null, vm.pickerStartUri())
+    }
+
+    /**
+     * S8-A165 (F-06): building Recent asks the system about each file's permission (a Binder call,
+     * up to 30 a list), so it must not run on the main thread. Waits on the list itself, never on
+     * pickerStartUri (which asks on the caller's thread by design: it must see a grant lost a moment
+     * ago); before the fix every list was built on Main.
+     */
+    @Test
+    fun recentFilesAreCheckedOffTheMainThread() {
+        val vm = newViewModel()
+        vm.loadFile(first)
+        awaitValue(first, "the file is a recent") { vm.recentFiles.value.firstOrNull()?.uri }
+        vm.loadFile(second)
+        awaitValue(second, "the newer file leads") { vm.recentFiles.value.firstOrNull()?.uri }
+        assertEquals("no permission check on the main thread", emptyList<Uri>(), mainThreadChecks.toList())
     }
 
     private companion object {

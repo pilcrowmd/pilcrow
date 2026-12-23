@@ -38,6 +38,9 @@ private const val GRANULARITIES = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHA
  * the whole document out as if it had been typed.
  *
  * It extends [PilcrowCodeEditor], so it inherits the CRLF fold on every insertion (M-353).
+ *
+ * Every text and offset it reports or is given is the file's, as the node's text is (S8-A179): where a
+ * long line is shown cut, the editor's own differ by the display breaks.
  */
 class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
 
@@ -51,7 +54,9 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
     private val selectionEnds: Pair<Int, Int>
         get() {
             val anchoredRight = cursor.isSelected && selectionAnchor?.index == cursor.right
-            return if (anchoredRight) cursor.right to cursor.left else cursor.left to cursor.right
+            val left = toFileOffset(cursor.left)
+            val right = toFileOffset(cursor.right)
+            return if (anchoredRight) right to left else left to right
         }
 
     // A delete waiting to learn whether it is half of a replace (see onTextChanged).
@@ -122,7 +127,7 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
             val start = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, -1) ?: -1
             val end = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1) ?: -1
             val valid = start >= 0 && end >= 0
-            if (valid) select(anchor = start.coerceAtMost(text.length), focus = end.coerceAtMost(text.length))
+            if (valid) select(anchor = start.coerceAtMost(fileLength), focus = end.coerceAtMost(fileLength))
             valid
         }
         else -> super.performAccessibilityAction(action, arguments)
@@ -131,7 +136,7 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
     // Sora's own selectAll (also what its Ctrl+A key handler calls) uses the unknown cause, which
     // this class keeps silent, and leaves the anchor wherever the caret was. Same region, anchored
     // at the start, known cause: announced as (0, length).
-    override fun selectAll() = select(anchor = 0, focus = text.length)
+    override fun selectAll() = select(anchor = 0, focus = fileLength)
 
     // Off screen, a held delete is dropped rather than spoken, and its flush is not left posted.
     override fun onDetachedFromWindow() {
@@ -151,25 +156,32 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
             pendingDelete = null
             return
         }
-        val start = event.changeStart.index
-        val changed = event.changedText
-        val current = text.toString()
+        val editorStart = event.changeStart.index
+        val start = toFileOffset(editorStart)
+        val current = fileText()
         val pending = pendingDelete
-        if (event.action == ContentChangeEvent.ACTION_INSERT && pending != null && pending.start == start) {
+        // An undo can put display breaks back with the text: they are not file text.
+        val added = if (event.action == ContentChangeEvent.ACTION_INSERT) {
+            toFileOffset(editorStart + event.changedText.length) - start
+        } else {
+            0
+        }
+        if (added > 0 && pending != null && pending.start == start) {
             pendingDelete = null
             mainHandler.removeCallbacks(flushPendingDelete)
-            announceTextChange(start, pending.removedCount, changed.length, pending.before, current)
+            announceTextChange(start, pending.removedCount, added, pending.before, current)
             return
         }
         flushPendingDelete.run()
         when (event.action) {
-            ContentChangeEvent.ACTION_INSERT -> {
-                val before = current.removeRange(start, start + changed.length)
-                announceTextChange(start, 0, changed.length, before, current)
+            ContentChangeEvent.ACTION_INSERT -> if (added > 0) {
+                val before = current.removeRange(start, start + added)
+                announceTextChange(start, 0, added, before, current)
             }
-            ContentChangeEvent.ACTION_DELETE -> {
-                val before = StringBuilder(current).insert(start, changed).toString()
-                pendingDelete = PendingDelete(start, changed.length, before)
+            // A delete of display breaks alone took nothing from the file.
+            ContentChangeEvent.ACTION_DELETE -> if (deletedFileText.isNotEmpty()) {
+                val before = StringBuilder(current).insert(start, deletedFileText).toString()
+                pendingDelete = PendingDelete(start, deletedFileText.length, before)
                 mainHandler.post(flushPendingDelete)
             }
         }
@@ -190,7 +202,7 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
         val granularity = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT) ?: 0
         val extend = arguments?.getBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN) == true
         val (anchor, focus) = selectionEnds
-        val segment = TextSegments.find(text.toString(), granularity, focus, forward) ?: return false
+        val segment = TextSegments.find(fileText(), granularity, focus, forward) ?: return false
         val newFocus = if (forward) segment.second else segment.first
         select(anchor = if (extend) anchor else newFocus, focus = newFocus)
         speak(AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY) {
@@ -207,26 +219,26 @@ class AccessibleCodeEditor(context: Context) : PilcrowCodeEditor(context) {
     }
 
     // A known cause, so the selection subscriber above announces the move exactly once. The anchor
-    // is set first, so Sora's setSelectionRegion keeps it as the fixed end.
+    // is set first, so Sora's setSelectionRegion keeps it as the fixed end. File offsets.
     private fun select(anchor: Int, focus: Int) {
-        selectionAnchor = text.indexer.getCharPosition(anchor).fromThis()
-        val start = text.indexer.getCharPosition(minOf(anchor, focus))
+        selectionAnchor = text.indexer.getCharPosition(toEditorOffset(anchor)).fromThis()
+        val start = text.indexer.getCharPosition(toEditorOffset(minOf(anchor, focus)))
         val startLine = start.line
         val startColumn = start.column
-        val end = text.indexer.getCharPosition(maxOf(anchor, focus))
+        val end = text.indexer.getCharPosition(toEditorOffset(maxOf(anchor, focus)))
         setSelectionRegion(startLine, startColumn, end.line, end.column, SelectionChangeEvent.CAUSE_KEYBOARD_OR_CODE)
     }
 
     private val canSpeak: Boolean
         get() {
             val manager = context.getSystemService(AccessibilityManager::class.java)
-            return manager?.isTouchExplorationEnabled == true && text.length <= props.maxAccessibilityTextLength
+            return manager?.isTouchExplorationEnabled == true && fileLength <= props.maxAccessibilityTextLength
         }
 
-    // [shown] is the text the event carries; by default the editor's current text.
+    // [shown] is the text the event carries; by default the file's current text.
     private fun speak(type: Int, shown: String? = null, fill: AccessibilityEvent.(current: String) -> Unit) {
         if (!canSpeak) return
-        val current = shown ?: text.toString()
+        val current = shown ?: fileText()
 
         @Suppress("DEPRECATION") // AccessibilityEvent(int) needs API 30; minSdk is 26.
         val event = AccessibilityEvent.obtain(type)

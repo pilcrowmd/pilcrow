@@ -3,10 +3,20 @@
 
 package com.pilcrowmd.ui.components
 
+import android.app.Activity
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** S8-A142 T6: the Favorites tab. Clicks call back directly, so `waitForIdle` is a real barrier. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,13 +51,13 @@ class FilePanelFavoritesTest {
         onRemoveFavorite = { calls += "unstar $it" },
     )
 
-    private fun show(rows: List<PanelFavoriteRow>) {
+    private fun show(rows: List<PanelFavoriteRow>, isLoading: Boolean = false) {
         composeRule.setContent {
             CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
                 FilePanel(
                     selected = FilePanelTab.FAVORITES,
                     onSelect = {},
-                    state = FilePanelState(favoriteRows = rows, nowMillis = now),
+                    state = FilePanelState(favoriteRows = rows, nowMillis = now, isLoading = isLoading),
                     actions = actions,
                 )
             }
@@ -58,7 +69,8 @@ class FilePanelFavoritesTest {
         lastModified: Long? = now - HOUR,
         available: Boolean = true,
         missing: Boolean = false,
-    ) = PanelFavoriteRow(trip, "trip.md", folder, now - 3 * HOUR, lastModified, available, missing)
+        addedAt: Long = now - 3 * HOUR,
+    ) = PanelFavoriteRow(trip, "trip.md", folder, addedAt, lastModified, available, missing)
 
     @Test
     fun aRowShowsItsFolderAndWhenItWasEdited() {
@@ -84,6 +96,31 @@ class FilePanelFavoritesTest {
         composeRule.onNodeWithText("trip.md").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("open $trip"), calls)
+    }
+
+    /** S8-A168 (F-27): while a file is loading a tap on a row opens no menu and no Remove sheet. */
+    @Test
+    fun aTapWhileAFileLoadsDoesNothingAndALongPressStillOpensTheMenu() {
+        val gone = Uri.parse("content://p/gone")
+        val lost = Uri.parse("content://p/lost")
+        show(
+            listOf(
+                row(),
+                row(missing = true).copy(uri = gone, name = "gone.md"),
+                row(available = false).copy(uri = lost, name = "lost.md"),
+            ),
+            isLoading = true,
+        )
+        for (name in listOf("trip.md", "gone.md", "lost.md")) {
+            composeRule.onNodeWithText(name).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Remove from Favorites").assertDoesNotExist()
+        }
+        assertEquals(emptyList<String>(), calls)
+
+        composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Remove from Favorites").assertExists()
     }
 
     @Test
@@ -133,6 +170,125 @@ class FilePanelFavoritesTest {
         composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
         composeRule.onNodeWithText("trip.md").assertExists()
         assertEquals(emptyList<String>(), calls)
+    }
+
+    /**
+     * S8-A165 (F-13): in two panes the toolbar star stays usable while the snackbar is up. Unstarring
+     * and starring the file again there is the user's latest word, so the swipe's removal must not
+     * run when the snackbar ends. Each step changes the rows the panel is given, as the store would.
+     * A second favorite keeps the list on screen: an emptied list is left, and leaving it commits.
+     */
+    @Test
+    fun aFavoriteStarredAgainWhileItsSnackbarIsUpIsNotRemoved() {
+        composeRule.mainClock.autoAdvance = false
+        val other = row().copy(uri = Uri.parse("content://p/other"), name = "other.md")
+        var rows by mutableStateOf(listOf(row(), other))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+                FilePanel(
+                    selected = FilePanelTab.FAVORITES,
+                    onSelect = {},
+                    state = FilePanelState(favoriteRows = rows, nowMillis = now),
+                    actions = actions,
+                )
+            }
+        }
+        composeRule.onNodeWithText("trip.md").performTouchInput { swipeLeft() }
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.onNodeWithText("Removed from Favorites").assertExists() // precondition: pending
+        // A write from the test thread reaches the composition once its apply notice is sent.
+        rows = listOf(other) // unstarred from the toolbar
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.onNodeWithText("other.md").assertExists() // the list is still on screen
+        rows = listOf(row(addedAt = now), other) // starred again
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
+        assertEquals(emptyList<String>(), calls)
+        composeRule.onNodeWithText("trip.md").assertExists()
+    }
+
+    /** Swipes trip.md away and builds the screen again, as a rotation does or as leaving it and coming back does. */
+    private fun swipeThenBuildTheScreenAgain(rotated: Boolean, betweenMs: Long = 0, otherLayout: Boolean = false) {
+        composeRule.mainClock.autoAdvance = false
+        val screen = StateRestorationTester(composeRule)
+        // Plain values, read as the new screen is built.
+        var twoPanes = false
+        var waitMs = 0L
+        val panel = @Composable {
+            FilePanel(
+                selected = FilePanelTab.FAVORITES,
+                onSelect = {},
+                state = FilePanelState(favoriteRows = listOf(row()), nowMillis = now),
+                actions = actions,
+            )
+        }
+        screen.setContent {
+            if (waitMs > 0) SystemClock.sleep(waitMs) // the paused clock: it moves on, nobody waits
+            CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+                if (twoPanes) Row { Box { panel() } } else panel()
+            }
+        }
+        composeRule.onNodeWithText("trip.md").performTouchInput { swipeLeft() }
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.onNodeWithText("Removed from Favorites").assertExists() // precondition: pending
+        // What Android sets on an activity it is about to build again.
+        ReflectionHelpers.setField(Activity::class.java, composeRule.activity, "mChangingConfigurations", rotated)
+        composeRule.mainClock.autoAdvance = true // or the old screen never goes
+        twoPanes = otherLayout
+        waitMs = betweenMs
+        screen.emulateSavedInstanceStateRestore()
+        composeRule.mainClock.autoAdvance = false
+        ReflectionHelpers.setField(Activity::class.java, composeRule.activity, "mChangingConfigurations", false)
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+    }
+
+    @Test
+    fun rotatingWhileTheSnackbarIsUpKeepsUndo() {
+        swipeThenBuildTheScreenAgain(rotated = true)
+
+        assertEquals("nothing is removed yet", emptyList<String>(), calls)
+        composeRule.onNodeWithText("trip.md").assertDoesNotExist()
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
+        composeRule.onNodeWithText("trip.md").assertExists()
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    /** One pane to two: the panel is in another place on the new screen. */
+    @Test
+    fun rotatingIntoAnotherLayoutKeepsUndo() {
+        swipeThenBuildTheScreenAgain(rotated = true, otherLayout = true)
+
+        composeRule.onNodeWithText("trip.md").assertDoesNotExist()
+        composeRule.onNodeWithText("Undo").assertExists()
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    /** The panel was closed by the rotation and opened later: by then the row has come back, and stays. */
+    @Test
+    fun aRowThatHasComeBackIsNotRemovedLater() {
+        swipeThenBuildTheScreenAgain(rotated = true, betweenMs = 11_000)
+
+        composeRule.onNodeWithText("trip.md").assertExists()
+        composeRule.onNodeWithText("Undo").assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun afterRotatingTheRemovalStillEndsWithTheSnackbar() {
+        swipeThenBuildTheScreenAgain(rotated = true)
+
+        composeRule.mainClock.advanceTimeBy(SNACKBAR_MS)
+
+        assertEquals(listOf("unstar $trip"), calls)
+    }
+
+    @Test
+    fun leavingTheListStillMakesTheRemovalFinal() {
+        swipeThenBuildTheScreenAgain(rotated = false)
+
+        assertEquals(listOf("unstar $trip"), calls)
     }
 
     @Test

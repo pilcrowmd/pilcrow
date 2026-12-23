@@ -6,6 +6,7 @@ package com.pilcrowmd.domain.usecase
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
+import com.pilcrowmd.domain.markdown.InlineMathDelimiters
 import com.pilcrowmd.domain.markdown.ReaderModel
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.model.SearchMatch
@@ -13,11 +14,12 @@ import com.pilcrowmd.domain.model.SearchMatches
 import com.pilcrowmd.domain.usecase.legacy.LegacySearchMarkdownUseCase
 import com.pilcrowmd.rendering.MarkwonRenderer
 import com.pilcrowmd.rendering.buildPilcrowMarkwon
-import com.pilcrowmd.rendering.isReaderFormula
+import com.pilcrowmd.rendering.readerFormulaSource
 import com.pilcrowmd.rendering.searchableMatchOffsets
 import com.pilcrowmd.repository.AssetEmojiTable
 import com.pilcrowmd.screenshot.MarkdownSampleProvider
 import com.pilcrowmd.testing.readerModelFor
+import org.commonmark.node.Node
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,12 +40,16 @@ import kotlin.random.Random
  * documents of the three S8-A93 shapes plus a non-ASCII one; the queries are each document's commonest
  * words, phrases taken from it, and single characters that Markdown syntax is made of.
  *
- * ONE difference is on purpose, and it is where the old search was wrong: a task-list item's `[ ]` /
+ * One difference is on purpose, and it is where the old search was wrong: a task-list item's `[ ]` /
  * `[x]` marker. The reader's parse turns it into a drawn checkbox (Markwon's TaskListPlugin), so the
  * marker is not text on screen; the old search's parse kept it as text and counted it, a phantom match
  * that also pushed the item's later ordinals one off the highlighter's. So the old matches that touch a
  * marker are taken out, and the item's ordinals counted again, before the two are compared
- * ([withoutTaskMarkers]); the test of painted text below shows the reader paints none. Anything else fails.
+ * ([withoutTaskMarkers]); the test of painted text below shows the reader paints none.
+ *
+ * A second one since S8-A185: the old search took text from one `$$` to the next for a formula also where the
+ * reader draws none, and did not find it. New matches in such text are taken out likewise
+ * ([withoutTextOldTookForFormula]); `SearchPaintedParityTest` shows the reader paints them. Anything else fails.
  */
 @RunWith(RobolectricTestRunner::class)
 class SearchReaderBlocksDifferentialTest {
@@ -52,7 +58,7 @@ class SearchReaderBlocksDifferentialTest {
     private val emoji = EmojiShortcodes(AssetEmojiTable({ context.assets.open(AssetEmojiTable.ASSET_PATH) }, { true }))
     private val renderer = MarkwonRenderer(context, ReaderWords.ENGLISH, emoji = emoji)
     private val legacy = LegacySearchMarkdownUseCase(ParseMarkdownHeadingsUseCase(), ReaderWords.ENGLISH, emoji)
-    private val search = SearchMarkdownUseCase(ReaderWords.ENGLISH, emoji, isFormula = ::isReaderFormula)
+    private val search = SearchMarkdownUseCase(ReaderWords.ENGLISH, emoji, formulaSource = ::readerFormulaSource)
 
     @Test
     fun `search over the reader's blocks finds what the old search found, on the whole corpus`() {
@@ -64,10 +70,11 @@ class SearchReaderBlocksDifferentialTest {
             val model = renderer.readerModelFor(markdown)
             for (query in queriesFor(markdown)) {
                 val old = legacy.findSearchMatches(markdown, query)
-                val new = when (model) {
+                val found = when (model) {
                     is ReaderModel.Markdown -> search.findSearchMatches(model.content, model.blocks, query)
                     is ReaderModel.Plain -> search.findPlainSearchMatches(model.content, model.chunkLiterals, query)
                 }
+                val new = withoutTextOldTookForFormula(markdown, model, old, found)
                 searches++
                 compared += new.size
                 if (old.size != withoutTaskMarkers(markdown, old).size) markerSearches++
@@ -160,7 +167,9 @@ class SearchReaderBlocksDifferentialTest {
             .filter { it.renderMode == com.pilcrowmd.domain.model.RenderMode.MARKDOWN }
             // S8-A107: the frozen oracle paints a title on the rest of a cut callout, which the reader does not
             // (a phantom match); LongQuoteCutTest covers the callout cut instead.
-            .filter { it.name != "cut_callout" }
+            // S8-A181: the reader keeps the line breaks beside a `\[…\]` formula, the old search read them as
+            // spaces; SearchPaintedParityTest covers these formulas instead.
+            .filter { it.name != "cut_callout" && it.name != "latex_brackets" }
             .map { "sample:${it.name}" to it.markdown }
         val packs = File("../docs/test-packs").walkTopDown().filter { it.isFile && it.extension == "md" }
             .sortedBy { it.path }
@@ -233,11 +242,39 @@ class SearchReaderBlocksDifferentialTest {
      */
     private fun withoutTaskMarkers(markdown: String, old: List<SearchMatch>): List<SearchMatch> {
         val markers = TASK_MARKER.findAll(markdown).map { it.groups[1]!!.range }.toList()
-        if (markers.isEmpty()) return old
+        return if (markers.isEmpty()) old else without(old) { it.touches(markers) }
+    }
+
+    /** [new] without the matches [old] has not, in text the raw `$` signs make a formula and the reader does not. */
+    private fun withoutTextOldTookForFormula(
+        markdown: String,
+        model: ReaderModel,
+        old: List<SearchMatch>,
+        new: SearchMatches,
+    ): SearchMatches {
+        if (old.size >= new.size || model !is ReaderModel.Markdown) return new
+        val drawn = model.blocks.flatMap(::formulasIn)
+        val taken = InlineMathDelimiters.mathRanges(markdown).filter { range ->
+            markdown[range.first] == '$' && drawn.none { InlineMathDelimiters.holds(markdown, range, it) }
+        }
+        val oldStarts = old.mapTo(HashSet()) { it.startIndex }
+        val kept = SearchMatches.Builder(SearchMatches.MAX_MATCHES)
+        without(new) { it.startIndex !in oldStarts && it.touches(taken) }
+            .forEach { kept.add(it.content, it.startIndex, it.adapterPosition, it.occurrenceInBlock) }
+        return kept.build()
+    }
+
+    private fun formulasIn(node: Node): List<String> = listOfNotNull(readerFormulaSource(node)) +
+        generateSequence(node.firstChild) { it.next }.flatMap(::formulasIn)
+
+    private fun SearchMatch.touches(ranges: List<IntRange>): Boolean =
+        ranges.any { it.first < startIndex + content.length && startIndex <= it.last }
+
+    /** [matches] without those that are [dropped], each block's ordinals counted again. */
+    private fun without(matches: List<SearchMatch>, isDropped: (SearchMatch) -> Boolean): List<SearchMatch> {
         val dropped = HashMap<Int, Int>()
-        return old.mapNotNull { match ->
-            val range = match.startIndex until match.startIndex + match.content.length
-            if (markers.any { it.first <= range.last && range.first <= it.last }) {
+        return matches.mapNotNull { match ->
+            if (isDropped(match)) {
                 dropped.merge(match.adapterPosition, 1, Int::plus)
                 null
             } else {

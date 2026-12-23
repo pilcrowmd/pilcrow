@@ -317,10 +317,6 @@ private fun holdsOnlyPictures(text: Spanned, spans: List<AsyncDrawableSpan>): Bo
     return text.indices.all { covered[it] || text[it].isWhitespace() }
 }
 
-/** One page's text height in layout px, from the exporter's own page constants, as the diagram panel uses. */
-internal fun pageTextHeightFor(pageContentWidthPx: Int): Int =
-    pageContentWidthPx * PdfExporter.PAGE_CONTENT_HEIGHT_PT / PdfExporter.PAGE_CONTENT_WIDTH_PT
-
 /** Reads to the end without keeping anything, so a [LimitedInputStream] can count the whole file. */
 private fun InputStream.drain() {
     val buffer = ByteArray(DRAIN_BUFFER_BYTES)

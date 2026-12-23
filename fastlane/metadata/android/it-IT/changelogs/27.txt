@@ -1,0 +1,7 @@
+- PDF: le tabelle larghe si stampano intere e le colonne centrate restano centrate. Novità: Margini PDF.
+- Una nuova nota mai salvata viene conservata se Android chiude l'app.
+- Statistiche nel menu ⋮: parole, caratteri, tempo di lettura.
+- Le formule scritte con \( \) e \[ \] vengono disegnate.
+- Novità: Scheda iniziale (Recenti, Preferiti o Le mie cartelle).
+- Modalità lettura: tabelle e codice negli elenchi si vedono come altrove.
+- Tieni premuta un'icona per vederne il nome.

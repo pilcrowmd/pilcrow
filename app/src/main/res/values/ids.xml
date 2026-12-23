@@ -59,6 +59,11 @@
       RecyclerView, so the span in a block's text reaches the screen without a global callback.
     -->
     <item name="footnote_tap_handler" type="id" />
+    <!--
+      S8-A174: what a long-press on a View button does (show its name), on the reader's RecyclerView,
+      so the footnote back arrow gets the same tooltip as the Compose buttons.
+    -->
+    <item name="button_name_handler" type="id" />
     <!-- S8-A110: where a reader block's current touch went down, so a swipe is never read as a tap. -->
     <item name="reader_down_point" type="id" />
 </resources>

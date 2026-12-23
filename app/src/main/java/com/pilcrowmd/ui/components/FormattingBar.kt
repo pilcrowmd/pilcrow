@@ -132,13 +132,15 @@ fun FormattingBar(
  */
 @Composable
 private fun BarButton(icon: ImageVector, @StringRes label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(42.dp)) {
-        Icon(
-            imageVector = icon,
-            contentDescription = stringResource(label),
-            tint = mdColors().primaryText.let { if (enabled) it else it.copy(alpha = DISABLED_ACTION_ALPHA) },
-            modifier = Modifier.size(22.dp),
-        )
+    ButtonName(stringResource(label)) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(42.dp)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = stringResource(label),
+                tint = mdColors().primaryText.let { if (enabled) it else it.copy(alpha = DISABLED_ACTION_ALPHA) },
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -160,18 +162,20 @@ private fun MoreButton(expanded: Boolean, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(4.dp))
                 .background(if (expanded) c.accent else Color.Transparent),
         )
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier
-                .size(42.dp)
-                .semantics { stateDescription = stateLabel },
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.MoreHoriz,
-                contentDescription = stringResource(R.string.format_more_formatting),
-                tint = if (expanded) c.onAccent else c.primaryText,
-                modifier = Modifier.size(22.dp),
-            )
+        ButtonName(stringResource(R.string.format_more_formatting)) {
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier
+                    .size(42.dp)
+                    .semantics { stateDescription = stateLabel },
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreHoriz,
+                    contentDescription = stringResource(R.string.format_more_formatting),
+                    tint = if (expanded) c.onAccent else c.primaryText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

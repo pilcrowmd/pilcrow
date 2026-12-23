@@ -23,6 +23,9 @@ class LinkHistory<T> {
     /** The note Back returns to, without taking it off; null when Back is not offered for [current]. */
     fun peek(current: T?): T? = if (canGoBack(current)) entries.last().first else null
 
+    /** Every note Back can still return to. */
+    fun notes(): Set<T> = entries.mapTo(LinkedHashSet()) { it.first }
+
     /** Takes the last entry off and returns the note it came from; null when there is none. */
     fun back(): T? = entries.removeLastOrNull()?.first
 

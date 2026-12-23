@@ -6,7 +6,9 @@ package com.pilcrowmd.rendering
 import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
+import android.text.Layout
 import android.text.Selection
+import android.text.SpanWatcher
 import android.text.Spannable
 import android.text.Spanned
 import android.text.style.URLSpan
@@ -234,6 +236,109 @@ class BlockSelectionTest {
         val (x, y) = spanCentre<URLSpan>(tv)
         tap(tv, x, y)
         assertNull(startedUrl())
+    }
+
+    // --- empty space (S8-A171) ----------------------------------------------------------------
+
+    private fun selected(tv: TextView): String =
+        if (tv.hasSelection()) tv.text.substring(tv.selectionStart, tv.selectionEnd) else ""
+
+    /** Long-presses the line holding [onLineOf]: near the view's right edge, or in the indent on its left. */
+    private fun longPressBeside(tv: TextView, onLineOf: String, left: Boolean = false) {
+        val at = tv.text.indexOf(onLineOf)
+        val (_, y) = centreOf(tv, at, at + onLineOf.length)
+        val line = tv.layout.getLineForOffset(at)
+        val x = if (left) tv.totalPaddingLeft + 1f else tv.width - tv.totalPaddingRight - 2f
+        val localX = x - tv.totalPaddingLeft
+        assertTrue(
+            "control: the press must miss the text",
+            if (left) {
+                localX < tv.layout.getPrimaryHorizontal(tv.layout.getLineStart(line))
+            } else {
+                localX >
+                    tv.layout.getLineRight(line)
+            },
+        )
+        longPress(tv, x, y)
+    }
+
+    @Test
+    fun `a long-press right of a line that ends in punctuation selects its last word`() {
+        val tv = reader("Tiny words (here).\n").text(0)
+        longPressBeside(tv, "here")
+        assertEquals("here", selected(tv))
+    }
+
+    @Test
+    fun `a long-press in a list indent selects the line's first word, past an opening quote mark`() {
+        val tv = reader("- outer\n    - \"nested\" item\n").text(0)
+        longPressBeside(tv, "nested", left = true)
+        assertEquals("nested", selected(tv))
+    }
+
+    @Test
+    fun `a long-press beside a line with no word selects the nearest word of the block`() {
+        val tv = reader("alpha beta\\\n...\\\n!!! gamma\n").text(0)
+        longPressBeside(tv, "...")
+        assertEquals("beta", selected(tv))
+    }
+
+    @Test
+    fun `a long-press beside a line that ends in a link selects the whole link and does not open it`() {
+        val tv = reader("Go to [two words](https://example.com).\n").text(0)
+        longPressBeside(tv, "two")
+        assertEquals("two words", selected(tv))
+        assertNull(startedUrl())
+    }
+
+    @Test
+    fun `a long-press on the text itself is the platform's`() {
+        val tv = reader("Tiny words (here).\n").text(0)
+        val (x, y) = centreOf(tv, 0, 4)
+        longPress(tv, x, y)
+        assertEquals("Tiny", selected(tv))
+    }
+
+    @Test
+    fun `in right-to-left text the empty space is on the left and the indent on the right`() {
+        val tv = reader("- \u05e9\u05dc\u05d5\u05dd \u05d0\u05d1 \u05e2\u05d5\u05dc\u05dd.\n").text(0)
+        assertEquals("control", Layout.DIR_RIGHT_TO_LEFT, tv.layout.getParagraphDirection(0))
+        val y = tv.totalPaddingTop + tv.layout.getLineBottom(0) / 2f
+        longPress(tv, tv.totalPaddingLeft + 2f, y)
+        assertEquals("the last word, without its full stop", "\u05e2\u05d5\u05dc\u05dd", selected(tv))
+        longPress(tv, tv.width - tv.totalPaddingRight - 2f, y)
+        assertEquals("the first word", "\u05e9\u05dc\u05d5\u05dd", selected(tv))
+    }
+
+    @Test
+    fun `a second long-press on empty space moves the selection there`() {
+        val tv = reader("First one.\\\nSecond two.\n").text(0)
+        longPressBeside(tv, "First")
+        assertEquals("one", selected(tv))
+        // On a device the first selection's menu is up, and closing it takes any selection along. So the old one
+        // must go first (emulator, S8-A171: else the full stop is selected); no menu opens here, so watch that.
+        val text = tv.text as Spannable
+        var oldOneGone = false
+        val watcher = object : SpanWatcher {
+            override fun onSpanAdded(t: Spannable, what: Any, start: Int, end: Int) = Unit
+            override fun onSpanChanged(t: Spannable, what: Any, s: Int, e: Int, ns: Int, ne: Int) = Unit
+            override fun onSpanRemoved(t: Spannable, what: Any, start: Int, end: Int) {
+                if (what === Selection.SELECTION_END) oldOneGone = true
+            }
+        }
+        text.setSpan(watcher, 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        longPressBeside(tv, "Second")
+        assertEquals("two", selected(tv))
+        assertTrue("the older selection is dropped before the new one is made", oldOneGone)
+    }
+
+    @Test
+    fun `a long click with no finger down, as TalkBack sends it, is left to the platform`() {
+        val tv = reader("Tiny words (here).\n").text(0)
+        longPressBeside(tv, "here")
+        Selection.removeSelection(tv.text as Spannable)
+        assertEquals(false, NearestWordOnEmptySpace.onLongClick(tv))
+        assertEquals("nothing selected from the last finger's place", "", selected(tv))
     }
 
     // --- footnotes --------------------------------------------------------------------------

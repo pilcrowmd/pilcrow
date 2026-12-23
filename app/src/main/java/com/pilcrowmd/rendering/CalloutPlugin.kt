@@ -13,6 +13,7 @@ import com.pilcrowmd.domain.markdown.CalloutBlock
 import com.pilcrowmd.domain.markdown.CalloutContinuation
 import com.pilcrowmd.domain.markdown.CalloutKind
 import com.pilcrowmd.domain.markdown.EmojiShortcode
+import com.pilcrowmd.domain.markdown.EscapedBrackets
 import com.pilcrowmd.domain.markdown.ReaderWords
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.MarkwonSpansFactory
@@ -37,7 +38,7 @@ class CalloutPlugin(private val words: ReaderWords) : AbstractMarkwonPlugin() {
     private val fences = ThreadLocal.withInitial { AdmonitionFences.scan("") }
 
     override fun processMarkdown(markdown: String): String {
-        fences.set(AdmonitionFences.scan(markdown))
+        fences.set(givenFences.get() ?: AdmonitionFences.scan(markdown))
         return markdown // never mutate (Safeguard 2)
     }
 
@@ -84,6 +85,20 @@ class CalloutPlugin(private val words: ReaderWords) : AbstractMarkwonPlugin() {
             visitor.blockEnd(node)
         }
     }
+
+    companion object {
+        private val givenFences = ThreadLocal<AdmonitionFences?>()
+
+        /** What [parse] parses on this thread is the start of a document whose fences are [fences] (S8-A180). */
+        internal fun <T> withFences(fences: AdmonitionFences, parse: () -> T): T {
+            givenFences.set(fences)
+            try {
+                return parse()
+            } finally {
+                givenFences.remove()
+            }
+        }
+    }
 }
 
 /**
@@ -92,9 +107,11 @@ class CalloutPlugin(private val words: ReaderWords) : AbstractMarkwonPlugin() {
  * `:name:` for the same reason (M-247; the search parser has no emoji either), where it would
  * otherwise drop out of the title. Passed to [com.pilcrowmd.domain.markdown.ReaderDocument.transform]
  * by the reader (`PrepareReaderModelUseCase`) and the PDF ([ReaderTree]). ext-latex keeps no record of
- * the delimiters, so an inline `$$…$$` is painted with single ones.
+ * the delimiters, so an inline `$$…$$` is painted with single ones. A `\(…\)` formula is painted as the
+ * escaped brackets search's tree holds there (S8-A181).
  */
 internal fun calloutTitleSource(node: Node): String? = when (node) {
+    is EscapedBrackets -> node.asText
     is JLatexMathNode -> "\$" + node.latex() + "\$"
     is EmojiShortcode -> ":${node.alias}:"
     else -> null

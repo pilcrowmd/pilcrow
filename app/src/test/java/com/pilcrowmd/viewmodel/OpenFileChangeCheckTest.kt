@@ -87,7 +87,7 @@ class OpenFileChangeCheckTest {
         steps(1) // the first check is waiting on the provider
         assertEquals(2, asked)
 
-        check.saving {
+        check.saving(uri) {
             current = DocumentStats(1_000L, 12L) // Drive: the new size at once, the old date
             Result.success(Unit)
         }
@@ -103,7 +103,7 @@ class OpenFileChangeCheckTest {
     fun `a change after the app's save is still a change`() = runTest {
         val watch = async { check.watch(uri) }
         runCurrent()
-        check.saving {
+        check.saving(uri) {
             current = DocumentStats(1_000L, 12L)
             Result.success(Unit)
         }
@@ -118,7 +118,7 @@ class OpenFileChangeCheckTest {
     fun `an own save settles once, so a second same-size date move is a change`() = runTest {
         val watch = async { check.watch(uri) }
         runCurrent()
-        check.saving {
+        check.saving(uri) {
             current = DocumentStats(1_000L, 12L)
             Result.success(Unit)
         }
@@ -242,5 +242,51 @@ class OpenFileChangeCheckTest {
         current = DocumentStats(null, null)
         assertNull(check.watch(uri))
         assertEquals(1, asked)
+    }
+
+    /**
+     * S8-A168 (F-26): a save to another file (an old draft saved as a copy) is no baseline for this
+     * one. Both land between two checks, so a check that counts any save takes the change in unseen.
+     */
+    @Test
+    fun `a save to another file does not hide a change of the watched one`() = runTest {
+        val watch = async { check.watch(uri) }
+        steps(1)
+        current = DocumentStats(2_000L, 30L) // another app changed the watched file
+        check.saving(Uri.parse("content://p/document/copy")) { Result.success(Unit) }
+        steps(3)
+
+        assertTrue("the change is seen", watch.isCompleted)
+        assertEquals(Event.CHANGED, watch.await())
+    }
+
+    /** S8-A168 (F-15): Save-As starts a check of the file it has just written; Drive dates it seconds later. */
+    @Test
+    fun `the later date of a save made just before the watch is not a change`() = runTest {
+        check.saving(uri) { Result.success(Unit) }
+        val watch = async { check.watch(uri) }
+        steps(1)
+        current = DocumentStats(2_000L, 4L) // the provider's own date for the save
+        steps(3)
+        assertFalse("our own save", watch.isCompleted)
+
+        current = DocumentStats(3_000L, 4L) // and only once
+        steps(1)
+        assertTrue("a second move is a change", watch.isCompleted)
+        assertEquals(Event.CHANGED, watch.await())
+    }
+
+    /** The copy read at the open is not the version stated: what is on disk is another device's, not our save. */
+    @Test
+    fun `a size that does not match at the open ends the app's own save`() = runTest {
+        check.saving(uri) { Result.success(Unit) }
+        assertEquals(Event.CHANGED, check.watch(uri, readSize = 3L))
+
+        val watch = async { check.watch(uri) }
+        steps(1)
+        current = DocumentStats(2_000L, 4L) // the other device again, same size
+        steps(1)
+        assertTrue("a change, not our save settling", watch.isCompleted)
+        assertEquals(Event.CHANGED, watch.await())
     }
 }

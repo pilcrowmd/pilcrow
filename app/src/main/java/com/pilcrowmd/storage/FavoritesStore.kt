@@ -46,7 +46,7 @@ class FavoriteSet(uris: Collection<Uri>, aliases: (Uri) -> Set<String> = { empty
  * takes the grant through `FileRepository.takePersistableUriPermission` before [add], as an open does
  * for recents. Removing a favorite must NOT release the grant: recents or the open document may use
  * the same URI, and the grant cap makes a wrongly kept grant cheaper than a wrongly dropped one.
- * Whether a grant is still referenced is a separate rule, decided where the lists meet.
+ * Whether a grant is still referenced is a separate rule, decided where the lists meet (`UnusedGrants`).
  */
 interface FavoritesStore {
     /** The favorites, newest first, one per file ([fileKey]). No limit. */

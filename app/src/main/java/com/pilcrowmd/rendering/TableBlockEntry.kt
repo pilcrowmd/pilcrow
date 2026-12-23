@@ -26,6 +26,7 @@ import com.pilcrowmd.R
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.FootnoteReference
 import com.pilcrowmd.domain.markdown.drawnRows
+import com.pilcrowmd.domain.markdown.listDepth
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.FontSet
 import com.pilcrowmd.ui.theme.FontSets
@@ -56,12 +57,15 @@ import org.commonmark.node.Text
  * renderable). If that fails for a cell, it falls back to the cell's plain text. try/catch guards
  * the whole bind so a malformed table never crashes the adapter (Safeguard 3).
  */
-class TableBlockEntry(
+@Suppress("TooManyFunctions") // the adapter's three hooks and the steps of one bind; one class keeps them together
+class TableBlockEntry internal constructor(
     private val context: Context,
     private val fontScale: Float = 1.0f,
     private val fontSet: FontSet = FontSets.DEFAULT,
     private val colorScheme: PilcrowColorScheme = DarkColorScheme,
     private val searchHighlight: SearchHighlight = SearchHighlight(),
+    // S8-A175: the PDF export's page to fit the table in; null on screen, where a wide table scrolls.
+    private val printFit: TablePrintFit? = null,
 ) : MarkwonAdapter.Entry<TableBlock, TableBlockEntry.Holder>() {
 
     private fun dp(value: Float): Int = TypedValue.applyDimension(
@@ -82,35 +86,16 @@ class TableBlockEntry(
     override fun bindHolder(markwon: Markwon, holder: Holder, node: TableBlock) {
         val table = holder.table
         table.removeAllViews()
+        holder.show(node)
+        // S8-A173: a table lifted out of a list sits under its item's text, a list level per item it was
+        // in, as a lifted code block does; any other table gets the layout's padding back.
+        holder.indent(node.listDepth() * markwon.configuration().theme().blockMargin)
         try {
-            // Pass 1: build every cell as a TextView, grouped into rows (header flag per row).
-            val rows = mutableListOf<RowCells>()
-            // The cap protects the main thread. Off it (the PDF export binds on Dispatchers.IO) it
-            // would only clip formulas in print, so every formula is built there.
-            val onMainThread = Looper.myLooper() == Looper.getMainLooper()
-            val mathBudget = MathBudget(if (onMainThread) MAX_SYNC_FORMULAS_PER_TABLE else Int.MAX_VALUE)
-            for (drawn in node.drawnRows()) {
-                val cells = mutableListOf<TextView>()
-                var cellNode: Node? = drawn.row.firstChild
-                while (cellNode != null) {
-                    if (cellNode is TableCell) cells.add(buildCell(markwon, cellNode, drawn.header, mathBudget))
-                    cellNode = cellNode.next
-                }
-                rows.add(RowCells(cells, drawn.repeated))
-            }
+            val build = { textScale: Float -> buildRows(markwon, node, holder.bindingAdapterPosition, textScale) }
+            val padding = holder.itemView.paddingStart + holder.itemView.paddingEnd
+            val (rows, columnWidths) =
+                printFit?.fit(node, padding, build) ?: build(1f).let { it to naturalColumns(it) }
             if (rows.isEmpty()) return
-            highlightSearchMatches(rows, holder.bindingAdapterPosition)
-            // Pass 2: measure each cell (respects per-cell maxWidth) and take each column's widest.
-            val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            val columnCount = rows.maxOf { it.cells.size }
-            val columnWidths = IntArray(columnCount)
-            for (r in rows) {
-                r.cells.forEachIndexed { c, tv ->
-                    tv.measure(unspecified, unspecified)
-                    if (tv.measuredWidth > columnWidths[c]) columnWidths[c] = tv.measuredWidth
-                }
-            }
-
             layoutRows(table, rows, columnWidths)
         } catch (e: Exception) {
             // Graceful-ignore: never crash on a malformed table (Safeguard 3).
@@ -124,26 +109,35 @@ class TableBlockEntry(
         }
     }
 
-    /**
-     * Pass 3: lay out rows as horizontal LinearLayouts with explicit per-column widths, so the
-     * table's total width is the sum of its content columns (wider than the viewport ⇒ the
-     * HScrollView scrolls). MATCH_PARENT cell height makes every cell fill the row so the borders
-     * line up across columns of differing line counts.
-     */
-    private fun layoutRows(table: LinearLayout, rows: List<RowCells>, columnWidths: IntArray) {
-        for (r in rows) {
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            r.cells.forEachIndexed { c, tv ->
-                row.addView(tv, LinearLayout.LayoutParams(columnWidths[c], LinearLayout.LayoutParams.MATCH_PARENT))
+    override fun onViewRecycled(holder: Holder) = holder.leave()
+
+    /** Pass 1: build every cell as a TextView, grouped into rows (header flag per row). */
+    private fun buildRows(
+        markwon: Markwon,
+        node: TableBlock,
+        blockPosition: Int,
+        textScale: Float,
+    ): List<TableRowCells> {
+        val rows = mutableListOf<TableRowCells>()
+        // The cap protects the main thread. Off it (the PDF export binds on Dispatchers.IO) it
+        // would only clip formulas in print, so every formula is built there.
+        val capped = printFit == null && Looper.myLooper() == Looper.getMainLooper()
+        val mathBudget = MathBudget(if (capped) MAX_SYNC_FORMULAS_PER_TABLE else Int.MAX_VALUE)
+        val style = CellStyle(textScale, mathBudget)
+        for (drawn in node.drawnRows()) {
+            val cells = mutableListOf<TextView>()
+            var cellNode: Node? = drawn.row.firstChild
+            while (cellNode != null) {
+                if (cellNode is TableCell) cells.add(buildCell(markwon, cellNode, drawn.header, style))
+                cellNode = cellNode.next
             }
-            table.addView(
-                row,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+            // S8-A180: search counts no match in a repeated header, so Next must not count one there either
+            // when it looks for the row of a match (PreviewScroll).
+            if (drawn.repeated) cells.forEach { it.tag = SEARCH_EXCLUDED_TAG }
+            rows.add(TableRowCells(cells, drawn.repeated))
         }
+        highlightSearchMatches(rows, blockPosition)
+        return rows
     }
 
     /**
@@ -153,7 +147,7 @@ class TableBlockEntry(
      * when several matches share this table block. TextBoxSpans don't change metrics,
      * so this runs before the measure pass.
      */
-    private fun highlightSearchMatches(rows: List<RowCells>, blockPosition: Int) {
+    private fun highlightSearchMatches(rows: List<TableRowCells>, blockPosition: Int) {
         val blockFocused = blockPosition == searchHighlight.focusedPosition
         var occurrenceBase = 0
         for (r in rows) {
@@ -165,17 +159,18 @@ class TableBlockEntry(
         }
     }
 
-    private class RowCells(val cells: List<TextView>, val repeatedHeader: Boolean)
-
     /** How many more formulas this bind may still build on the main thread. */
     private class MathBudget(var remaining: Int)
 
-    private fun buildCell(markwon: Markwon, cell: TableCell, header: Boolean, mathBudget: MathBudget): TextView {
+    /** What the cells of one bind share. [textScale] is below 1 only in a printed table that has to shrink. */
+    private class CellStyle(val textScale: Float, val mathBudget: MathBudget)
+
+    private fun buildCell(markwon: Markwon, cell: TableCell, header: Boolean, style: CellStyle): TextView {
         val serif = ResourcesCompat.getFont(context, fontSet.readingRegular)
         return TextView(context).apply {
             // As prose sets its text (ProseBlockEntry): through setParsedMarkdown, so a link gets its
             // movement method and the plugins' after-set hooks run, then the wider footnote hit area.
-            markwon.setParsedMarkdown(this, renderCell(markwon, cell, mathBudget))
+            markwon.setParsedMarkdown(this, renderCell(markwon, cell, style))
             enableGenerousFootnoteTaps()
             // That movement method consumes a drag, so a drag that starts on the cell would not pan a
             // wide table (the same cause as in code blocks). Only a cell with something to tap
@@ -188,15 +183,18 @@ class TableBlockEntry(
             // Apply fontScale multiplier to table cell text (15sp base, body-like)
             val scaledTextSize = PilcrowTypography.TABLE_FONT_SIZE_SP * fontScale
             setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledTextSize)
+            if (style.textScale != 1f) setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize * style.textScale)
             setTypeface(serif, if (header) Typeface.BOLD else Typeface.NORMAL)
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            val paddingX = dp(10f * style.textScale)
+            val paddingY = dp(6f * style.textScale)
+            setPadding(paddingX, paddingY, paddingX, paddingY)
             gravity = when (cell.alignment) {
                 TableCell.Alignment.CENTER -> Gravity.CENTER
                 TableCell.Alignment.RIGHT -> Gravity.END
                 else -> Gravity.START
             }
             // Very wide cells (e.g. a "Notes" column) wrap instead of bloating the table.
-            maxWidth = dp(240f)
+            maxWidth = dp(240f * style.textScale)
             background = GradientDrawable().apply {
                 setColor(
                     (
@@ -213,7 +211,7 @@ class TableBlockEntry(
     }
 
     /** Inline-rendered cell content, falling back to plain text if Markwon can't render it. */
-    private fun renderCell(markwon: Markwon, cell: TableCell, mathBudget: MathBudget): Spanned = try {
+    private fun renderCell(markwon: Markwon, cell: TableCell, style: CellStyle): Spanned = try {
         val spanned = markwon.render(cell)
         // Same accent treatment a marker gets in prose — a footnote in a table cell must not read
         // as a different thing from the identical footnote one paragraph above it.
@@ -223,7 +221,7 @@ class TableBlockEntry(
             val cellText = imagesAsAltText(spanned)
             // M-32: the column is measured once and then fixed, so each formula is given its real
             // size now, at the size and colour the same formula has in a paragraph on screen.
-            resolveCellMaths(cellText, mathBudget)
+            resolveCellMaths(cellText, style)
             tintFootnoteMarkers(cellText, colorScheme.footnoteMarker.toArgb())
         }
     } catch (e: Exception) {
@@ -237,7 +235,8 @@ class TableBlockEntry(
      * be clipped by a column measured before they arrived. A cell's formulas are resolved all or
      * none, so the budget is spent in reading order.
      */
-    private fun resolveCellMaths(cellText: Spanned, mathBudget: MathBudget) {
+    private fun resolveCellMaths(cellText: Spanned, style: CellStyle) {
+        val mathBudget = style.mathBudget
         val pending = cellText.getSpans(0, cellText.length, JLatexAsyncDrawableSpan::class.java)
             .count { !it.drawable.hasResult() }
         if (pending == 0) return
@@ -248,7 +247,8 @@ class TableBlockEntry(
         mathBudget.remaining -= pending
         resolveLatexSynchronously(
             cellText,
-            PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * context.resources.displayMetrics.density * fontScale,
+            PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * context.resources.displayMetrics.density * fontScale *
+                style.textScale,
             colorScheme.primaryText.toArgb(),
         )
     }
@@ -324,6 +324,36 @@ class TableBlockEntry(
     /** ViewHolder holding the vertical LinearLayout (rows) inside the HorizontalScrollView. */
     class Holder(itemView: View) : MarkwonAdapter.Holder(itemView) {
         val table: LinearLayout = requireView(R.id.table_layout)
+
+        private val defaultPaddingStart = itemView.paddingStart
+        private var shown: TableBlock? = null
+
+        /**
+         * This view shows [node] from now on. It still stands where its last table was panned to, so another
+         * table goes back to its left edge (S8-A180). A table bound again while it stays on screen (a search,
+         * another text size) comes back in its own view, since the adapter's ids are the nodes', and keeps
+         * its place.
+         */
+        internal fun show(node: TableBlock) {
+            if (shown !== node && itemView.scrollX != 0) itemView.scrollTo(0, 0)
+            shown = node
+        }
+
+        /** The view goes back to the pool: its table, scrolled away, opens at its left edge the next time. */
+        internal fun leave() {
+            shown = null
+        }
+
+        /**
+         * Pads the table [extra] px further in than a top-level one. However deep the list, the table keeps
+         * at least half the screen width, as a lifted code block does (the indent stops growing).
+         */
+        fun indent(extra: Int) {
+            val start = defaultPaddingStart + extra.coerceIn(0, itemView.resources.displayMetrics.widthPixels / 2)
+            if (itemView.paddingStart != start) {
+                itemView.setPaddingRelative(start, itemView.paddingTop, itemView.paddingEnd, itemView.paddingBottom)
+            }
+        }
     }
 
     private companion object {
@@ -332,6 +362,28 @@ class TableBlockEntry(
 
         /** Formulas per table built during a bind on the main thread (see [resolveCellMaths]). */
         const val MAX_SYNC_FORMULAS_PER_TABLE = 24
+    }
+}
+
+/**
+ * Pass 3: lay out rows as horizontal LinearLayouts with explicit per-column widths, so the
+ * table's total width is the sum of its content columns (wider than the viewport ⇒ the
+ * HScrollView scrolls). MATCH_PARENT cell height makes every cell fill the row so the borders
+ * line up across columns of differing line counts.
+ */
+private fun layoutRows(table: LinearLayout, rows: List<TableRowCells>, columnWidths: IntArray) {
+    for (r in rows) {
+        val row = LinearLayout(table.context).apply { orientation = LinearLayout.HORIZONTAL }
+        r.cells.forEachIndexed { c, tv ->
+            row.addView(tv, LinearLayout.LayoutParams(columnWidths[c], LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+        table.addView(
+            row,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
     }
 }
 

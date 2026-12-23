@@ -156,8 +156,12 @@ private class ReaderJumpDecoration(@ColorInt highlightColor: Int, var bodyLineHe
     fun highlight(recyclerView: RecyclerView, position: Int) {
         highlightedPosition = position
         recyclerView.invalidateItemDecorations()
-        recyclerView.removeCallbacks(clear)
-        recyclerView.postDelayed(clear, HIGHLIGHT_MILLIS)
+        clear?.let(recyclerView::removeCallbacks)
+        // S8-A168 (F-31): repaint, or the tint stays on screen until something else redraws the list.
+        clear = Runnable {
+            clearHighlight()
+            recyclerView.invalidate()
+        }.also { recyclerView.postDelayed(it, HIGHLIGHT_MILLIS) }
     }
 
     /** Drop the tint immediately, without waiting for the timer. */
@@ -165,7 +169,8 @@ private class ReaderJumpDecoration(@ColorInt highlightColor: Int, var bodyLineHe
         highlightedPosition = RecyclerView.NO_POSITION
     }
 
-    private val clear = Runnable { highlightedPosition = RecyclerView.NO_POSITION }
+    /** The pending end of the current tint. */
+    private var clear: Runnable? = null
 
     private companion object {
         /** Long enough for the eye to find the block, short enough not to sit on the page. */
