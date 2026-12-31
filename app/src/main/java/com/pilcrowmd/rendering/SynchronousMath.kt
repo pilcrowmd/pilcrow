@@ -35,10 +35,12 @@ internal fun resolveLatexSynchronously(text: Spanned, textSizePx: Float, @ColorI
         val asyncDrawable = span.drawable
         if (asyncDrawable.hasResult()) continue
         runCatching {
-            val math = JLatexMathDrawable.builder(asyncDrawable.destination)
-                .textSize(textSizePx)
-                .color(textColor)
-                .build()
+            val math = MathLibraryLock.use {
+                JLatexMathDrawable.builder(asyncDrawable.destination)
+                    .textSize(textSizePx)
+                    .color(textColor)
+                    .build()
+            }
             math.setBounds(0, 0, math.intrinsicWidth, math.intrinsicHeight)
             asyncDrawable.setResult(math)
             resolved = true

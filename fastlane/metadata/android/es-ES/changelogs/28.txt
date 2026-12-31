@@ -1,0 +1,7 @@
+- Modo de lectura: selecciona texto en toda la nota y cópialo o compártelo.
+- Las notas de otras apps se vuelven a abrir desde Recientes. Se guarda una copia en tu dispositivo; puedes desactivarlo en Ajustes.
+- Las notas de otras apps aparecen antes.
+- Las imágenes y fórmulas ya no hacen saltar la página.
+- Los favoritos siguen a una carpeta movida: Buscar de nuevo.
+- Tableta en horizontal: un botón oculta los archivos.
+- PDF: las tablas se cortan entre filas.

@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
@@ -101,6 +102,8 @@ import com.pilcrowmd.rendering.mermaid.MermaidStyle
 import com.pilcrowmd.rendering.readerBodyLineHeightPx
 import com.pilcrowmd.rendering.revealBlockInViewport
 import com.pilcrowmd.rendering.scrollToDocumentEnd
+import com.pilcrowmd.rendering.selection.ReaderSelectionController
+import com.pilcrowmd.rendering.selection.ReaderSelectionSwitch
 import com.pilcrowmd.rendering.setFootnoteTapHandler
 import com.pilcrowmd.rendering.setImageTapHandler
 import com.pilcrowmd.rendering.setReaderBodyLineHeight
@@ -252,6 +255,15 @@ fun MarkdownPreview(
         MermaidDiagrams(mermaidRenderer, codeHighlightScope, onOpen = { openDiagram = it })
     }
 
+    // S8-A200: the heights of the pictures the reader has not come to yet; again when a folder is granted.
+    LaunchedEffect(renderer, model, documentUri, imageAccessKey) {
+        renderer.measurePictures(documentUri, (model as? ReaderModel.Markdown)?.pictures.orEmpty())
+    }
+    // S8-A201: and of its formulas. A size serves every text size, so a zoom does not start this again.
+    LaunchedEffect(renderer, model) {
+        renderer.measureFormulas((model as? ReaderModel.Markdown)?.formulas.orEmpty(), fontScale)
+    }
+
     // Handle to the RecyclerView so the jump-to-top/bottom controls can scroll it.
     val recyclerView = remember { mutableStateOf<RecyclerView?>(null) }
     // Only show the jump controls when the content overflows the viewport (not on short docs).
@@ -281,6 +293,15 @@ fun MarkdownPreview(
     // scale changes externally (Settings A−/A+ slider, or the round-trip after a pinch persists) —
     // never overwriting an in-flight pinch, since the param stays constant during the gesture.
     val lastParamScale = remember { mutableStateOf(fontScale) }
+
+    // M-163: the selection across blocks; null while the switch is off. Back ends it before anything else.
+    var selectionActive by remember { mutableStateOf(false) }
+    val selectionController = remember { mutableStateOf<ReaderSelectionController?>(null) }
+    val shownMarkwon = rememberUpdatedState {
+        renderer.markwonFor(c, liveFontScale.value, fontSet.monoRegular, codeLigatures)
+    }
+    if (selectionActive) BackHandler { selectionController.value?.end() }
+    DisposableEffect(Unit) { onDispose { selectionController.value?.end() } }
 
     // Works out which text takes room and whether the document is long, from its text rows at the
     // list's current width and the current text size (see [ScrollPercent.isLong]); no layout sample.
@@ -344,8 +365,12 @@ fun MarkdownPreview(
                 // from a layout listener: a layout asked for inside a layout is dropped, and the blocks
                 // would stay at the old width.
                 object : RecyclerView(context) {
+                    private val place = ReaderPlaceKeeper(this)
+
                     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                        applyTextColumn(this, MeasureSpec.getSize(widthSpec))
+                        val newWidth = MeasureSpec.getSize(widthSpec)
+                        if (isLaidOut && newWidth > 0 && newWidth != width) place.keepThroughNewWidth()
+                        applyTextColumn(this, newWidth)
                         super.onMeasure(widthSpec, heightSpec)
                     }
                 }.apply {
@@ -397,7 +422,11 @@ fun MarkdownPreview(
                     )
                     addOnScrollListener(object : RecyclerView.OnScrollListener() {
                         override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                            onScrollChanged(rv.currentScrollAnchor())
+                            // Reported to be stored (S8-A219): not from a list with no block on it, nor from the
+                            // layout a new model can get at the top before the list is sent to its place.
+                            if (rv.childCount > 0 && pendingRestore.anchor == null) {
+                                onScrollChanged(rv.currentScrollAnchor())
+                            }
                             canScroll.value = documentOverflowsViewport(rv)
                             rv.middleItem()?.let { (block, fraction) ->
                                 currentOnReaderMiddleChanged.value(block, fraction, rv.height)
@@ -428,8 +457,10 @@ fun MarkdownPreview(
                         }
                     })
 
-                    // Pinch-to-zoom (Fix #6). ScaleGestureDetector fires only on a two-finger gesture,
-                    // so one-finger vertical scroll is untouched. The TEXT resizes and reflows LIVE and
+                    // Pinch-to-zoom (Fix #6), with two fingers only. ScaleGestureDetector would also zoom for
+                    // one pointer: a double tap and a drag (a tap that stops the page and then a swipe is one
+                    // too), or a pen with its button down. Both are turned off below, so one finger only
+                    // scrolls and selects. The TEXT resizes and reflows LIVE and
                     // smoothly during the pinch — no bitmap/view zoom — by setting `textSize` directly on
                     // the visible TextViews each frame (cheap: a native reflow, NO Markwon re-parse; the
                     // adapter is NOT rebuilt mid-gesture). Markwon heading spans are RelativeSizeSpans, so
@@ -487,7 +518,23 @@ fun MarkdownPreview(
                                 }
                             }
                         },
-                    )
+                    ).apply {
+                        isQuickScaleEnabled = false
+                        isStylusScaleEnabled = false
+                    }
+                    // M-163: before the pinch below, so a finger that drags a handle never reaches it.
+                    if (ReaderSelectionSwitch.acrossBlocks) {
+                        selectionController.value = ReaderSelectionController(
+                            list = this,
+                            details = detailsState,
+                            words = renderer.words,
+                            scope = codeHighlightScope,
+                            markwon = { shownMarkwon.value() },
+                            open = { startedSafely { context.startActivity(it) } },
+                            onActive = { selectionActive = it },
+                            onScrolledByEdge = { currentOnReaderMoved.value() },
+                        )
+                    }
                     // M-157: a second finger is a pinch, never a long-press selection.
                     addOnItemTouchListener(SecondFingerEndsSelection)
                     addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
@@ -508,12 +555,24 @@ fun MarkdownPreview(
                 val rv = frame.list
                 // M-93: set before any render below, so a relative image binds against this note.
                 renderer.imageBase.noteUri = documentUri
+                selectionController.value?.show(model, c)
                 // Sync the persisted scale INTO the live render scale ONLY when the param itself
                 // changes (Settings slider, or the round-trip after a pinch persists). During a pinch
                 // the param is constant, so this never overwrites the gesture-driven liveFontScale.
                 if (fontScale != lastParamScale.value) {
                     lastParamScale.value = fontScale
                     liveFontScale.value = fontScale
+                }
+
+                // Where the list goes when it is built again, below. The same text (the note's bare links arriving,
+                // M-160): where the reader is, or where it was asked to go. Another text, the first included
+                // (S8-A219: it can arrive together with the granted folders): its entry-time anchor.
+                val restoreFor = { shown: ReaderModel? ->
+                    val sameText = shown === model ||
+                        shown is ReaderModel.Markdown &&
+                        model is ReaderModel.Markdown &&
+                        shown.content === model.content
+                    if (shown != null && sameText) pendingRestore.anchor ?: rv.currentScrollAnchor() else initialScroll
                 }
 
                 // (0) Rebuild the adapter if the font set, scale, wrap toggle, or theme changed since it
@@ -532,7 +591,7 @@ fun MarkdownPreview(
                     // entry-time initialScroll on the very first build (no prior place yet).
                     val firstBuild = lastConfig.value == null
                     cancelReaderJump(rv) // a jump's glide would carry the list off the place restored below
-                    val restore = if (firstBuild) initialScroll else rv.currentScrollAnchor()
+                    val restore = if (firstBuild) initialScroll else restoreFor(lastModel.value)
                     lastConfig.value = configKey
                     // A tint is an index into the document being replaced; carried across a swap it
                     // would light some unrelated block. A pinch-zoom rebuilds this many times a
@@ -571,8 +630,11 @@ fun MarkdownPreview(
                     rv.swapAdapter(newAdapter, false)
                     (rv.layoutManager as? LinearLayoutManager)
                         ?.scrollToPositionWithOffset(restore.index, restore.offset)
-                    // M-160: until the first layout, the list cannot report this place itself.
-                    if (firstBuild) pendingRestore.post(rv, restore)
+                    // M-160: until the first layout, the list cannot report this place itself. S8-A219: and a
+                    // restore still queued for the note before this one must not have the last word. One for this
+                    // note is not queued again: it would run after a jump asked for since.
+                    val queued = pendingRestore.anchor
+                    if (firstBuild || queued != null && queued != restore) pendingRestore.post(rv, restore)
                     // Re-evaluate scrollability after the new content lays out (short-doc guard).
                     rv.post { canScroll.value = documentOverflowsViewport(rv) }
                 }
@@ -592,13 +654,7 @@ fun MarkdownPreview(
                 // settles; scrollToPositionWithOffset survives block-height changes that an absolute
                 // pixel offset could not.
                 if (model !== lastModel.value) {
-                    // M-160: the same text built again (the note's bare links arriving) is not a new
-                    // document: stay where the reader is, or where a restore was posted and not yet run.
-                    val previous = lastModel.value
-                    val sameText = previous is ReaderModel.Markdown &&
-                        model is ReaderModel.Markdown &&
-                        previous.content === model.content
-                    val restore = if (sameText) pendingRestore.anchor ?: rv.currentScrollAnchor() else initialScroll
+                    val restore = restoreFor(lastModel.value)
                     lastModel.value = model
                     // A tint is an index into the blocks being replaced (M-06).
                     clearReaderHighlight(rv)
@@ -782,8 +838,9 @@ private fun pinchFocalAnchorUnder(rv: RecyclerView, x: Float, y: Float): PinchFo
 }
 
 /**
- * M-160: the scroll target last posted for the reader, until it has run and the list has laid out
- * again, so a model swapped in between re-applies it instead of reading a position not yet reached.
+ * M-160: the scroll target last posted for the reader, until it has run, so a model swapped in between
+ * re-applies it instead of reading a position not yet reached. From then until the list has laid out,
+ * [RecyclerView.currentScrollAnchor] answers it.
  */
 private class PendingRestore {
     var anchor: ScrollAnchor? = null
@@ -796,7 +853,7 @@ private class PendingRestore {
         rv.post {
             cancelReaderJump(rv) // a jump's glide would carry the list off the place restored here
             (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target.index, target.offset)
-            rv.post { if (anchor == target) anchor = null }
+            if (anchor == target) anchor = null
         }
     }
 }

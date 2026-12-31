@@ -4,8 +4,24 @@
 package com.pilcrowmd.ui.components
 
 import android.text.format.DateUtils
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.pilcrowmd.R
 import java.util.Locale
 import kotlin.math.abs
+
+/**
+ * [panelAgo] as it stands after "Opened", "Edited" or "Added": a date gets the preposition or article
+ * the app's language needs there ("geöffnet am 3. Dezember", "ouvert le 3 décembre"; S8-A195).
+ */
+@Composable
+internal fun panelWhen(time: Long, now: Long): String {
+    val ago = panelAgo(time, now)
+    return if (isRelative(time, now)) ago else stringResource(R.string.file_panel_on_date, ago)
+}
+
+/** Android words a time as relative within a week, and as a date past that. */
+private fun isRelative(time: Long, now: Long): Boolean = abs(now - time) < DateUtils.WEEK_IN_MILLIS
 
 /**
  * How long ago [time] was, worded by Android (abbreviated, to the minute), for use inside a file
@@ -21,7 +37,7 @@ internal fun panelAgo(time: Long, now: Long): String {
         DateUtils.MINUTE_IN_MILLIS,
         DateUtils.FORMAT_ABBREV_RELATIVE,
     ).toString()
-    return if (abs(now - time) < DateUtils.WEEK_IN_MILLIS) {
+    return if (isRelative(time, now)) {
         ago.replaceFirstChar { it.lowercase(Locale.getDefault()) }
     } else {
         ago

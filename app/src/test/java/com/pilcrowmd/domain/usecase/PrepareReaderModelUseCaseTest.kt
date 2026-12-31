@@ -56,6 +56,26 @@ class PrepareReaderModelUseCaseTest {
         assertEquals(headings.extractHeadings(doc), model.headings)
     }
 
+    @Test
+    fun `the model lists the note's pictures once each, wherever they are`() {
+        val note = "![a](a.png)\n\n- one\n- [![b](b.png)](x.md)\n\n> ![c](c.png) ![a](a.png)\n\n" +
+            "<p><img alt=\"d\" src=\"d.png\"></p>\n\nText <img src='e.png' width=\"9\"/>.\n\n`![no](no.png)`\n"
+        val model = useCase().prepare(note, RenderMode.MARKDOWN) as ReaderModel.Markdown
+
+        assertEquals(listOf("a.png", "b.png", "c.png", "d.png", "e.png"), model.pictures)
+    }
+
+    @Test
+    fun `many img tags that never end do not slow the opening of a note`() {
+        val note = "<div><img src=\"one.png\">" + "<img a ".repeat(60_000) + "\n"
+        val started = System.nanoTime()
+        val model = useCase().prepare(note, RenderMode.MARKDOWN) as ReaderModel.Markdown
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+
+        assertEquals(listOf("one.png"), model.pictures)
+        assertTrue("took $tookMs ms", tookMs < 2_000)
+    }
+
     private fun childCount(node: Node) = generateSequence(node.firstChild) { it.next }.count()
 
     @Test

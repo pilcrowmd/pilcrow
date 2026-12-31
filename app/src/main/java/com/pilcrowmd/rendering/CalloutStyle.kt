@@ -12,7 +12,7 @@ import android.text.Spannable
 import android.text.Spanned
 import android.util.TypedValue
 import android.view.Gravity
-import android.widget.TextView
+import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -64,12 +64,13 @@ internal object CalloutStyle {
     }
 
     /**
-     * Give [view] the callout box in [color]: page margins kept outside it, the text inset inside
-     * it. [top] and [bottom] are the block's usual vertical padding, which the box sits within.
+     * Give [view], a callout's text or a table lifted out of it, the callout box in [color]: page margins kept
+     * outside it, what is in the view inset inside it. [top] and [bottom] are the block's usual vertical
+     * padding, which the box sits within.
      */
     @Suppress("LongParameterList") // the box's colour, margins and the two seams of a cut callout
     fun applyBox(
-        view: TextView,
+        view: View,
         color: Color,
         pageMarginPx: Int,
         top: Int,

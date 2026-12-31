@@ -60,6 +60,8 @@ data class FilePanelActions(
     val onRemoveRecent: (Uri) -> Unit = {},
     val onAddFavorite: (Uri, String) -> Unit = { _, _ -> },
     val onRemoveFavorite: (Uri) -> Unit = {},
+    /** S8-A197 (#58): a lost row's file is to be shown to the app again. */
+    val onFindFileAgain: (Uri) -> Unit = {},
     val onNewFile: () -> Unit = {},
     val onOpenFile: () -> Unit = {},
     val onOpenAnyFile: () -> Unit = {},

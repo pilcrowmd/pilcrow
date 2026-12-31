@@ -7,11 +7,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import com.pilcrowmd.R
+import com.pilcrowmd.rendering.openWebLink
 import com.pilcrowmd.viewmodel.FileLoadState
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import com.pilcrowmd.viewmodel.NoteLinkEvent
@@ -32,6 +35,7 @@ internal fun NoteLinksEffect(
     showMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val currentShowMessage = rememberUpdatedState(showMessage)
     LaunchedEffect(linksViewModel, documentUri, content) {
         linksViewModel?.onDocumentShown(documentUri, content)
@@ -45,7 +49,7 @@ internal fun NoteLinksEffect(
     }
     LaunchedEffect(linksViewModel) {
         linksViewModel?.events?.collect { event ->
-            handleNoteLinkEvent(event, viewModel, context, { uri, type -> openExternally(context, uri, type) }) {
+            handleNoteLinkEvent(event, viewModel, view, { uri, type -> openExternally(context, uri, type) }) {
                 currentShowMessage.value(it)
             }
         }
@@ -70,7 +74,7 @@ internal suspend fun forwardBareLinks(linksViewModel: NoteLinksViewModel, viewMo
 internal fun handleNoteLinkEvent(
     event: NoteLinkEvent,
     viewModel: MarkdownViewModel,
-    context: Context,
+    view: View,
     openExternal: (Uri, String?) -> Boolean,
     showMessage: (String) -> Unit,
 ) {
@@ -78,8 +82,11 @@ internal fun handleNoteLinkEvent(
         // IF_CLEAN, like every open: a note with unsaved edits gets the prompt first (K11).
         is NoteLinkEvent.Open -> viewModel.loadFile(event.uri)
         is NoteLinkEvent.OpenExternal ->
-            if (!openExternal(event.uri, event.mimeType)) showMessage(context.getString(R.string.note_link_cannot_open))
-        is NoteLinkEvent.NotFound -> showMessage(context.getString(R.string.note_link_not_found, event.name))
+            if (!openExternal(event.uri, event.mimeType)) {
+                showMessage(view.context.getString(R.string.note_link_cannot_open))
+            }
+        is NoteLinkEvent.OpenWeb -> openWebLink(view, event.link)
+        is NoteLinkEvent.NotFound -> showMessage(view.context.getString(R.string.note_link_not_found, event.name))
         NoteLinkEvent.Fallback -> Unit
     }
 }

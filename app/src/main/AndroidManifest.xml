@@ -8,6 +8,15 @@
     <!-- M-70, security lock 1: no network, ever. Strips INTERNET even if a library manifest adds it. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
+    <!-- M-163: names the apps that add an entry (such as Translate) to the menu over selected text. Without it
+         Android 11 and later hides ordinary apps from that list. It is no permission and starts nothing. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PilcrowApplication"
         android:allowBackup="true"

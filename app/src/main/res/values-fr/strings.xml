@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">Échec de l\'exportation</string>
     <string name="main_banner_not_utf8">Ce fichier n\'est pas en UTF-8, l\'enregistrer le modifierait.\nAppuyez pour enregistrer une copie…</string>
     <string name="main_banner_transient">Lecture seule : ouvert depuis une autre application.\nAppuyez pour autoriser la modification ou enregistrer une copie…</string>
+    <string name="main_banner_saved_copy">Copie enregistrée (%1$s). L\'original est peut-être plus récent.</string>
     <string name="main_banner_changed">Ce fichier vient d\'être modifié en dehors de PilcrowMD. Appuyez pour le recharger.</string>
     <string name="main_banner_changed_edits">Ce fichier vient d\'être modifié en dehors de PilcrowMD.</string>
     <string name="main_action_reload">Recharger</string>
@@ -63,8 +64,8 @@
     <string name="main_view_as_markdown">Afficher en Markdown</string>
     <string name="main_view_as_plain_text">Afficher en texte brut</string>
     <string name="main_draft_title">Modifications non enregistrées dans %1$s</string>
-    <string name="main_draft_text">PilcrowMD a conservé une copie de ce que vous avez saisi à %1$s. Restaurer la remet dans l\'éditeur. Votre fichier reste tel quel tant que vous ne l\'enregistrez pas.</string>
-    <string name="main_draft_text_file_changed">Ce fichier a changé après ces modifications effectuées à %1$s. Restaurer place le texte conservé dans l\'éditeur ; votre fichier reste tel quel tant que vous ne l\'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.</string>
+    <string name="main_draft_text">PilcrowMD a conservé une copie de ce que vous avez saisi (%1$s). Restaurer la remet dans l\'éditeur. Votre fichier reste tel quel tant que vous ne l\'enregistrez pas.</string>
+    <string name="main_draft_text_file_changed">Ce fichier a changé après ces modifications (%1$s). Restaurer place le texte conservé dans l\'éditeur ; votre fichier reste tel quel tant que vous ne l\'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.</string>
     <string name="main_draft_restore">Restaurer</string>
     <string name="main_recover_title">Récupérer les fichiers non enregistrés</string>
     <string name="main_recover_text">Ces enregistrements n\'ont pas pu être écrits à leur emplacement d\'origine. Enregistrez-en une copie pour chacun afin de le conserver, ou ignorez-le.</string>
@@ -225,7 +226,7 @@
     <string name="settings_credit_prism4j">Prism4j : coloration syntaxique (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor : éditeur de code (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath : rendu des formules (GPL avec Classpath Exception)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (basée sur Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">Licences open source</string>
     <string name="licenses_title">Licences open source</string>
     <string name="licenses_pane_title">Licences open source</string>
@@ -244,6 +245,9 @@
     <string name="render_code_copy">Copier</string>
     <string name="render_code_copied">Copié</string>
     <string name="render_code_too_large_to_copy">Trop volumineux pour être copié</string>
+    <string name="selection_share">Partager</string>
+    <string name="selection_copy_paragraph">Copier le paragraphe</string>
+    <string name="selection_copy_note">Copier toute la note</string>
     <string name="render_code_block_failed">[le bloc de code n\'a pas pu être affiché]</string>
     <string name="render_latex_failed">[le bloc LaTeX n\'a pas pu être affiché]</string>
     <string name="render_table_failed">[le tableau n\'a pas pu être affiché]</string>
@@ -338,6 +342,12 @@
     <string name="settings_start_tab">Onglet au démarrage</string>
     <string name="settings_confirm_exit">Confirmer avant de quitter</string>
     <string name="settings_confirm_exit_summary">Sur l\'écran d\'accueil, appuyez deux fois sur Retour pour quitter l\'app</string>
+    <string name="settings_keep_copies">Garder une copie des notes d\'autres apps</string>
+    <string name="settings_keep_copies_summary">Pour les rouvrir depuis Récents. Les copies restent sur cet appareil et ne sont pas incluses dans la sauvegarde du téléphone.</string>
+    <string name="settings_delete_copies_title">Supprimer les copies enregistrées ?</string>
+    <string name="settings_delete_copies_confirm">Supprimer</string>
+    <string name="recent_lost_note">PilcrowMD n\'a plus accès à ce fichier, souvent parce qu\'une autre app ne l\'a partagé qu\'une seule fois.</string>
+    <string name="recent_saved_copy">Copie enregistrée</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">Favoris</string>
@@ -352,8 +362,11 @@
     <string name="file_panel_add_favorite">Ajouter aux Favoris</string>
     <string name="file_panel_remove_recent_title">Supprimer %1$s des Récents ?</string>
     <string name="file_panel_remove_note">Seule l\'entrée de la liste est supprimée. Le fichier reste sur votre appareil.</string>
+    <string name="file_panel_remove_copy_note">L\'entrée de la liste et la copie enregistrée sont supprimées. L\'original reste intact.</string>
+    <string name="file_panel_remove_lost_note">Seule l\'entrée de la liste est supprimée. Aucun fichier n\'est supprimé.</string>
     <string name="file_panel_cancel">Annuler</string>
     <string name="file_panel_file_missing">Fichier introuvable</string>
+    <string name="file_panel_on_date">le %1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · modifié %2$s</string>
     <string name="file_panel_favorite_line">Modifié %1$s</string>
     <string name="file_panel_favorite_added">Ajouté %1$s</string>

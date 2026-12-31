@@ -15,12 +15,12 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,7 +68,7 @@ class MarkdownViewModelSearchResetTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     /** Content per URI, so document B genuinely lacks the query document A matches. */

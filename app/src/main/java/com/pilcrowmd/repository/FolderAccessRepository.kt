@@ -32,7 +32,8 @@ sealed interface NoteFolder {
 
 /** What a relative image path turned out to be. */
 sealed interface ImageLookup {
-    data class Found(val uri: Uri) : ImageLookup
+    /** [lastModified] and [size] as the folder lists them, null when it does not say. */
+    data class Found(val uri: Uri, val lastModified: Long? = null, val size: Long? = null) : ImageLookup
 
     /** The picture could be shown once the user grants the note's folder. */
     data object NeedsFolder : ImageLookup

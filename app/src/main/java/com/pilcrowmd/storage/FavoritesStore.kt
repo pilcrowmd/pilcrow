@@ -24,8 +24,11 @@ class FavoriteSet(uris: Collection<Uri>, aliases: (Uri) -> Set<String> = { empty
     operator fun contains(uri: Uri): Boolean = starredAs(uri).isNotEmpty()
 
     /** Every URI the file [uri] names was starred under; empty when it is not starred. */
-    fun starredAs(uri: Uri): List<Uri> {
-        val asked = listOfNotNull(fileKey(uri), mediaKey(uri))
+    fun starredAs(uri: Uri): List<Uri> = starredAs(uri, emptySet())
+
+    /** The same, when the file [uri] names is also [knownAs] those keys ([FileAliases]). */
+    fun starredAs(uri: Uri, knownAs: Set<String>): List<Uri> {
+        val asked = listOfNotNull(fileKey(uri), mediaKey(uri)) + knownAs
         return starred.filterValues { keys -> asked.any { it in keys } }.keys.toList()
     }
 
@@ -63,4 +66,11 @@ interface FavoritesStore {
      * nothing happens. Never touches the file or its grant.
      */
     suspend fun remove(uri: Uri)
+
+    /**
+     * S8-A197 (#58): each moved favorite takes its new URI and name in one write, all together. Its place in
+     * the list and its star date stay. When the file is a favorite already, the moved row goes and the
+     * other stays. A favorite not in the list (any more) is not added.
+     */
+    suspend fun move(moves: List<FileMove>)
 }

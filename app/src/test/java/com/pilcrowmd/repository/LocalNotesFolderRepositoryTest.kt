@@ -11,12 +11,17 @@ import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -86,6 +91,12 @@ class LocalNotesFolderRepositoryTest {
             return children[folderId]
         }
 
+        /** The provider is still loading these folders. */
+        val loading = mutableSetOf<String>()
+
+        override fun childrenIfComplete(treeUri: Uri, folderId: String): List<TreeChild>? =
+            if (folderId in loading) null else childrenOrNull(treeUri, folderId)
+
         override fun documentUri(treeUri: Uri, documentId: String): Uri =
             DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
 
@@ -143,6 +154,15 @@ class LocalNotesFolderRepositoryTest {
         override suspend fun setFolders(folders: List<StoredFolder>) {
             this.folders.value = folders
         }
+        override val replaced = MutableStateFlow<List<ReplacedFolder>>(emptyList())
+        override suspend fun setReplaced(replaced: List<ReplacedFolder>) {
+            this.replaced.value = replaced
+        }
+        override suspend fun replaceFolder(folders: List<StoredFolder>, found: Uri, replaced: List<ReplacedFolder>) {
+            this.folders.value = folders
+            selectedFolder.value = found
+            this.replaced.value = replaced
+        }
         override suspend fun setSelectedFolder(uri: Uri?) {
             selectedFolder.value = uri
         }
@@ -162,6 +182,9 @@ class LocalNotesFolderRepositoryTest {
             if (writeFails) throw java.io.IOException("disk full")
             favorites.value = favorites.value.filterNot { it.uri == uri }
         }
+        override suspend fun move(moves: List<FileMove>) {
+            if (moves.isNotEmpty()) error("unused") // FindAgainMovesFilesTest has the moves
+        }
     }
 
     private val tree = FakeTree()
@@ -172,6 +195,12 @@ class LocalNotesFolderRepositoryTest {
         store,
         ApplicationProvider.getApplicationContext<Context>().resources,
         favorites,
+        KeptFiles(
+            favorites,
+            mockk(relaxed = true) { every { recentFiles } returns flowOf(emptyList()) },
+            mockk(relaxed = true),
+            DraftRepository.None,
+        ),
     )
 
     private fun treeOf(documentId: String, authority: String = STORAGE) =
@@ -543,7 +572,7 @@ class LocalNotesFolderRepositoryTest {
 
         assertEquals(AddFolderResult.Added(held(moved, "Archive")), result)
         assertEquals(listOf(work, moved, drive), repo.folders.first().map { it.treeUri })
-        assertEquals(listOf(home), tree.released)
+        assertEquals("UnusedGrants gives it back (S8-A197)", setOf(home), repo.replacedFolders.first())
         assertEquals(moved, store.selectedFolder.value)
     }
 
@@ -644,7 +673,83 @@ class LocalNotesFolderRepositoryTest {
         assertEquals(setOf("primary:Work/Notes", "primary:Work/Notes/sub"), tree.closed.toSet())
     }
 
+    private fun file(name: String, size: Long = 1L) = TreeChild("id-$name", name, false, size, 1L)
+
+    private fun folder(name: String, modified: Long = 1L) = TreeChild("id-$name", name, true, null, modified)
+
+    /** The folder has two notes, a picture, a hidden folder, a folder with a note and one without. */
+    private suspend fun listedWork(): FolderListing.Listed {
+        tree.grants[work] = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        tree.children[ROOT] = listOf(
+            file("a.md"),
+            file("b.md"),
+            file("p.png"),
+            folder(".git"),
+            folder("sub"),
+            folder("empty"),
+        )
+        tree.children["id-sub"] = listOf(file("deep.md"))
+        tree.children["id-empty"] = emptyList()
+        return repo.list(work) as FolderListing.Listed
+    }
+
+    private suspend fun FolderListing.Listed.outdated(vararg ids: String) = repo.isOutdated(work, this, ids.toSet())
+
+    @Test
+    fun `S8-A212 - a list is outdated by a note that came, went, was renamed or changed`() = runBlocking {
+        val listing = listedWork()
+        val before = tree.children.getValue(ROOT)
+        assertFalse("nothing happened", listing.outdated(ROOT, "id-sub"))
+
+        for ((what, now) in mapOf(
+            "came" to before + file("c.md"),
+            "went" to before.drop(1),
+            "was renamed" to listOf(file("z.md")) + before.drop(1),
+            "changed" to listOf(file("a.md", size = 2L)) + before.drop(1),
+            "a closed subfolder has a new date" to before.map { if (it.name == "sub") folder("sub", 2L) else it },
+        )) {
+            tree.children[ROOT] = now
+            assertTrue(what, listing.outdated(ROOT))
+        }
+        tree.children[ROOT] = before
+        tree.children["id-sub"] = listOf(file("deep.md"), file("deeper.md"))
+        assertTrue("in a subfolder shown open", listing.outdated(ROOT, "id-sub"))
+        assertFalse("a subfolder not shown is not asked", listing.outdated(ROOT))
+    }
+
+    @Test
+    fun `S8-A212 - what the list does not show, another order and no answer leave it as it is`() = runBlocking {
+        val listing = listedWork()
+        val before = tree.children.getValue(ROOT)
+        for ((what, now) in mapOf(
+            "a picture and a hidden folder" to
+                before.filterNot { it.name == "p.png" }.map { if (it.name == ".git") folder(".git", 9L) else it },
+            "another order" to before.reversed(),
+            "no answer" to null,
+        )) {
+            if (now == null) tree.children.remove(ROOT) else tree.children[ROOT] = now
+            assertFalse(what, listing.outdated(ROOT))
+        }
+        tree.children[ROOT] = before.take(1)
+        tree.loading += ROOT
+        assertFalse("an answer still loading", listing.outdated(ROOT))
+    }
+
+    @Test
+    fun `S8-A212 - asking whether a list is outdated is one question a folder, off the main thread, no waiting`() =
+        runBlocking {
+            val listing = listedWork()
+            tree.listingThreads.clear()
+            tree.waitedWhileLoading.clear()
+
+            listing.outdated(ROOT, "id-sub")
+
+            assertEquals(listOf(false, false), tree.waitedWhileLoading.toList())
+            assertTrue(tree.listingThreads.none { it == Looper.getMainLooper().thread })
+        }
+
     private companion object {
+        const val ROOT = "primary:Work/Notes"
         const val STORAGE = "com.android.externalstorage.documents"
         const val DRIVE = "com.google.android.apps.docs.storage"
         const val IN_PHONE = "Internal storage"

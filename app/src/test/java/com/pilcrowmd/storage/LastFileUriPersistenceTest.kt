@@ -7,10 +7,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -52,7 +52,7 @@ class LastFileUriPersistenceTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        scope.cancelAndWait()
     }
 
     @Test

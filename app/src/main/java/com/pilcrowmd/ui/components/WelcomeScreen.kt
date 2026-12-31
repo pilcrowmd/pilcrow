@@ -282,6 +282,8 @@ fun WelcomeScreen(
     onOpenAnyFile: () -> Unit = {},
     onOpenRecent: (Uri) -> Unit = {},
     onRemoveRecent: (Uri) -> Unit = {},
+    /** S8-A211: the user looks for the file of a row that cannot open. Null: the build has no file finder. */
+    onFindFileAgain: ((Uri) -> Unit)? = null,
     onClearRecents: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /**
@@ -491,9 +493,13 @@ fun WelcomeScreen(
                                         onRatingNotNow = onRatingNotNow,
                                         onRatingRate = onRatingRate,
                                     )
-                                    RecentsSection(recentFiles, onOpenRecent, onRemoveRecent, isLoading) {
-                                        showClearConfirm = true
-                                    }
+                                    RecentsSection(
+                                        recentFiles,
+                                        onOpenRecent,
+                                        onRemoveRecent,
+                                        onFindFileAgain,
+                                        isLoading,
+                                    ) { showClearConfirm = true }
                                 }
                             },
                         ) {
@@ -948,16 +954,20 @@ private fun BrowseFoldersRow(isLoading: Boolean, onOpenFiles: () -> Unit) {
 }
 
 /** The Recent header, its Clear action and one [RecentRow] per file; nothing when [recentFiles] is empty. */
+@Suppress("LongParameterList") // the list and what each of its actions does
 @Composable
 private fun RecentsSection(
     recentFiles: List<RecentFileUi>,
     onOpenRecent: (Uri) -> Unit = {},
     onRemoveRecent: (Uri) -> Unit = {},
+    onFindFileAgain: ((Uri) -> Unit)? = null,
     isLoading: Boolean = false,
     onClear: () -> Unit = {},
 ) {
     if (recentFiles.isEmpty()) return
     val c = mdColors()
+    var lost by remember { mutableStateOf<RecentFileUi?>(null) }
+    lost?.let { LostFileSheet(it.displayName, it.uri, onFindFileAgain, onRemoveRecent) { lost = null } }
     Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(28.dp))
         Row(
@@ -983,7 +993,7 @@ private fun RecentsSection(
         }
         Spacer(Modifier.height(6.dp))
         recentFiles.forEach { r ->
-            RecentRow(r, onOpenRecent, onRemoveRecent, isLoading)
+            RecentRow(r, onOpenRecent, onRemoveRecent, isLoading, onLost = { lost = r })
         }
     }
 }
@@ -994,9 +1004,11 @@ internal fun RecentRow(
     onOpenRecent: (Uri) -> Unit,
     onRemoveRecent: (Uri) -> Unit,
     isLoading: Boolean = false,
+    /** S8-A211: a tap on a row that cannot open. */
+    onLost: () -> Unit = {},
 ) {
     val c = mdColors()
-    val nameColor = if (r.available) {
+    val nameColor = if (r.opens) {
         c.primaryText
     } else {
         c.secondaryText.copy(alpha = 0.5f)
@@ -1005,14 +1017,15 @@ internal fun RecentRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = r.available && !isLoading, role = Role.Button) { onOpenRecent(r.uri) }
+            .saysSavedCopy(r.hasCopy)
+            .clickable(enabled = !isLoading, role = Role.Button) { if (r.opens) onOpenRecent(r.uri) else onLost() }
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Outlined.Description,
             contentDescription = null,
-            tint = if (r.available) {
+            tint = if (r.opens) {
                 c.secondaryText
             } else {
                 c.secondaryText.copy(
@@ -1027,7 +1040,7 @@ internal fun RecentRow(
             // M-221: a name that does not fit keeps its last 8 characters, shortened in the middle.
             FileNameText(name = r.displayName, color = nameColor, fontSize = 15.sp)
             Text(
-                text = if (r.available) {
+                text = if (r.opens) {
                     relativeTime(r.lastOpened)
                 } else {
                     stringResource(R.string.welcome_recent_unavailable, relativeTime(r.lastOpened))

@@ -18,6 +18,7 @@ import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.repository.LocalFileRepository
 import com.pilcrowmd.repository.NotUtf8Corpus
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -25,7 +26,6 @@ import io.mockk.runs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -136,7 +136,7 @@ class MarkdownViewModelNotUtf8SaveTest {
     @After
     fun tearDown() {
         vmStore.clear() // cancels every viewModelScope
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private fun vm(): MarkdownViewModel {

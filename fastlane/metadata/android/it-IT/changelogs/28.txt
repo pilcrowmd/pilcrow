@@ -1,0 +1,7 @@
+- Modalità lettura: seleziona il testo in tutta la nota, poi copialo o condividilo.
+- Le note di altre app si riaprono da Recenti. Una copia resta sul dispositivo; puoi disattivarlo nelle Impostazioni.
+- Una nota aperta da un'altra app appare prima.
+- Immagini e formule non fanno più saltare la pagina.
+- I preferiti seguono una cartella spostata: Trova di nuovo.
+- Tablet in orizzontale: un pulsante nasconde i file.
+- PDF: le tabelle si dividono tra una riga e l'altra.

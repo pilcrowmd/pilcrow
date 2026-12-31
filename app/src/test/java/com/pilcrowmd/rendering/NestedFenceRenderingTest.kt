@@ -249,12 +249,12 @@ class NestedFenceRenderingTest {
 
     @Test
     fun `the PDF tree lifts the fences too, with their depths, and the numbers run on`() {
-        val depths = HashMap<Node, Int>()
-        val blocks = children(ReaderTree.build(markwon, "$ordered\n\n$nestedBullet", plain = false, depths))
+        val seams = ParagraphSeams()
+        val blocks = children(ReaderTree.build(markwon, "$ordered\n\n$nestedBullet", plain = false, seams))
 
         val fences = blocks.filterIsInstance<FencedCodeBlock>()
         assertEquals(listOf("bash", "python", "bash"), fences.map { it.info })
-        assertEquals(listOf(1, 1, 2), fences.map { depths[it] })
+        assertEquals(listOf(1, 1, 2), fences.map { seams.listDepth(it) })
         assertEquals(listOf("1.", "2.", "3."), numbers(blocks))
     }
 

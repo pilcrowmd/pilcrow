@@ -31,7 +31,12 @@ import io.github.rosemoe.sora.widget.subscribeAlways
 internal fun CodeEditor.revealLineInMiddle(line: Int) {
     val row = if (isWordwrap) layout.getRowIndexForPosition(text.getCharIndex(line, 0)) else line
     val rowTop = getRowTop(row)
-    val target = (rowTop - (height - rowHeight) / 2f).toInt().coerceIn(0, scrollMaxY.coerceAtLeast(0))
+    scrollNowTo((rowTop - (height - rowHeight) / 2f).toInt())
+}
+
+/** Scrolls to [y], or as far as the text goes, at once: see [revealLineInMiddle]. */
+internal fun CodeEditor.scrollNowTo(y: Int) {
+    val target = y.coerceIn(0, scrollMaxY.coerceAtLeast(0))
     scroller.forceFinished(true)
     scroller.startScroll(offsetX, offsetY, 0, target - offsetY, 0)
     scroller.computeScrollOffset()
@@ -48,9 +53,12 @@ internal fun CodeEditor.revealLineInMiddle(line: Int) {
  * its layout no longer busy. Stop at the first scroll that moves, tap or edit by the user, and after
  * [REVEAL_SETTLE_MILLIS] whatever happens. A newer reveal on the same editor replaces this one.
  */
-internal fun CodeEditor.revealLineInMiddleWhenSettled(line: Int) {
+internal fun CodeEditor.revealLineInMiddleWhenSettled(line: Int) = revealWhenSettled(line, ::revealLineInMiddle)
+
+/** [revealLineInMiddleWhenSettled] with a [reveal] of its own. */
+internal fun CodeEditor.revealWhenSettled(line: Int, reveal: (Int) -> Unit) {
     (getTag(R.id.editor_reveal) as? SettledReveal)?.stop()
-    SettledReveal(this, line).also {
+    SettledReveal(this, line, reveal).also {
         setTag(R.id.editor_reveal, it)
         it.start()
     }

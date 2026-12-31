@@ -43,6 +43,14 @@ class MarkdownEditorKeepsTextTest {
     private class CountingEditor(context: Context) : PilcrowCodeEditor(context) {
         var copies = 0
 
+        /** Runs once, before the first post that runs from now on. */
+        var beforeNextPost: () -> Unit = {}
+
+        override fun post(action: Runnable): Boolean = super.post {
+            beforeNextPost.also { beforeNextPost = {} }()
+            action.run()
+        }
+
         override fun fileText(): String {
             copies++
             return super.fileText()
@@ -135,6 +143,26 @@ class MarkdownEditorKeepsTextTest {
 
         assertEquals("the caret", caretBefore, hoisted.cursor.left)
         assertEquals("the scroll", scrollBefore, hoisted.offsetY)
+    }
+
+    /**
+     * S8-A209: Edit after a search in Read. The ViewModel puts the caret at the match, and MainScreen selects the
+     * match as soon as the editor is there, which can be before the editor puts its caret back.
+     */
+    @Test
+    fun aSearchMatchSelectedOnTheWayBackStaysSelectedInTheMiddleOfTheScreen() {
+        text = (0 until 300).joinToString("\n", postfix = "\n") { "line $it" }
+        showEditorInEditMode()
+
+        toReaderAndBack {
+            caret = text.indexOf("line 250")
+            hoisted.beforeNextPost = { hoisted.setSelectionRegion(250, 0, 250, 4) }
+        }
+
+        assertEquals("the match stays selected", "line 250", text.substring(hoisted.cursor.left).lineSequence().first())
+        assertEquals(4, hoisted.cursor.right - hoisted.cursor.left)
+        val top = hoisted.getRowTop(250) - hoisted.offsetY
+        assertTrue("in the middle ($top of ${hoisted.height})", top in hoisted.height / 4..hoisted.height * 3 / 4)
     }
 
     // S8-A64: a line over the limit reaches the editor cut into display lines; the app sees file text.

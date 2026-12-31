@@ -33,7 +33,7 @@ internal object NotesTreeFixture {
         NotesFolder(treeUri, name, parentHint = null, available = available)
 
     /** The provider: path-like IDs, `pathFromRoot` confirms only a document under the tree's root. */
-    class Tree : DocumentTree {
+    open class Tree : DocumentTree {
         val children = mapOf(
             ROOT to listOf(
                 TreeChild("$ROOT/index.md", "index.md", isFolder = false),

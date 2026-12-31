@@ -58,8 +58,15 @@ open class PilcrowCodeEditor(context: Context) : CodeEditor(context) {
             if (!::breaksField.isInitialized) breaksField = VirtualLineBreaks()
             return breaksField
         }
+    private val placeKeeper = EditorPlaceKeeper(this)
     private var settingFileText = false
     private var replay: VirtualLineBreaks.Replay? = null
+
+    // S8-A214. Not the first size, and not a height alone (the keyboard): neither wraps shown text again.
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val change = { super.onSizeChanged(w, h, oldw, oldh) }
+        if (oldw in 1..<w || w in 1..<oldw) placeKeeper.keepThroughNewWidth(change) else change()
+    }
 
     /** Shows [fileText], with each line too long for the editor cut into display lines. */
     fun setFileText(fileText: String) {

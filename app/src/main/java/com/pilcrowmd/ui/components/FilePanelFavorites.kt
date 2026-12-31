@@ -23,9 +23,9 @@ import com.pilcrowmd.viewmodel.PanelFavoriteRow
  * S8-A142 T6: the Favorites tab's list, newest added first, no limit. S8-A152: the row of every list:
  * a file icon, "<folder> · opened <time>" (when the file is in Recent; otherwise "<folder> · edited
  * <time>" as before), and the filled star at the end, which removes it from Favorites in one tap. A
- * missing file reads "Can't find this file" and a tap offers Remove, in the shared sheet that says the
- * file stays; a lost grant reads "needs reopening", as on Recent. S8-A154: a swipe left removes it,
- * with Undo, as on Recent.
+ * missing file reads "Can't find this file" and a tap offers Remove, in the shared sheet that says
+ * what goes ([fileRemoveNote]); a lost grant reads "needs reopening", as on Recent. S8-A154: a swipe left removes it,
+ * with Undo, as on Recent. S8-A197 (#58): the sheet of a missing or lost file also offers Find again.
  */
 @Composable
 internal fun FavoritesList(state: FilePanelState, actions: FilePanelActions, modifier: Modifier = Modifier) {
@@ -77,6 +77,11 @@ internal fun FavoritesList(state: FilePanelState, actions: FilePanelActions, mod
                 actions.onRemoveFavorite(row.uri)
             },
             onDismiss = { removing = null },
+            note = fileRemoveNote(lost = row.missing || !row.available),
+            onFindAgain = {
+                removing = null
+                actions.onFindFileAgain(row.uri)
+            }.takeIf { row.missing || !row.available },
         )
     }
 }
@@ -86,9 +91,9 @@ internal fun FavoritesList(state: FilePanelState, actions: FilePanelActions, mod
  * ago"; without the edited time, the folder alone; without both, when it was added.
  */
 @Composable
-private fun favoriteSecondLine(row: PanelFavoriteRow, lastOpened: Long?, nowMillis: Long): String {
-    val edited = row.lastModified?.let { panelAgo(it, nowMillis) }
-    val opened = lastOpened?.let { panelAgo(it, nowMillis) }
+internal fun favoriteSecondLine(row: PanelFavoriteRow, lastOpened: Long?, nowMillis: Long): String {
+    val edited = row.lastModified?.let { panelWhen(it, nowMillis) }
+    val opened = lastOpened?.let { panelWhen(it, nowMillis) }
     val line = when {
         opened != null && row.folder != null -> stringResource(
             R.string.file_panel_recent_line_folder,
@@ -103,7 +108,7 @@ private fun favoriteSecondLine(row: PanelFavoriteRow, lastOpened: Long?, nowMill
         )
         edited != null -> stringResource(R.string.file_panel_favorite_line, edited)
         row.folder != null -> row.folder
-        else -> stringResource(R.string.file_panel_favorite_added, panelAgo(row.addedAt, nowMillis))
+        else -> stringResource(R.string.file_panel_favorite_added, panelWhen(row.addedAt, nowMillis))
     }
     return if (row.available) line else stringResource(R.string.welcome_recent_unavailable, line)
 }

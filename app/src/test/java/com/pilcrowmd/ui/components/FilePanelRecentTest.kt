@@ -66,6 +66,7 @@ class FilePanelRecentTest {
     private val actions = FilePanelActions(
         onOpenRecent = { calls += "open $it" },
         onRemoveRecent = { calls += "remove $it" },
+        onFindFileAgain = { calls += "find $it" },
         onAddFavorite = { uri, name -> calls += "fav $uri $name" },
         onRemoveFavorite = { calls += "unfav $it" },
         onSwipeHintShown = { calls += "hint" },
@@ -171,7 +172,7 @@ class FilePanelRecentTest {
         show(listOf(row()))
         composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
         composeRule.onNodeWithText("Remove from Recent").performClick()
-        composeRule.onNodeWithText("This only removes it from the list. The file stays on your device.").assertExists()
+        composeRule.onNodeWithText(REMOVE_NOTE).assertExists()
         assertEquals(emptyList<String>(), calls)
         composeRule.onNode(hasText("Remove from Recent")).performClick()
         composeRule.waitForIdle()
@@ -189,13 +190,70 @@ class FilePanelRecentTest {
     }
 
     @Test
-    fun aRowThatNeedsReopeningSaysSoAndDoesNotOpen() {
+    fun aRowThatNeedsReopeningSaysSoAndATapSaysWhy() {
         show(listOf(row(available = false)))
         composeRule.onNodeWithText("Notes · opened 2 hr. ago · needs reopening").assertExists()
         composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("PilcrowMD no longer has access to this file", substring = true).assertIsDisplayed()
+        assertEquals("nothing opens and nothing is removed", emptyList<String>(), calls)
+    }
+
+    @Test
+    fun `S8-A211 - the file of a row that needs reopening can be found again`() {
+        show(listOf(row(available = false)))
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("Find again").performClick()
         composeRule.waitForIdle()
+        assertEquals(listOf("find $trip"), calls)
+        composeRule.onNodeWithText("Find again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `S8-A211 - a row with a saved copy opens, and only TalkBack says what it opens`() {
+        show(listOf(row(available = false).copy(hasCopy = true), row(gone, "plan.md")))
+        val state = { name: String ->
+            composeRule.onNodeWithText(name).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        }
+        assertEquals("Saved copy", state("trip.md"))
+        assertEquals("the file itself", null, state("plan.md"))
+        composeRule.onNodeWithText("Saved copy", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("open $trip"), calls)
+    }
+
+    @Test
+    fun `S8-A211 - while a file loads, a tap on a row that needs reopening does nothing`() {
+        show(listOf(row(available = false)), isLoading = true)
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("Find again").assertDoesNotExist()
         assertEquals(emptyList<String>(), calls)
     }
+
+    /** S8-A217: opens the Remove sheet of trip.md and checks that its body is [note] and no other. */
+    private fun assertRemoveSays(row: PanelRecentRow, note: String) {
+        show(listOf(row), favorites = setOf(trip))
+        composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Remove from Recent").performClick()
+        for (each in listOf(REMOVE_NOTE, REMOVE_COPY_NOTE, REMOVE_LOST_NOTE)) {
+            composeRule.onAllNodesWithText(each).assertCountEquals(if (each == note) 1 else 0)
+        }
+    }
+
+    @Test
+    fun `S8-A217 - removing a row says that its saved copy goes too`() =
+        assertRemoveSays(row(available = false).copy(hasCopy = true), REMOVE_COPY_NOTE)
+
+    @Test
+    fun `S8-A217 - so it does when the file itself still opens`() =
+        assertRemoveSays(row().copy(hasCopy = true), REMOVE_COPY_NOTE)
+
+    @Test
+    fun `S8-A217 - a file that opens and has no copy stays on the device`() = assertRemoveSays(row(), REMOVE_NOTE)
+
+    @Test
+    fun `S8-A217 - of a file out of reach nothing is said about the device`() =
+        assertRemoveSays(row(available = false), REMOVE_LOST_NOTE)
 
     // S8-A142 T5
     @Test
@@ -204,10 +262,19 @@ class FilePanelRecentTest {
         composeRule.onNodeWithText("Can't find this file").assertExists()
         composeRule.onNodeWithText("Notes · opened 2 hr. ago").assertDoesNotExist()
         composeRule.onNodeWithText("trip.md").performClick()
-        composeRule.onNodeWithText("This only removes it from the list. The file stays on your device.").assertExists()
+        composeRule.onNodeWithText(REMOVE_LOST_NOTE).assertExists()
         composeRule.onNode(hasText("Remove from Recent")).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("remove $trip"), calls)
+    }
+
+    @Test
+    fun `S8-A197 - a missing Recent file can be found again from the same sheet`() {
+        show(listOf(row(missing = true)))
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("Find again").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("find $trip"), calls)
     }
 
     @Test
@@ -221,10 +288,8 @@ class FilePanelRecentTest {
     fun aRowThatNeedsReopeningHasNoStarButCanBeRemoved() {
         show(listOf(row(available = false)))
         composeRule.onAllNodesWithContentDescription("Add to Favorites").assertCountEquals(0)
-        // A tap on a row that cannot open shows its menu; long-press does the same.
         composeRule.onNodeWithText("trip.md").performClick()
         composeRule.onNodeWithText("Remove from Recent").performClick()
-        composeRule.onNode(hasText("Remove from Recent")).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("remove $trip"), calls)
     }
@@ -631,5 +696,9 @@ class FilePanelRecentTest {
         /** Past SnackbarDuration.Short (4 s) from the settle point, with margin. */
         const val SNACKBAR_MS = 5_000L
         const val UPDATE_NOTE_DISMISS = "Dismiss update note"
+        const val REMOVE_NOTE = "This only removes it from the list. The file stays on your device."
+        const val REMOVE_COPY_NOTE =
+            "This removes it from the list and deletes the saved copy. The original is not touched."
+        const val REMOVE_LOST_NOTE = "This only removes it from the list. No file is deleted."
     }
 }

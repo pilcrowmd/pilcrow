@@ -24,6 +24,7 @@ import com.pilcrowmd.repository.LocalDraftRepository
 import com.pilcrowmd.repository.NewNoteDraft
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -95,7 +96,7 @@ class MarkdownViewModelNewNoteDraftTest {
     @After
     fun tearDown() {
         runs.forEach { it.vm.viewModelScope.cancel() }
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     /** Files as they are on disk; a picked file starts empty, as the picker makes it. */

@@ -32,7 +32,7 @@ sealed interface ResolvedLink {
     /** K8: hand this file to the system. */
     data class OpenFile(val uri: Uri, val mimeType: String?) : ResolvedLink
 
-    /** K9: unchanged from today. */
+    /** K9: a web address, as written; it may have no scheme (see [LinkTarget.Web]). */
     data class Web(val url: String) : ResolvedLink
 
     /** K7: "Note not found: [name]". */
@@ -140,7 +140,7 @@ class LocalNoteLinkRepository(
             DirLister { folderId ->
                 listed.getOrPut(folderId) {
                     try {
-                        tree.childrenOrNull(context.treeUri, folderId)
+                        tree.childNamesOrNull(context.treeUri, folderId)
                             ?.map { DirEntry(it.documentId, it.name, it.isFolder) }
                     } catch (e: Exception) {
                         null

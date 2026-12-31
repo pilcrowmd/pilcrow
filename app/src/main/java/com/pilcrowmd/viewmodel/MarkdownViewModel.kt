@@ -34,11 +34,17 @@ import com.pilcrowmd.repository.Draft
 import com.pilcrowmd.repository.DraftInfo
 import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileRepository
+import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.NewNoteDraft
+import com.pilcrowmd.repository.ReplacedFolders
+import com.pilcrowmd.repository.SavedCopies
+import com.pilcrowmd.repository.SavedCopy
+import com.pilcrowmd.repository.SavedCopyFiles
 import com.pilcrowmd.repository.StatsAnswer
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.AppLanguageStore
 import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.RecentFile
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
@@ -57,6 +63,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,7 +74,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** UI model for a recent file row, including whether its permission is still held. */
-data class RecentFileUi(val uri: Uri, val displayName: String, val lastOpened: Long, val available: Boolean)
+data class RecentFileUi(
+    val uri: Uri,
+    val displayName: String,
+    val lastOpened: Long,
+    val available: Boolean,
+    // S8-A210: the app keeps a copy of this note, which opens when the file itself cannot be read.
+    val hasCopy: Boolean = false,
+) {
+    /** Whether a tap can open the row. */
+    val opens: Boolean get() = available || hasCopy
+}
 
 /** A heading-jump request. seq increments per tap so repeats to the same block still fire. */
 data class HeadingJump(val position: Int, val seq: Int)
@@ -118,7 +135,18 @@ data class Document(
      * was opened from one. `copy()` carries it, so it stays the same however the text changes.
      */
     val newNoteDraft: Uri? = null,
+    /**
+     * Set when this is the app's own copy of a note another app lent once (S8-A210). [uri] is then the
+     * copy's address, never the original's, and the copy is never written to: see [saveTarget].
+     */
+    val savedCopy: SavedCopy? = null,
 ) {
+    /** The file an in-place save may write, or null when there is none: a new document, or a saved copy. */
+    val saveTarget: Uri? get() = uri.takeIf { savedCopy == null }
+
+    /** What the note is remembered under: its row in Recent, reading place and view. A copy shares its original's. */
+    val rowUri: Uri? get() = savedCopy?.original ?: uri
+
     /** What this document's draft is stored under: its file, or a new note's own address. */
     val draftKey: Uri? get() = uri ?: newNoteDraft
 
@@ -201,6 +229,11 @@ constructor(
     private val folderChanges: Flow<Any?> = emptyFlow(),
     /** The starred files, which keep their access when they leave Recent (S8-A180); null: nothing is given back. */
     private val favorites: FavoritesStore? = null,
+    /** S8-A197 (#58): the folders Find again replaced, and the files that moved in the app's lists. */
+    private val replacedFolders: ReplacedFolders = ReplacedFolders.None,
+    private val fileMoves: Flow<List<FileMove>> = emptyFlow(),
+    /** S8-A210: the app's copies of notes other apps lent once; null: none are kept. */
+    private val savedCopies: SavedCopies? = null,
 ) : ViewModel() {
     // The open document and everything derived from it. This class READS all of it, but can
     // replace the document only through the slot's adjudicated doors (M-109) — see [DocumentSlot].
@@ -225,8 +258,8 @@ constructor(
 
     /**
      * Another app changed the file since its text on screen was read, and nothing has replaced either
-     * since: the next Save of it asks before it writes over that version (Keep mine, or the banner
-     * still showing, or a reload by itself that typing stopped).
+     * since: the next Save of it asks before it writes over that version (Keep mine, the banner still
+     * showing, a reload by itself that typing stopped, or a Restore of text typed on another version).
      */
     val otherVersion: StateFlow<Boolean> = _otherVersion.asStateFlow()
 
@@ -332,7 +365,7 @@ constructor(
             val next = if (slot.renderMode.value == RenderMode.PLAIN) RenderMode.MARKDOWN else RenderMode.PLAIN
             slot.setRendering(doc.id, renderMode = next)
             // An unsaved document has no URI to key an override on; the in-memory mode still flips.
-            doc.uri?.let { storage.setRenderModeOverride(it, next) }
+            doc.rowUri?.let { storage.setRenderModeOverride(it, next) }
             refreshActiveSearch() // the TOC follows the new render mode through [readerModel]
         }
     }
@@ -423,7 +456,8 @@ constructor(
     val currentMatchIndex: StateFlow<Int> = _currentMatchIndex.asStateFlow()
 
     // S8-A179: moves when Next or Previous searched again in edited text, so the editor selects the
-    // match they landed on even where its number is the one from before.
+    // match they landed on even where its number is the one from before. S8-A209: also when Edit opens on
+    // the match found in Read; any other switch to Edit leaves the caret where it was put.
     private val _matchStep = MutableStateFlow(0)
     val matchStep: StateFlow<Int> = _matchStep.asStateFlow()
 
@@ -513,6 +547,9 @@ constructor(
     @androidx.annotation.VisibleForTesting
     internal val landingReady: Boolean get() = landing != null
     private var readerMovedSinceSwitch = true
+
+    // S8-A209: the user typed a query or tapped Next or Previous in Read since the last switch.
+    private var searchedInReader = false
     private var editorMovedSinceSwitch = false
     private var readerMiddle: ReaderMiddle? = null
 
@@ -556,6 +593,9 @@ constructor(
 
     // Whether the pending open is a note just made here, which opens to be written (S8-A168, F-14).
     private var pendingOpenInEditor = false
+
+    // Whether the pending open is a tap on a row of Recent, which may open the saved copy (S8-A210).
+    private var pendingOpenOrCopy = false
 
     // M-126: a load failure earns a PERSISTENT message only when it leaves the user with nothing
     // on screen. That is decided at the instant the load fails, because only then is it known
@@ -669,15 +709,28 @@ constructor(
 
     // Recent files, annotated with current permission availability. Each check is a Binder call to
     // the system, up to 30 a list (S8-A165, F-06), so they run on IO, not Main. Asked again when a folder
-    // comes or goes (S8-A180): the list itself does not change then.
-    val recentFiles: StateFlow<List<RecentFileUi>> = storage.recentFiles
-        .combine(folderChanges.onStart { emit(null) }) { list, _ ->
-            list.map {
-                RecentFileUi(it.uri, it.displayName, it.lastOpened, repository.hasPersistedPermission(it.uri))
-            }
+    // comes or goes (S8-A180): the list itself does not change then. So too for a saved copy (S8-A210).
+    val recentFiles: StateFlow<List<RecentFileUi>> = combine(
+        storage.recentFiles,
+        folderChanges.onStart { emit(null) },
+        savedCopies?.held ?: kotlinx.coroutines.flow.flowOf(emptySet()),
+    ) { list, _, copies ->
+        list.map {
+            RecentFileUi(
+                it.uri,
+                it.displayName,
+                it.lastOpened,
+                available = repository.hasPersistedPermission(it.uri),
+                hasCopy = SavedCopyFiles.keyOf(it.uri) in copies,
+            )
         }
+    }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** S8-A211: whether the app keeps copies of notes other apps lent once. */
+    val keepCopies: StateFlow<Boolean> = storage.keepCopies
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val pdfColors: StateFlow<PdfColors> = storage.pdfColors
         .stateIn(viewModelScope, SharingStarted.Eagerly, PdfColors.LIGHT_FOR_PRINTING)
@@ -692,6 +745,22 @@ constructor(
      */
     val startTab: StateFlow<StartTab?> = storage.startTab
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // What the Files button was last tapped to in this run; null until then.
+    private val tappedPanelShown = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * S8-A214: whether a tablet held sideways shows the file panel beside the open note. A tap counts at
+     * once, before it is stored, so a second quick tap undoes the first.
+     */
+    val landscapePanelShown: StateFlow<Boolean> =
+        combine(tappedPanelShown, storage.landscapePanelShown) { tapped, stored -> tapped ?: stored }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setLandscapePanelShown(shown: Boolean) {
+        tappedPanelShown.value = shown
+        viewModelScope.launch { storage.setLandscapePanelShown(shown) }
+    }
 
     /** S8-A159: the tablet reader's text column. */
     val readingWidth: StateFlow<ReadingWidth> = storage.readingWidth
@@ -747,11 +816,16 @@ constructor(
             return@launch
         }
         if (lastUri == null) return@launch
+        if (SavedCopy.isAddress(lastUri) && savedCopies?.mayReopen(lastUri) != true) {
+            // Its row left Recent while the copy was open, and the copy goes with it: nothing to reopen or report.
+            guardWrite("forget a copy that is gone") { storage.clearLastFileUri() }
+            return@launch
+        }
         try {
             // Committed before the file is touched. A write that fails (a full disk) leaves the file
             // unguarded, but the restore is only a convenience: it still opens, as before this guard.
             guardWrite("set the restore flag") { storage.setRestoreInProgress(true) }
-            loadDocument(lastUri, claim, ReplacePolicy.IF_CLEAN)
+            loadDocument(lastUri, claim, ReplacePolicy.IF_CLEAN, atStart = true)
         } finally {
             // Only a document this restore put on screen keeps the flag, for the UI to clear once it
             // has drawn. A failed, superseded, refused or cancelled restore ends it here, and the
@@ -779,6 +853,12 @@ constructor(
         }
     }
 
+    /**
+     * S8-A212: "Couldn't open that file" on the start screen goes: the user moved on (another tab), or a
+     * lost file or folder was found again. A new open takes it away by itself.
+     */
+    fun dismissLoadFailure() = slot.markLoadFailure(false)
+
     /** The start screen has said why nothing was reopened; do not say it again. */
     fun resetLastFileNotReopened() {
         _lastFileNotReopened.value = false
@@ -798,6 +878,14 @@ constructor(
 
     fun loadFile(uri: Uri) {
         open(uri, ReplacePolicy.IF_CLEAN)
+    }
+
+    /**
+     * A tap on a row of Recent: the file itself, and when that cannot be read, the copy the app kept of it
+     * (S8-A210). The file always comes first: the copy may be older.
+     */
+    fun openRecent(uri: Uri) {
+        open(uri, ReplacePolicy.IF_CLEAN, orCopy = true)
     }
 
     /** S8-A143 T9: open the note New file here has just made, in the editor, whatever "open in edit mode" says. */
@@ -820,12 +908,14 @@ constructor(
      * Every explicit open. The claim is taken HERE, before anything suspends, so the order of claims
      * is the order the user asked (M-109).
      */
+    @Suppress("LongParameterList") // the file, and five flags of who asked
     private fun open(
         uri: Uri,
         policy: ReplacePolicy,
         takePermission: Boolean = false,
         handOver: Boolean = false,
         inEditor: Boolean = false,
+        orCopy: Boolean = false,
     ): Job {
         val claim = slot.claim()
         _lastFileNotReopened.value = false
@@ -835,7 +925,15 @@ constructor(
             opening.update { it + claim.seq.to(uri) }
             try {
                 if (takePermission) repository.takePersistableUriPermission(uri)
-                loadDocument(uri, claim, policy, countsAsOpen = true, handOver = handOver, inEditor = inEditor)
+                loadDocument(
+                    uri,
+                    claim,
+                    policy,
+                    countsAsOpen = true,
+                    handOver = handOver,
+                    inEditor = inEditor,
+                    orCopy = orCopy,
+                )
             } finally {
                 opening.update { it - claim.seq }
             }
@@ -859,12 +957,31 @@ constructor(
                 storage.recentFiles.map { list -> list.mapTo(HashSet()) { it.uri } },
                 favorites.favorites.map { list -> list.mapTo(HashSet()) { it.uri } },
                 storage.lastFileUri.map { setOfNotNull(it) },
+            )
+            val open = listOf(
                 slot.document.map { setOfNotNull(it?.uri) }.distinctUntilChanged(),
                 _pendingOpenUri.map { setOfNotNull(it) },
                 opening.map { it.values.toSet() },
                 linkBackNotes,
             )
-            viewModelScope.launch { UnusedGrants(repository, drafts, uses).watch() }
+            viewModelScope.launch { UnusedGrants(repository, drafts, uses, open, replacedFolders).watch() }
+        }
+        if (savedCopies != null) {
+            val changes = storage.recentFiles.combine(folderChanges.onStart { emit(null) }, ::Pair)
+            viewModelScope.launch { savedCopies.tidyAt(changes) }
+        }
+        // S8-A197: kept unsaved text goes along with its file, and the list of what cannot be opened follows.
+        viewModelScope.launch {
+            val mover = KeptTextMover(repository, drafts, cpuDispatcher) {
+                opening.value.values.toSet() +
+                    setOfNotNull(slot.document.value?.uri, _recoveryOffer.value?.uri, _pendingOpenUri.value)
+            }
+            fileMoves.collect { moves ->
+                dismissLoadFailure() // S8-A212: only a Find again that worked, and its clean-up, come here
+                if (moves.isEmpty()) return@collect
+                mover.follow(moves)
+                if (strandedStartEvaluated) refreshStrandedSlots()
+            }
         }
     }
 
@@ -916,7 +1033,7 @@ constructor(
      * load did finish, so there is nothing to tell the user, but a swallowed throw with no trace at
      * all is how a persistence bug stays invisible.
      */
-    @Suppress("TooGenericExceptionCaught", "LongParameterList") // the load, and four flags of who asked
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // the load, and six flags of who asked
     private suspend fun loadDocument(
         uri: Uri,
         claim: Claim,
@@ -925,16 +1042,17 @@ constructor(
         discardsDraft: Boolean = false,
         handOver: Boolean = false,
         inEditor: Boolean = false,
+        orCopy: Boolean = false,
+        atStart: Boolean = false,
     ) {
         try {
-            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft, handOver, inEditor)
+            loadDocumentOrThrow(uri, claim, policy, countsAsOpen, discardsDraft, handOver, inEditor, orCopy, atStart)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             if (_fileLoadState.value is FileLoadState.Loading) finishLoad(claim, FileLoadState.Idle)
             throw e
         } catch (e: Exception) {
             if (_fileLoadState.value is FileLoadState.Loading && loadingClaim == claim) {
-                slot.markLoadFailure(true)
-                finishLoad(claim, FileLoadState.Error(e.message ?: "Unknown error"))
+                failLoad(claim, e, atStart)
             } else {
                 android.util.Log.e("MarkdownViewModel", "load threw after its outcome was published", e)
             }
@@ -942,35 +1060,48 @@ constructor(
     }
 
     /**
+     * The load of [claim] failed with [error]. S8-A212: the user did not ask for the file the app opens by
+     * itself [atStart], so its failure is not reported: the start screen shows, with the file's row on it.
+     */
+    private fun failLoad(claim: Claim, error: Throwable, atStart: Boolean) {
+        if (atStart) {
+            android.util.Log.w("MarkdownViewModel", "the last file could not be opened at start", error)
+            finishLoad(claim, FileLoadState.Idle)
+            return
+        }
+        if (loadingClaim == claim) slot.markLoadFailure(true)
+        // Fully qualified: an import would shift the ktlint baseline's pinned line number.
+        val tooLarge = error is com.pilcrowmd.repository.FileTooLargeException
+        finishLoad(claim, FileLoadState.Error(error.message ?: "Unknown error", tooLarge))
+    }
+
+    /**
      * [discardsDraft]: the user chose to lose the edits (Reload over them), so the stored draft is
      * removed, not offered. [handOver]: another app handed this file over, so once it is on screen
      * Back returns to that app (S8-A115) — set only here, when the load has published (S8-A128).
+     * [orCopy]: see [openRecent]; the document is then the copy, under the copy's own address.
+     * [atStart]: see [failLoad].
      */
-    @Suppress("LongParameterList") // the load, and four flags of who asked
+    @Suppress("LongParameterList") // the load, and six flags of who asked
     private suspend fun loadDocumentOrThrow(
-        uri: Uri,
+        asked: Uri,
         claim: Claim,
         policy: ReplacePolicy,
         countsAsOpen: Boolean,
         discardsDraft: Boolean,
         handOver: Boolean,
-        inEditor: Boolean = false,
+        inEditor: Boolean,
+        orCopy: Boolean,
+        atStart: Boolean,
     ) {
         // A new attempt retires the last failure's message (M-126) — one place, because this is
         // the single point every load passes through.
         slot.markLoadFailure(false)
         loadingClaim = claim
         _fileLoadState.value = FileLoadState.Loading
-        val file = repository.readFile(uri).getOrElse { error ->
-            if (loadingClaim == claim) slot.markLoadFailure(true)
-            finishLoad(
-                claim,
-                // Fully qualified: an import would shift the ktlint baseline's pinned line number.
-                FileLoadState.Error(
-                    error.message ?: "Unknown error",
-                    tooLarge = error is com.pilcrowmd.repository.FileTooLargeException,
-                ),
-            )
+        val (uri, read) = readOrCopy(asked, orCopy)
+        val file = read.getOrElse { error ->
+            failLoad(claim, error, atStart)
             return
         }
         val content = file.content
@@ -992,7 +1123,7 @@ constructor(
         // unsaved edits. Text typed while this load ran is never replaced silently (M-180): the
         // load stands down and the existing Save/Discard prompt asks instead.
         // Who decides the editor, S8-A90 and S8-A143 T9: see [withEditorChoice].
-        val publication = prepareLoad(uri, content, notUtf8 = !file.isUtf8).withEditorChoice(uri, inEditor)
+        val publication = prepareLoad(uri, file).withEditorChoice(uri, inEditor)
         when (slot.publish(claim, publication, policy)) {
             PublishOutcome.PUBLISHED -> {
                 if (handOver) _handedOverUri.value = uri
@@ -1016,15 +1147,16 @@ constructor(
                 // S8-A115: only a file we can still read after a restart becomes the pointer; one
                 // opened on another app's one-off grant would fail the next cold start with a toast.
                 // A binder call, so not on Main; the claim is checked after it, so it is still current.
+                // S8-A210: a saved copy can always be read again, by its own address, so it comes back too.
                 val persisted = withContext(Dispatchers.IO) { repository.hasPersistedPermission(uri) }
                 if (slot.isLatestPublished(claim)) {
-                    if (persisted) {
+                    if (persisted || file.savedCopy != null) {
                         storage.saveLastFileUri(uri)
                     } else {
                         storage.clearLastFileUri()
                     }
                 }
-                storage.addRecent(RecentFile(uri, publication.document.displayName, System.currentTimeMillis()))
+                listInRecent(publication.document, file, persisted)
                 // M-177: an open the user started counts once THIS load has published. Only [open]
                 // asks, so the startup restore is not a new use; a failed, superseded or refused load
                 // never gets here, not even when another load of the same file has just published.
@@ -1036,10 +1168,35 @@ constructor(
             PublishOutcome.REFUSED_DIRTY -> {
                 pendingOpenHandsOver = handOver
                 pendingOpenInEditor = inEditor
-                _pendingOpenUri.value = uri
+                pendingOpenOrCopy = orCopy
+                _pendingOpenUri.value = asked // after the answer the file itself is tried first again
                 finishLoad(claim, FileLoadState.Idle)
             }
         }
+    }
+
+    /**
+     * [doc], just opened from [file], goes to the top of Recent; a saved copy moves the row it belongs to. Of a
+     * note lent by another app that cannot be opened again (not [lasting]) a copy is kept (S8-A210), also
+     * when Back closes the app at this moment: a row without its copy could not be opened. Only a
+     * `content:` address can be lent; a `file:` one could name a private file of the app itself.
+     */
+    private suspend fun listInRecent(doc: Document, file: FileText, lasting: Boolean) {
+        val uri = doc.rowUri ?: return
+        val row = RecentFile(uri, doc.displayName, System.currentTimeMillis())
+        withContext(kotlinx.coroutines.NonCancellable) {
+            storage.addRecent(row)
+            val lent = !lasting && uri.scheme == ContentResolver.SCHEME_CONTENT && file.savedCopy == null
+            if (lent) savedCopies?.keep(uri, doc.displayName, file)
+        }
+    }
+
+    /** The text at [asked] and its address: the kept copy's with [orCopy], when the file cannot be read. */
+    private suspend fun readOrCopy(asked: Uri, orCopy: Boolean): Pair<Uri, Result<FileText>> {
+        val read = repository.readFile(asked)
+        val lost = read.isFailure && read.exceptionOrNull() !is com.pilcrowmd.repository.FileTooLargeException
+        val copy = (if (orCopy && lost) savedCopies?.copyOf(asked) else null) ?: return asked to read
+        return copy.address to repository.readFile(copy.address)
     }
 
     /**
@@ -1056,7 +1213,8 @@ constructor(
      * Compute everything a load publishes. **Changes no ViewModel state** — that is its whole
      * contract, and what makes a throw or cancellation anywhere in here harmless.
      */
-    private suspend fun prepareLoad(uri: Uri, content: String, notUtf8: Boolean): Publication {
+    private suspend fun prepareLoad(uri: Uri, file: FileText): Publication {
+        val content = file.content
         // EVERY per-character pass over the document happens here, off the main thread.
         // `readFile` is `withContext(Dispatchers.IO)`, so it RETURNS to this coroutine's context —
         // `viewModelScope` = Dispatchers.Main.immediate — and until 1.0.4 that meant this ran on
@@ -1079,7 +1237,8 @@ constructor(
         // here first.
         val openInEditor = storage.openInEditMode.first()
         val kind = DocumentKind.fromDisplayName(displayName)
-        val renderMode = storage.getRenderModeOverride(uri) ?: defaultRenderMode(kind)
+        val rowUri = file.savedCopy?.original ?: uri
+        val renderMode = storage.getRenderModeOverride(rowUri) ?: defaultRenderMode(kind)
         // A reload, or a file opened again, lands where its reader is now (S8-A90), not where it last stopped.
         readingPlace.writeAndWait()
         return Publication(
@@ -1088,7 +1247,8 @@ constructor(
                 content = normalized,
                 dirty = false,
                 displayName = displayName,
-                notUtf8 = notUtf8,
+                notUtf8 = !file.isUtf8,
+                savedCopy = file.savedCopy,
             ),
             lineEnding = lineEnding,
             transient = !writable,
@@ -1096,7 +1256,7 @@ constructor(
             renderMode = renderMode,
             plainToggleAvailable = kind == DocumentKind.PLAIN_TEXT,
             headings = emptyList(), // filled in after the publish, see loadDocumentOrThrow
-            previewScroll = storage.getScrollPosition(uri),
+            previewScroll = storage.getScrollPosition(rowUri),
             resetEditorScroll = false,
         )
     }
@@ -1228,12 +1388,14 @@ constructor(
      * it loads immediately.
      */
     fun openFromIntent(uri: Uri) {
+        if (SavedCopy.isAddress(uri)) return // the app's own copies are not for other apps to name (S8-A210)
         val current = slot.document.value
         when {
             current?.uri == uri -> _handedOverUri.value = uri // already viewing this file: handed over now
             current?.dirty == true -> { // confirm before discarding; the hand-over waits for the load
                 pendingOpenHandsOver = true
                 pendingOpenInEditor = false
+                pendingOpenOrCopy = false
                 _pendingOpenUri.value = uri
             }
             // IF_CLEAN: typing during the load still reaches the prompt (M-180).
@@ -1278,11 +1440,12 @@ constructor(
         } else if (uri != null) {
             val handsOver = pendingOpenHandsOver
             val inEditor = pendingOpenInEditor
+            val orCopy = pendingOpenOrCopy
             _pendingOpenUri.value = null
             sharedTextAheadOfFile = null
             // Unless another file has come to wait meanwhile: the newer one is the one to ask about.
             replaceKeeping(shared, putBack = { _pendingOpenUri.compareAndSet(null, uri) }) { policy ->
-                open(uri, policy, handOver = handsOver, inEditor = inEditor)
+                open(uri, policy, handOver = handsOver, inEditor = inEditor, orCopy = orCopy)
             }
         }
     }
@@ -1356,7 +1519,7 @@ constructor(
                     // M-110: an unsaved document (M-91) has no file to save in place. The View routes
                     // it to Save-As first; if it ever reaches here anyway, stop — keep the document
                     // and the prompt — rather than fall through to an open that would replace it.
-                    val target = doc.uri ?: return@withWriteClaim
+                    val target = doc.saveTarget ?: return@withWriteClaim
                     // NEW-12: keep the document, its edits and the prompt, exactly as a failed save.
                     if (mustNotWrite(doc, target, OverwriteFor.OPEN_PENDING, overwriteConfirmed)) return@withWriteClaim
                     _fileLoadState.emit(FileLoadState.Saving)
@@ -1392,6 +1555,7 @@ constructor(
                             ReplacePolicy.IF_CLEAN,
                             handOver = pendingOpenHandsOver,
                             inEditor = pendingOpenInEditor,
+                            orCopy = pendingOpenOrCopy,
                         )
                     }
                     wrote -> _fileLoadState.value = FileLoadState.SaveSuccess // cancelled during the write
@@ -1468,7 +1632,7 @@ constructor(
                 // An unsaved document (M-91) has no in-place target. The View routes Save→Save-As for
                 // it, so reaching here with a null URI would mean closing WITHOUT the save the user
                 // asked for — return instead of closing, and the document stays open with its text.
-                val target = doc.uri ?: return@withWriteClaim
+                val target = doc.saveTarget ?: return@withWriteClaim
                 // NEW-12: not written, so not closed — the document stays open and dirty.
                 if (refuseNotUtf8(doc)) return@withWriteClaim
                 // Claimed after the early returns that do not suspend, and before the first wait (the
@@ -1538,9 +1702,10 @@ constructor(
             _caretReveal.value = null
             val doc = slot.document.value
             var caretBlock: Int? = null
+            var onMatch = false
             if (doc != null && before != mode) {
                 when {
-                    mode == ViewMode.EDITOR -> landEditorOnReader(doc)
+                    mode == ViewMode.EDITOR -> onMatch = landEditor(doc)
                     editorMovedSinceSwitch -> caretBlock = landReaderOnCaret(doc)
                 }
                 if (slot.document.value?.id != doc.id) {
@@ -1549,8 +1714,10 @@ constructor(
                 }
                 readerMovedSinceSwitch = false
                 editorMovedSinceSwitch = false
+                searchedInReader = false
             }
             slot.mode.value = mode
+            if (onMatch) _matchStep.value++
             if (mode == ViewMode.EDITOR) {
                 slot.editorShownOnDocument = true
                 settleJob?.cancel()
@@ -1598,6 +1765,22 @@ constructor(
         if (block != null && seq == caretRevealSeq && slot.document.value?.id == doc.id) {
             _caretReveal.value = CaretReveal(block, seq)
         }
+    }
+
+    /** Read to Edit: on the match found in Read, else on what the reader shows. Whether it was the match. */
+    private suspend fun landEditor(doc: Document): Boolean =
+        landEditorOnMatch().also { onMatch -> if (!onMatch) landEditorOnReader(doc) }
+
+    /**
+     * Read to Edit after a search in Read: the caret goes to its current match, which the screen then selects
+     * (S8-A209). False: there is none.
+     */
+    private fun landEditorOnMatch(): Boolean {
+        val match = getCurrentMatchOffset()
+        // A search still running is for another query than the matches on hand.
+        val found = searchedInReader && match >= 0 && !matchesAreStale() && searchJob?.isActive != true
+        if (found) slot.editorCursor.value = match
+        return found
     }
 
     /**
@@ -1740,7 +1923,7 @@ constructor(
     fun updatePreviewScroll(anchor: ScrollAnchor) {
         viewModelScope.launch {
             slot.previewScroll.value = anchor
-            slot.document.value?.uri?.let { readingPlace.moved(it, anchor) }
+            slot.document.value?.rowUri?.let { readingPlace.moved(it, anchor) }
         }
     }
 
@@ -1768,7 +1951,14 @@ constructor(
     // still running when the bar closed or the document changed never publishes its matches.
     private var searchJob: Job? = null
 
-    fun updateSearchQuery(query: String) = searchFor(query, afterPause = true) { 0 } // Focus first match
+    fun updateSearchQuery(query: String) {
+        noteSearchInReader()
+        searchFor(query, afterPause = true) { 0 } // Focus first match
+    }
+
+    private fun noteSearchInReader() {
+        if (slot.mode.value == ViewMode.READER) searchedInReader = true
+    }
 
     /**
      * Scans for [query] and publishes the matches with [focus]'s pick of them as the current one.
@@ -1913,6 +2103,7 @@ constructor(
     }
 
     fun nextMatch() {
+        noteSearchInReader()
         if (stepInEditedText(forward = true)) return
         viewModelScope.launch {
             val matches = _searchMatches.value
@@ -1923,6 +2114,7 @@ constructor(
     }
 
     fun previousMatch() {
+        noteSearchInReader()
         if (stepInEditedText(forward = false)) return
         viewModelScope.launch {
             val matches = _searchMatches.value
@@ -1978,6 +2170,7 @@ constructor(
 
     private suspend fun closeSearch() {
         searchJob?.cancel()
+        searchedInReader = false
         _searchVisible.emit(false)
         // Exiting search clears its state. The preview observes the now-empty
         // matches and re-binds without highlight spans — no stale highlights linger.
@@ -1993,6 +2186,7 @@ constructor(
 
     fun jumpToHeading(heading: HeadingNode) {
         // Signal Preview to smooth-scroll to this block; seq makes repeat taps distinct.
+        searchedInReader = false // S8-A209: Edit opens at the heading then
         headingJumpSeq++
         _headingJump.value = HeadingJump(heading.adapterPosition, headingJumpSeq)
     }
@@ -2084,7 +2278,7 @@ constructor(
                 // case to Save-As before calling here; returning rather than inventing a target is the
                 // safe half of that contract — a wrong guess would write the user's text somewhere they
                 // did not choose (Safeguard 1).
-                val target = doc.uri ?: return@withWriteClaim
+                val target = doc.saveTarget ?: return@withWriteClaim
                 if (mustNotWrite(doc, target, OverwriteFor.SAVE, overwriteConfirmed)) return@withWriteClaim
 
                 _fileLoadState.emit(FileLoadState.Saving)
@@ -2275,7 +2469,7 @@ constructor(
         viewModelScope.launch {
             withWriteClaim {
                 val doc = slot.document.value ?: return@withWriteClaim
-                val openedUri = doc.uri ?: return@withWriteClaim
+                val openedUri = doc.saveTarget ?: return@withWriteClaim // a saved copy stays one (S8-A210)
                 if (!slot.transient.value || doc.notUtf8) return@withWriteClaim
                 val openedId = doc.id
                 val baseline = slot.baseline
@@ -2294,6 +2488,8 @@ constructor(
                     return@withWriteClaim _fileLoadState.emit(FileLoadState.EditRefusedOtherFile)
                 }
                 val displayName = repository.displayName(pickedUri)
+                // S8-A196: the picked file is the version the text was not typed on; that Save still asks.
+                val asksBeforeSave = _otherVersion.value
                 // The baseline stays what was opened, so edits typed before or during the check stay
                 // dirty and reach the file on the next Save. The DraftKeeper moves their draft along.
                 val adopted = slot.adoptIdentity(
@@ -2308,6 +2504,7 @@ constructor(
                     return@withWriteClaim
                 }
                 checkAdoptedFile(openedId, pickedUri)
+                _otherVersion.value = asksBeforeSave
                 applyDerivedRenderMode(openedId, pickedUri, displayName)
                 refreshActiveSearch()
                 storage.saveLastFileUri(pickedUri)
@@ -2457,11 +2654,12 @@ constructor(
 
     /**
      * The orphan's draft is settled, so its file is dead to the app: drop it from Recent and, when it is the
-     * remembered last file, forget that too. The startup restore of that last file is what put "Couldn't open
-     * that file" on the welcome screen, so that line goes with it.
+     * remembered last file, forget that too. "Couldn't open that file" on the start screen, from a tap on its
+     * row, goes with it.
      */
     private suspend fun forgetOrphanFile(uri: Uri) {
-        storage.removeRecent(uri)
+        // A row with a saved copy still opens, so it stays (S8-A210).
+        if (savedCopies?.copyOf(uri) == null) storage.removeRecent(uri)
         if (storage.lastFileUri.first() == uri) {
             storage.clearLastFileUri()
             slot.markLoadFailure(false)
@@ -2569,14 +2767,21 @@ constructor(
 
     /**
      * Restore: put the stored text in the editor. Nothing is written to the file; the document is
-     * dirty and the draft stays stored until the user saves or discards.
+     * dirty and the draft stays stored until the user saves or discards. When the file is not what the
+     * text was typed on, the first Save asks before it writes over it (S8-A196).
      */
     fun restoreDraft() {
         val offer = _recoveryOffer.value ?: return
         viewModelScope.launch {
             val draft = drafts.read(offer.uri)
             val doc = slot.document.value
+            // Read again by itself meanwhile: that load asks anew, and knows whether the file has changed.
+            if (_recoveryOffer.value !== offer) return@launch
             if (draft != null && doc?.uri == offer.uri) {
+                if (offer.diskChanged) {
+                    draftKeeper.restoresOnto(doc, draft.baseline)
+                    _otherVersion.value = true
+                }
                 slot.updateContent(doc.id, draft.text)
                 setMode(ViewMode.EDITOR)
             }
@@ -2639,6 +2844,7 @@ constructor(
                 _changedOutside.value = false
                 _otherVersion.value = false
                 _keptMine.value = false
+                _goneOutside.value = false
             }
         }
 
@@ -2683,7 +2889,10 @@ constructor(
         changeCheckJob = viewModelScope.launch {
             when (changeCheck.watch(uri, readSize(), resume)) {
                 OpenFileChangeCheck.Event.CHANGED -> onChangedOutside(uri)
-                OpenFileChangeCheck.Event.GONE -> _goneOutside.value = true
+                OpenFileChangeCheck.Event.GONE -> {
+                    _goneOutside.value = true
+                    watchForChange(uri, resume = true) // another file may take its name (S8-A196)
+                }
                 null -> Unit
             }
         }
@@ -2696,6 +2905,7 @@ constructor(
      */
     private fun onChangedOutside(uri: Uri) {
         _otherVersion.value = true
+        _goneOutside.value = false // a file is there again
         watchForChange(uri) // goes on from the version now on disk, whatever happens next
         val doc = slot.document.value
         val keepsOwnText = doc?.dirty == true || _keptMine.value
@@ -2749,7 +2959,8 @@ constructor(
      * S8-A179: the provider is asked once more, with a short limit, just before an in-place Save
      * writes: a change the 5 s check has not seen yet (or has not been answered about since the app
      * came back) raises the same question. True: nothing is written, the question is up, and the
-     * change is taken in as when the check itself sees one. Called while the save holds the write
+     * change is taken in as when the check itself sees one. For a file that was gone no answer raises
+     * the question too, and nothing else: no change was seen (S8-A196). Called while the save holds the write
      * claim, so that never reloads the file.
      */
     private suspend fun changedJustBeforeSave(
@@ -2765,11 +2976,10 @@ constructor(
         // (the line ending kept for a write is the one of the document on screen now), and there
         // is no one left to ask.
         if (slot.document.value?.id != doc.id) return true
-        if (changed) {
-            onChangedOutside(uri)
-            _overwriteQuestion.value = save
-        }
-        return changed
+        if (changed == OpenFileChangeCheck.BeforeSave.WRITE) return false
+        if (changed == OpenFileChangeCheck.BeforeSave.CHANGED) onChangedOutside(uri)
+        _overwriteQuestion.value = save
+        return true
     }
 
     /** What stops an in-place save before it writes: [refuseNotUtf8], then [changedJustBeforeSave]. */
@@ -2959,6 +3169,30 @@ constructor(
         }
     }
 
+    /**
+     * Returns once the stored theme, fonts and layout are in the states the screen draws from (S8-A206). Those
+     * states start at a default, and nothing tells that default from a stored value.
+     */
+    suspend fun awaitAppearance() {
+        suspend fun <T> StateFlow<T>.await(stored: Flow<T>) = stored.first().let { value -> first { it == value } }
+        themeMode.await(storage.themeMode)
+        followSystemTheme.await(storage.followSystemTheme)
+        nightTheme.await(storage.nightTheme)
+        fontSetId.await(storage.fontSetId)
+        previewFontScale.await(storage.previewFontScale)
+        editorFontScale.await(storage.editorFontScale)
+        wrapCodeLines.await(storage.wrapCodeLines)
+        codeLigatures.await(storage.codeLigatures)
+        readingWidth.await(storage.readingWidth)
+        // Not await(): a tap counts before it is stored, so the two can differ.
+        val panelShown = storage.landscapePanelShown.first()
+        landscapePanelShown.first { it == (tappedPanelShown.value ?: panelShown) }
+        fullScreenReading.await(storage.fullScreenReading)
+        lineNumbersEnabled.await(storage.lineNumbersEnabled)
+        formattingBarEnabled.await(storage.formattingBarEnabled)
+        startTab.await(storage.startTab) // the start screen, when the file cannot be opened
+    }
+
     fun setPreviewFontScale(multiplier: Float) {
         viewModelScope.launch { storage.savePreviewFontScale(multiplier.coerceIn(0.85f, 1.6f)) }
     }
@@ -3020,6 +3254,11 @@ constructor(
 
     fun setConfirmExit(enabled: Boolean) {
         viewModelScope.launch { storage.setConfirmExit(enabled) }
+    }
+
+    /** S8-A211: off also deletes every copy there is. */
+    fun setKeepCopies(enabled: Boolean) {
+        viewModelScope.launch { savedCopies?.setKept(enabled) }
     }
 
     fun setNightTheme(mode: ThemeMode) {
@@ -3245,8 +3484,11 @@ constructor(
                         drafts = container.draftRepository,
                         changeCheck = OpenFileChangeCheck(container.notesFolderRepository::noteAnswer),
                         appLanguageStore = container.appLanguageStore,
-                        folderChanges = container.notesFolderRepository.folders,
+                        folderChanges = merge(container.notesFolderRepository.folders, container.keptFiles.changes),
                         favorites = container.favoritesStore,
+                        replacedFolders = container.notesFolderRepository,
+                        fileMoves = container.keptFiles.changes,
+                        savedCopies = container.savedCopies,
                         prepareReaderModel = readerModel,
                         countStats = CountDocumentStatsUseCase(
                             parse = container.markwonRenderer::parseForReader,

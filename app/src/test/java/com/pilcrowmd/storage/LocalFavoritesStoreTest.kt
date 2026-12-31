@@ -11,10 +11,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -61,7 +61,7 @@ class LocalFavoritesStoreTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        scope.cancelAndWait()
     }
 
     private fun store(): LocalFavoritesStore {
@@ -72,6 +72,55 @@ class LocalFavoritesStoreTest {
     @Test
     fun `empty by default`() = runBlocking {
         assertEquals(emptyList<Favorite>(), store().favorites.first())
+    }
+
+    private val moved = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ANew%2Fb2.md")
+
+    @Test
+    fun `S8-A197 - a moved favorite keeps its place and its star date`() = runBlocking {
+        val store = store()
+        store.add(a, "a.md", 1L)
+        store.add(b, "b.md", 2L)
+        store.add(c, "c.md", 3L)
+
+        store.move(listOf(FileMove(b, moved, "b2.md")))
+
+        assertEquals(
+            listOf(Favorite(c, "c.md", 3L), Favorite(moved, "b2.md", 2L), Favorite(a, "a.md", 1L)),
+            store.favorites.first(),
+        )
+    }
+
+    @Test
+    fun `S8-A197 - a file that is a favorite already keeps that row, and the moved one goes`() = runBlocking {
+        val store = store()
+        store.add(aInTree, "a.md", 1L)
+        store.add(b, "b.md", 2L)
+
+        store.move(listOf(FileMove(b, a, "other name.md"))) // a names the same file as aInTree
+
+        assertEquals(listOf(Favorite(aInTree, "a.md", 1L)), store.favorites.first())
+    }
+
+    @Test
+    fun `S8-A197 - the same file under a new URI, and a name alone, change the row in place`() = runBlocking {
+        val store = store()
+        store.add(aInTree, "a.md", 1L)
+        store.add(b, "b.md", 2L)
+
+        store.move(listOf(FileMove(aInTree, a, "a.md"), FileMove(b, b, "new.md")))
+
+        assertEquals(listOf(Favorite(b, "new.md", 2L), Favorite(a, "a.md", 1L)), store.favorites.first())
+    }
+
+    @Test
+    fun `S8-A197 - a file no longer starred is not starred by a move`() = runBlocking {
+        val store = store()
+        store.add(a, "a.md", 1L)
+
+        store.move(listOf(FileMove(b, moved, "b2.md")))
+
+        assertEquals(listOf(Favorite(a, "a.md", 1L)), store.favorites.first())
     }
 
     @Test

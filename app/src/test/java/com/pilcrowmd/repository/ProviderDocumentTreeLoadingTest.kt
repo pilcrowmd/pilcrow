@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -130,6 +131,20 @@ class ProviderDocumentTreeLoadingTest {
     }
 
     @Test
+    fun `S8-A212 - a folder still loading is not complete, and is not waited for`() {
+        QueuedProvider.answers += answer("a.md", loading = true)
+        QueuedProvider.answers += answer("a.md", "b.md")
+        val started = System.currentTimeMillis()
+        val tree = tree(waitMs = 5_000)
+
+        assertNull(tree.childrenIfComplete(treeUri, "root"))
+        assertEquals(listOf("a.md", "b.md"), names(tree.childrenIfComplete(treeUri, "root")))
+
+        assertTrue(System.currentTimeMillis() - started < 4_000)
+        assertTrue("every cursor closed", QueuedProvider.served.all { it.isClosed })
+    }
+
+    @Test
     fun `picture lookup takes the first answer, loading or not`() {
         QueuedProvider.answers += answer("a.md", loading = true, signals = true)
         QueuedProvider.answers += answer("a.md", "b.md")
@@ -140,6 +155,19 @@ class ProviderDocumentTreeLoadingTest {
         assertEquals(listOf("a.md"), names(children))
         assertEquals(1, QueuedProvider.served.size)
         assertTrue("no wait", System.currentTimeMillis() - started < 4_000)
+        assertTrue("the cursor closed", QueuedProvider.served.single().isClosed)
+    }
+
+    @Test
+    fun `S8-A213 - looking a name up reads no dates and sizes, and does not wait`() {
+        QueuedProvider.answers += answer("a.md", "b.md", loading = true)
+
+        val children = tree(waitMs = 5_000).childNamesOrNull(treeUri, "root")
+
+        assertEquals(listOf("a.md", "b.md"), names(children))
+        assertEquals("root/a.md", children!!.first().documentId)
+        val columns = QueuedProvider.served.single().columnNames.toSet()
+        assertEquals(setOf("document_id", "_display_name", "mime_type"), columns)
         assertTrue("the cursor closed", QueuedProvider.served.single().isClosed)
     }
 

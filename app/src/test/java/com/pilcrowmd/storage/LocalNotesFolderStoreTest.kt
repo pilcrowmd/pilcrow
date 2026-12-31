@@ -7,10 +7,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -47,7 +47,7 @@ class LocalNotesFolderStoreTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        scope.cancelAndWait()
     }
 
     private fun store(): LocalNotesFolderStore {
@@ -61,6 +61,23 @@ class LocalNotesFolderStoreTest {
         assertEquals(emptyList<StoredFolder>(), store.folders.first())
         assertNull(store.selectedFolder.first())
         assertEquals(emptySet<String>(), store.expanded.first())
+    }
+
+    @Test
+    fun `S8-A197 - Find again is one write, and what it replaced round-trips`() = runBlocking {
+        val store = store()
+        assertEquals(emptyList<ReplacedFolder>(), store.replaced.first())
+
+        val replaced = listOf(ReplacedFolder(work, home), ReplacedFolder(drive, null))
+        store.replaceFolder(listOf(StoredFolder(home, "Notes", "Home")), home, replaced)
+
+        assertEquals(listOf(home), store.folders.first().map { it.treeUri })
+        assertEquals(home, store.selectedFolder.first())
+        assertEquals(replaced, store.replaced.first())
+        store.setReplaced(replaced + ReplacedFolder(Uri.parse("content://p/document/no-folder"), null))
+        assertEquals("a record that names no folder is dropped", replaced, store.replaced.first())
+        store.setReplaced(emptyList())
+        assertEquals(emptyList<ReplacedFolder>(), store.replaced.first())
     }
 
     @Test

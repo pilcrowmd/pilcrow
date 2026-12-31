@@ -12,10 +12,12 @@ import com.pilcrowmd.di.AppContainer
 import com.pilcrowmd.repository.DocumentFolders
 import com.pilcrowmd.repository.FileCheck
 import com.pilcrowmd.repository.FileRepository
+import com.pilcrowmd.repository.KeptFiles
 import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoriteSet
 import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.FileAliases
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.storage.PanelHintStore
 import com.pilcrowmd.storage.ProviderLabels
@@ -34,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * One Recent row of the file panel (S8-A142 T4). [folder] is null when the file's ID does not name
@@ -47,7 +50,12 @@ data class PanelRecentRow(
     val available: Boolean,
     // S8-A142 T5: the provider says the file is gone. Only asked of a row that still has its grant.
     val missing: Boolean = false,
-)
+    // S8-A210: the app keeps a copy, which opens when the file itself cannot be read.
+    val hasCopy: Boolean = false,
+) {
+    /** Whether a tap can open the row. */
+    val opens: Boolean get() = available || hasCopy
+}
 
 /**
  * One Favorites row (S8-A142 T6). [lastModified] is the provider's "edited" time, null until asked or
@@ -79,8 +87,16 @@ fun panelRecentRows(
         it.lastOpened,
         it.available,
         missing = it.available && checks[it.uri] == FileCheck.Missing,
+        hasCopy = it.hasCopy,
     )
 }
+
+/** S8-A197: the favorites whose file is called something else now. */
+private fun renamedFavorites(starred: List<Favorite>, checks: Map<Uri, FileCheck>): List<FileMove> =
+    starred.mapNotNull { favorite ->
+        val name = (checks[favorite.uri] as? FileCheck.Present)?.name
+        if (name == null || name == favorite.name) null else FileMove(favorite.uri, favorite.uri, name)
+    }
 
 private fun folderNameOf(uri: Uri): String? {
     val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
@@ -99,6 +115,7 @@ private fun folderNameOf(uri: Uri): String? {
 class FilePanelViewModel(
     private val favoritesStore: FavoritesStore,
     private val files: FileRepository,
+    private val kept: KeptFiles,
     private val aliases: FileAliases = FileAliases.NONE,
     private val hints: PanelHintStore = PanelHintStore.NONE,
     private val labels: ProviderLabels = ProviderLabels.NONE,
@@ -125,6 +142,8 @@ class FilePanelViewModel(
     private var tappedNow = emptySet<PanelButton>()
 
     init {
+        // S8-A197: files moved, or their access came or went: ask about the rows again.
+        viewModelScope.launch { kept.changes.collect { checkFiles(asked) } }
         viewModelScope.launch {
             hints.tappedButtons.collect { stored -> _tappedButtons.value = stored + tappedNow }
         }
@@ -188,27 +207,54 @@ class FilePanelViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     private var checking: Job? = null
+    private var asked = emptyList<Uri>()
 
     /**
      * Ask the provider about each of [uris] and each favorite that still holds its grant (T6), one
      * query each, on IO in the repository, and publish the answers together. Called when the panel
      * resumes and when its lists change; a newer call replaces a running one, so the answers are
-     * cached until the next resume or list change.
+     * cached until the next resume or list change. S8-A197 (#58): a favorite whose file answers under
+     * another name takes that name, shown and stored; one that does not answer keeps the name it has.
      */
     fun checkFiles(uris: List<Uri>) {
+        asked = uris
         checking?.cancel()
         aliasRefresh.update { it + 1 }
         checking = viewModelScope.launch {
             val starred = withContext(Dispatchers.IO) {
-                favoritesStore.favorites.first().map { it.uri }.filter { files.hasPersistedPermission(it) }
+                favoritesStore.favorites.first().filter { files.hasPersistedPermission(it.uri) }
             }
-            val all = (uris + starred).distinct()
+            val all = (uris + starred.map { it.uri }).distinct()
             _providerLabels.value = withContext(Dispatchers.IO) {
                 // Only rows whose URI does not name their folder need the provider's name.
                 all.filter { folderNameOf(it) == null }.mapNotNull { it.authority }.distinct()
                     .mapNotNull { a -> labels.labelOf(a)?.let { a to it } }.toMap()
             }
-            _fileChecks.value = all.associateWith { files.checkFile(it) }
+            val checks = all.associateWith { files.checkFile(it) }
+            _fileChecks.value = checks
+            val renamed = renamedFavorites(starred, checks)
+            try {
+                if (renamed.isNotEmpty()) favoritesStore.move(renamed)
+            } catch (_: IOException) {
+                // The names stay as they were; the next look at the panel takes them.
+            }
+        }
+    }
+
+    private val _message = MutableStateFlow<FolderMessage?>(null)
+
+    /** S8-A197: Find again on a file was refused; shown once, then [messageShown]. */
+    val message: StateFlow<FolderMessage?> = _message.asStateFlow()
+
+    fun messageShown() {
+        _message.value = null
+    }
+
+    /** S8-A197 (#58): the user picked the file the lost row [old] stands for ([KeptFiles.foundAs]). */
+    fun findAgain(old: Uri, picked: Uri) {
+        viewModelScope.launch {
+            val found = favoriteWrites.withLock { kept.foundAs(old, picked) }
+            if (!found) _message.value = FolderMessage.FILE_REFUSED
         }
     }
 
@@ -265,6 +311,7 @@ class FilePanelViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T = FilePanelViewModel(
                 container.favoritesStore,
                 container.fileRepository,
+                container.keptFiles,
                 container.fileAliases,
                 container.panelHintStore,
                 container.providerLabels,

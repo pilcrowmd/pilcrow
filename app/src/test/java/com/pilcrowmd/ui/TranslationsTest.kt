@@ -35,6 +35,15 @@ class TranslationsTest {
         )
     }
 
+    /** S8-A194 (F-11): the reading font is ours, made from Source Serif 4; the credit names both everywhere. */
+    @Test
+    fun `the font credit names Pilcrow Serif and the font it is based on in every language`() {
+        for (folder in listOf("values") + LANGUAGES.keys) {
+            val credit = read(File(res, "$folder/strings.xml")).getValue("settings_credit_fonts").texts.single()
+            assertTrue("$folder: '$credit'", FONT_CREDIT.matches(credit))
+        }
+    }
+
     private fun check(folder: String, quantities: List<String>, english: Map<String, Entry>): List<String> {
         val file = File(res, "$folder/strings.xml")
         if (!file.isFile) return listOf("$folder: file missing")
@@ -110,6 +119,11 @@ class TranslationsTest {
     private companion object {
         val PLACEHOLDER = Regex("""%(\d+\$)?[sd%]""")
 
+        val FONT_CREDIT = Regex(
+            """Pilcrow Serif \([^()]*Source Serif 4[^()]*\), Merriweather, Atkinson Hyperlegible, Roboto, """ +
+                """JetBrains Mono, IBM Plex Mono \(OFL\)""",
+        )
+
         /** Resource folder to the plural quantities Android expects for that language (CLDR). */
         val LANGUAGES: Map<String, List<String>> = mapOf(
             "values-de" to listOf("one", "other"),
@@ -134,7 +148,7 @@ class TranslationsTest {
         val IDENTICAL_OK: Map<String, Set<String>> = mapOf(
             "app_name" to setOf(ALL), "settings_section_general" to setOf("values-es"),
             "settings_theme_amoled" to setOf(ALL),
-            "settings_credit_fonts" to setOf(ALL), "settings_about_version" to setOf(ALL),
+            "settings_about_version" to setOf(ALL),
             "search_match_count" to setOf(ALL), "search_match_count_none" to setOf(ALL),
             "search_match_count_capped" to setOf(ALL),
             "main_pane_title" to setOf(ALL), "editor_accessibility_name_with_file" to setOf(ALL),
@@ -153,6 +167,8 @@ class TranslationsTest {
             "details_default_summary" to setOf("values-de"), "render_font_set_modern" to setOf("values-de"),
             "file_panel_new_file_name" to setOf("values-de"), "settings_pdf_margins_normal" to setOf("values-de"),
             "file_panel_folder_files" to setOf("values-it"),
+            // S8-A195: a date needs no preposition there; Italian would ("il 3", but "l'8") and keeps the bare date.
+            "file_panel_on_date" to setOf("values-it", "values-pl", "values-uk", "values-zh-rCN"),
             // S8-A177: the Statistics dialog's units and joins are symbols, as the Files times above.
             "statistics_row_description" to setOf(ALL), "statistics_hours_and_minutes" to setOf(ALL),
             "statistics_minutes" to setOf(ALL), "statistics_hours" to setOf(ALL),

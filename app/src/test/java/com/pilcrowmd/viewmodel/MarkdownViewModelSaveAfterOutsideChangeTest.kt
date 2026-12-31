@@ -17,12 +17,12 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.StatsAnswer
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -137,7 +137,7 @@ class MarkdownViewModelSaveAfterOutsideChangeTest {
     @After
     fun tearDown() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private fun vm(intervalMs: Long = A_MINUTE_MS): MarkdownViewModel {

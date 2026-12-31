@@ -16,12 +16,12 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.RecentFile
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -74,7 +74,7 @@ class MarkdownViewModelOpenCountTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     /**
      * Counts increment calls as they are made, and marks each finished recents write — the last step

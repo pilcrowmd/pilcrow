@@ -14,12 +14,12 @@ import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -99,7 +99,7 @@ class MarkdownViewModelStartupRestoreTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     private fun vmWith(repo: FileRepository): MarkdownViewModel {
         val parse = ParseMarkdownHeadingsUseCase()

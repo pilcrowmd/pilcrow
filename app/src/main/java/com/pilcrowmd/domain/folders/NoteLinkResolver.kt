@@ -30,7 +30,10 @@ sealed interface LinkTarget {
     /** K8: a non-note file inside the folder, handed to the system. */
     data class OtherFile(val id: String, val name: String) : LinkTarget
 
-    /** K9: http, https, mailto, unchanged from today. */
+    /**
+     * K9: the browser or mail app. [url] is as written: with its scheme (http, https, mailto), or without
+     * one when it looks like a web address and names nothing in the folder (S8-A213).
+     */
     data class Web(val url: String) : LinkTarget
 
     /** K7: "Note not found: <name>". [name] = the last path segment of the decoded target, fragment removed. */
@@ -54,10 +57,13 @@ class NoteLinkResolver(private val lister: DirLister) {
      * [BareLink.destination] (title already dropped, may still carry `<...>`).
      */
     fun resolve(rootId: String, currentFolderChain: List<String>, destination: String): LinkTarget {
-        val target = clean(destination)
+        val target = NoteLinkPaths.clean(destination)
         val scheme = SCHEME.find(target)?.value?.dropLast(1)?.lowercase(Locale.ROOT)
         return when {
-            scheme == null -> resolvePath(rootId, currentFolderChain, target)
+            // The user's own file first; only what is not there can be a web address (K9, S8-A213).
+            scheme == null -> resolvePath(rootId, currentFolderChain, target).let {
+                if (it is LinkTarget.NotFound && NoteLinkPaths.looksLikeWeb(target)) LinkTarget.Web(target) else it
+            }
             scheme in WEB_SCHEMES -> LinkTarget.Web(target)
             else -> LinkTarget.Unhandled
         }
@@ -128,16 +134,6 @@ class NoteLinkResolver(private val lister: DirLister) {
         fun isNote(name: String) = NOTE_EXTENSION.containsMatchIn(name)
 
         fun nfc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-
-        /**
-         * Trimmed, and K4's one pair of `<...>` removed. A K16 title is never stripped here: the parser
-         * and [BareNoteLinks] already drop it, so a destination like `Plan 'v2'` stays whole.
-         */
-        fun clean(destination: String): String {
-            val trimmed = destination.trim()
-            val unwrapped = trimmed.length >= 2 && trimmed.startsWith('<') && trimmed.endsWith('>')
-            return if (unwrapped) trimmed.substring(1, trimmed.length - 1) else trimmed
-        }
 
         /** K4: percent-decoding as UTF-8; a literal `+` stays `+`, a malformed escape leaves the text as typed. */
         fun decode(raw: String): String = try {

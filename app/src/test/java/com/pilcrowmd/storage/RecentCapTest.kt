@@ -9,10 +9,10 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -49,7 +49,7 @@ class RecentCapTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        scope.cancelAndWait()
     }
 
     private fun storage(maxRecents: Int?): LocalStorageManager {

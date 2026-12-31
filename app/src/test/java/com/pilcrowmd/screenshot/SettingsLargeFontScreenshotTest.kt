@@ -40,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w411dp-h2600dp-night-xhdpi", fontScale = 2.0f)
+@Config(qualifiers = "w411dp-h2800dp-night-xhdpi", fontScale = 2.0f)
 class SettingsLargeFontScreenshotTest(private val themeMode: ThemeMode) {
 
     @get:Rule

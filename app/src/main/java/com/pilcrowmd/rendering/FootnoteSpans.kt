@@ -116,7 +116,6 @@ private const val FOOTNOTE_TAP_REACH_DP = 24f
  * taps unpredictable, which is a worse bug than the one being fixed.
  */
 fun TextView.enableGenerousFootnoteTaps() {
-    val reachPx = FOOTNOTE_TAP_REACH_DP * resources.displayMetrics.density
     setOnTouchListener { view, event ->
         if (event.action != MotionEvent.ACTION_UP) return@setOnTouchListener false
         val textView = view as? TextView ?: return@setOnTouchListener false
@@ -134,13 +133,24 @@ fun TextView.enableGenerousFootnoteTaps() {
         // would never fire. Raised in review; the reach exists to rescue a MISS, never to overrule a
         // hit.
         if (spanned.clickableSpanAt(layout, line, x) != null) return@setOnTouchListener false
-        val nearby = spanned.footnoteSpanNear(layout, x, y, reachPx) ?: return@setOnTouchListener false
+        val nearby = textView.footnoteMarkerNear(event.x, event.y) ?: return@setOnTouchListener false
         // Consuming the UP keeps it from the TextView, which would have cancelled the long-press it
         // armed on DOWN; left armed, it selects a word in this block half a second after the tap.
         textView.cancelLongPress()
         nearby.onClick(textView)
         true
     }
+}
+
+/** The footnote marker a tap at ([x], [y]), in this view's own coordinates, is near enough to. */
+internal fun TextView.footnoteMarkerNear(x: Float, y: Float): FootnoteJumpSpan? {
+    val layout = layout ?: return null
+    return (text as? Spanned)?.footnoteSpanNear(
+        layout,
+        x - totalPaddingLeft + scrollX,
+        y - totalPaddingTop + scrollY,
+        reachPx = FOOTNOTE_TAP_REACH_DP * resources.displayMetrics.density,
+    )
 }
 
 /** Any [ClickableSpan] painted directly under [x] on [line] — a link as much as a footnote marker. */

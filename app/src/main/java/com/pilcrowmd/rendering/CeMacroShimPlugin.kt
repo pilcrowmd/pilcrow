@@ -10,6 +10,8 @@ import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Node
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Applies [CeMacroShim] to every math node's latex payload in `beforeRender`, so JLaTeXMath
@@ -24,7 +26,7 @@ import org.commonmark.node.Node
  * markdown source and node offsets are never touched (the latex payload is render-only state).
  * Both shims return the same reference for payloads they do not touch and never emit what they
  * rewrite (`\ce{`, `\tag`), so repeat renders of a retained node tree (recycler rebinds) are no-ops.
- * Search reads a payload only to find the formula's place in the raw markdown, and allows for the rewrite.
+ * Whoever needs the formula as written in the note gets it from [readerFormulaSource].
  */
 class CeMacroShimPlugin : AbstractMarkwonPlugin() {
 
@@ -32,19 +34,34 @@ class CeMacroShimPlugin : AbstractMarkwonPlugin() {
         node.accept(object : AbstractVisitor() {
             override fun visit(customNode: CustomNode) {
                 if (customNode is JLatexMathNode) {
-                    customNode.latex(rewrite(customNode.latex()))
+                    customNode.latex(rewrite(customNode, customNode.latex()))
                 }
                 visitChildren(customNode)
             }
 
             override fun visit(customBlock: CustomBlock) {
                 if (customBlock is JLatexMathBlock) {
-                    customBlock.latex(rewrite(customBlock.latex()))
+                    customBlock.latex(rewrite(customBlock, customBlock.latex()))
                 }
                 visitChildren(customBlock)
             }
         })
     }
 
-    private fun rewrite(latex: String): String = EquationTagShim.translate(CeMacroShim.translate(latex))
+    private fun rewrite(formula: Node, latex: String): String {
+        val rewritten = drawnLatex(latex)
+        if (rewritten !== latex) written.putIfAbsent(formula, latex)
+        return rewritten
+    }
+
+    internal companion object {
+        /** M-163: the source of each formula rewritten here, for a copy. Weak: gone with its tree. */
+        private val written: MutableMap<Node, String> = Collections.synchronizedMap(WeakHashMap())
+
+        /** What the user wrote for [formula], or null when it was not rewritten and the node still has it. */
+        fun sourceOf(formula: Node): String? = written[formula]
+    }
 }
+
+/** The formula JLaTeXMath is given for [latex], as written in the note. */
+internal fun drawnLatex(latex: String): String = EquationTagShim.translate(CeMacroShim.translate(latex))

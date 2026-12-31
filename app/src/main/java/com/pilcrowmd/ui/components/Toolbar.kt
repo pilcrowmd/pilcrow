@@ -105,7 +105,7 @@ fun PilcrowToolbar(
     // place on the device yet). True: the open file is in Favorites.
     starred: Boolean? = null,
     onToggleStar: () -> Unit = {},
-    // S8-A144 T11: the Files button at the start of the bar, a tablet in portrait only. Null: no button.
+    // S8-A144 T11: the Files button at the start of the bar, a tablet only. Null: no button.
     // [panelShown] is whether the panel is beside the document now; the button then hides it.
     panelShown: Boolean = false,
     onTogglePanel: (() -> Unit)? = null,

@@ -5,6 +5,7 @@ package com.pilcrowmd.repository
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -27,9 +28,6 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 
 private const val PREFIX_CHUNK = 64 * 1024
 
@@ -312,26 +310,29 @@ class LocalFileRepository(
      * A `DocumentsProvider` answers a query for a document that is gone with no cursor (it catches its
      * own FileNotFoundException and returns null) or, for some providers, an empty one: both read as
      * [FileCheck.Missing], as does an IllegalArgumentException for a note of a folder whose top still
-     * answers (S8-A173, #55). A refused query (lost grant, SecurityException) or any other failure, of
-     * any exception type, is
-     * [FileCheck.Unknown]: the lost-grant state has its own "needs reopening" text.
+     * answers (S8-A173, #55) or is gone as well (S8-A212). A refused query (lost grant, SecurityException)
+     * or any other failure, of any exception type, is [FileCheck.Unknown]: the lost-grant state has its own
+     * "needs reopening" text.
+     *
+     * S8-A197: also missing is a Downloads path that is empty now ([saysNoFile]), and a note its provider
+     * says is no longer in the folder it was opened from ([NOT_IN_FOLDER]) while that folder still answers:
+     * a cloud file moved out of it or deleted.
      */
     @Suppress("TooGenericExceptionCaught") // any provider failure is Unknown, by contract
     override suspend fun checkFile(uri: Uri): FileCheck = withContext(Dispatchers.IO) {
         try {
             val cursor = contentResolver.query(
                 uri,
-                arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                ),
                 null,
                 null,
                 null,
             ) ?: return@withContext FileCheck.Missing
-            cursor.use {
-                if (!it.moveToFirst()) return@withContext FileCheck.Missing
-                val idx = it.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                val modified = if (idx >= 0 && !it.isNull(idx)) it.getLong(idx).takeIf { ms -> ms > 0 } else null
-                FileCheck.Present(modified)
-            }
+            cursor.use { if (it.moveToFirst()) it.checkOf(uri) else FileCheck.Missing }
         } catch (e: CancellationException) {
             throw e // a newer check replaced this one; never swallow the cancel
         } catch (_: FileNotFoundException) {
@@ -339,9 +340,12 @@ class LocalFileRepository(
         } catch (_: IllegalArgumentException) {
             // S8-A173 (#55): a document gone from a folder the app holds a grant on is reported so by
             // ExternalStorageProvider ("Failed to determine if … is child of …", around its own
-            // FileNotFoundException). Missing only when the folder itself still answers, so a provider
-            // that cannot answer at all stays Unknown.
-            if (folderAnswers(uri)) FileCheck.Missing else FileCheck.Unknown
+            // FileNotFoundException). Missing when the folder itself still answers, or (S8-A212) is gone too:
+            // renamed, moved or deleted. A provider that cannot answer at all stays Unknown.
+            if (folderCheck(uri) == FileCheck.Unknown) FileCheck.Unknown else FileCheck.Missing
+        } catch (e: SecurityException) {
+            val notInFolder = e.message?.contains(NOT_IN_FOLDER) == true && folderCheck(uri) is FileCheck.Present
+            if (notInFolder) FileCheck.Missing else FileCheck.Unknown
         } catch (_: Exception) {
             // A provider can throw anything across Binder (UnsupportedOperationException, SQLiteException,
             // IllegalStateException...). This runs on every resume, so it must never crash: Unknown.
@@ -349,21 +353,35 @@ class LocalFileRepository(
         }
     }
 
-    /** Whether the top of the folder tree [uri] sits in answers a query with a row; false for any other URI. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // no answer of any kind is "no"
-    private fun folderAnswers(uri: Uri): Boolean = try {
+    /** What the row this cursor is on says about [uri]. */
+    private fun Cursor.checkOf(uri: Uri): FileCheck {
+        fun column(name: String) = getColumnIndex(name).takeIf { it >= 0 && !isNull(it) }
+        val modified = column(DocumentsContract.Document.COLUMN_LAST_MODIFIED)?.let(::getLong)?.takeIf { it > 0 }
+        val size = column(DocumentsContract.Document.COLUMN_SIZE)?.let(::getLong)
+        if (saysNoFile(uri, modified, size)) return FileCheck.Missing
+        val name = column(DocumentsContract.Document.COLUMN_DISPLAY_NAME)?.let(::getString)
+        return FileCheck.Present(modified, name?.takeIf(String::isNotBlank))
+    }
+
+    /**
+     * The top of the folder tree [uri] sits in: there, gone (no cursor or no row, as in [checkFile]), or
+     * Unknown when the provider cannot say or [uri] is in no tree.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // no answer of any kind is Unknown
+    private fun folderCheck(uri: Uri): FileCheck = try {
         val root = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
-        contentResolver.query(
+        val answered = contentResolver.query(
             root,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
             null,
             null,
             null,
         )?.use { it.moveToFirst() } == true
+        if (answered) FileCheck.Present(null, null) else FileCheck.Missing
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        false
+        FileCheck.Unknown
     }
 
     override fun hasPersistedPermission(uri: Uri): Boolean =
@@ -470,21 +488,6 @@ class LocalFileRepository(
     }
 
     /**
-     * Decode [bytes] as UTF-8 STRICTLY, so an invalid sequence is detected instead of silently
-     * becoming U+FFFD (NEW-12). Valid UTF-8 — a UTF-8 BOM included, which decodes to U+FEFF — encodes
-     * back to exactly the same bytes, so it is safe to save. Anything else is still shown, decoded
-     * leniently as before, but reported as not UTF-8 so the ViewModel refuses to save over it.
-     */
-    private fun decodeUtf8(bytes: ByteArray): FileText = try {
-        val strict = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        FileText(strict.decode(ByteBuffer.wrap(bytes)).toString(), isUtf8 = true)
-    } catch (_: CharacterCodingException) {
-        FileText(bytes.toString(Charsets.UTF_8), isUtf8 = false)
-    }
-
-    /**
      * A pending slot another app's change kept from being applied (G5) stays pending when this save
      * succeeds: its text is not what this save writes, and only the user may let it go.
      */
@@ -588,6 +591,9 @@ class LocalFileRepository(
     }
 
     private companion object {
+        /** What Android's DocumentsProvider says of a document outside the folder it was asked for through. */
+        const val NOT_IN_FOLDER = "is not a descendant of"
+
         /** fsync(2)'s answers for a descriptor that has nothing to sync, not for a failed write. */
         val CANNOT_SYNC = setOf(OsConstants.EINVAL, OsConstants.ENOSYS, OsConstants.EOPNOTSUPP)
     }

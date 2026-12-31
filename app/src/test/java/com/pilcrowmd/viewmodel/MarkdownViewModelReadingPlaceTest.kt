@@ -17,11 +17,11 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,7 +66,7 @@ class MarkdownViewModelReadingPlaceTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private inner class RecordingStorage : StorageManager by real {

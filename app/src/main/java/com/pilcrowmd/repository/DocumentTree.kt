@@ -53,6 +53,18 @@ interface DocumentTree {
      */
     fun childrenOrNull(treeUri: Uri, folderId: String, waitWhileLoading: Boolean = false): List<TreeChild>?
 
+    /**
+     * S8-A212: the folder's entries if the provider has them all now. Null, with no waiting, while it is still
+     * loading them: it tells of the rest itself ([watch]).
+     */
+    fun childrenIfComplete(treeUri: Uri, folderId: String): List<TreeChild>? = childrenOrNull(treeUri, folderId)
+
+    /**
+     * S8-A213: as [childrenOrNull] with no waiting, but without dates and sizes, for looking a name up. The
+     * provider reads those from every file: 1,000 files took 1.8 s without them and 3.4 s with (Android 11).
+     */
+    fun childNamesOrNull(treeUri: Uri, folderId: String): List<TreeChild>? = childrenOrNull(treeUri, folderId)
+
     fun documentUri(treeUri: Uri, documentId: String): Uri
 
     /** The name and size of any openable [uri], or null when it has no readable name. */
@@ -82,6 +94,9 @@ interface DocumentTree {
      * listing stays open until then. A provider that cannot be watched gives a handle that does nothing.
      */
     fun watch(treeUri: Uri, folderId: String, onChange: () -> Unit): AutoCloseable
+
+    /** S8-A197: the file or folder [documentUri] names now; null when there is none, or no answer. */
+    fun documentAt(documentUri: Uri): TreeChild? = null
 
     /** One document's date and size, in one query (M4); null when the provider does not answer. */
     fun documentStats(documentUri: Uri): DocumentStats?
@@ -185,7 +200,7 @@ class ProviderDocumentTree(
         while (loading) {
             val cursor = resolver.query(uri, childProjection, null, null, null) ?: return null
             cursor.use {
-                loading = waitsLeft > 0 && it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
+                loading = waitsLeft > 0 && it.isLoading()
                 if (loading) {
                     it.awaitChange(loadingWaitMs)
                     waitsLeft--
@@ -195,6 +210,17 @@ class ProviderDocumentTree(
             }
         }
         return children
+    }
+
+    override fun childrenIfComplete(treeUri: Uri, folderId: String): List<TreeChild>? {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
+        val cursor = resolver.query(uri, childProjection, null, null, null) ?: return null
+        return cursor.use { if (it.isLoading()) null else it.toChildren() }
+    }
+
+    override fun childNamesOrNull(treeUri: Uri, folderId: String): List<TreeChild>? {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
+        return resolver.query(uri, nameProjection, null, null, null)?.use { it.toChildren() }
     }
 
     override fun documentUri(treeUri: Uri, documentId: String): Uri =
@@ -232,6 +258,14 @@ class ProviderDocumentTree(
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // a provider fails in several ways
     override fun providerLabel(authority: String): String? = try {
         packageManager.resolveContentProvider(authority, 0)?.loadLabel(packageManager)?.toString()
+    } catch (e: Exception) {
+        null
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // a provider fails in several ways: no document
+    override fun documentAt(documentUri: Uri): TreeChild? = try {
+        resolver.query(documentUri, childProjection, null, null, null)?.use { it.toChildren() }?.firstOrNull()
+            ?.takeUnless { saysNoFile(documentUri, it.lastModified, it.size) }
     } catch (e: Exception) {
         null
     }
@@ -295,17 +329,33 @@ class ProviderDocumentTree(
     }
 }
 
+/**
+ * S8-A197 (F-3 of S8-A193): Downloads answers for a file it knows by its path (`raw:` IDs) with a row of no
+ * date and size 0 once that path is empty, as java.io.File does. A real file there has a date, an empty one
+ * too. Only those IDs: another provider may state no dates at all.
+ */
+internal fun saysNoFile(uri: Uri, lastModified: Long?, size: Long?): Boolean =
+    uri.authority == DocumentFolders.DOWNLOADS &&
+        runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.startsWith("raw:") == true &&
+        (lastModified ?: 0L) == 0L &&
+        (size ?: 0L) == 0L
+
 private fun Cursor.longOrNull(column: Int): Long? = if (column < 0 || isNull(column)) null else getLong(column)
 
-private val childProjection = arrayOf(
+private val nameProjection = arrayOf(
     DocumentsContract.Document.COLUMN_DOCUMENT_ID,
     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
     DocumentsContract.Document.COLUMN_MIME_TYPE,
+)
+
+private val childProjection = nameProjection + arrayOf(
     DocumentsContract.Document.COLUMN_LAST_MODIFIED,
     DocumentsContract.Document.COLUMN_SIZE,
 )
 
-/** The rows of a cursor queried with [childProjection]. */
+private fun Cursor.isLoading(): Boolean = extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
+
+/** The rows of a cursor queried with [childProjection] or [nameProjection]. */
 private fun Cursor.toChildren(): List<TreeChild> {
     val modified = getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
     val size = getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)

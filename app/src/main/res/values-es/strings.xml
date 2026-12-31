@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">Error al exportar</string>
     <string name="main_banner_not_utf8">Este archivo no es UTF-8, así que guardarlo lo cambiaría.\nToca para guardar una copia…</string>
     <string name="main_banner_transient">Solo lectura: abierto desde otra app.\nToca para permitir la edición o guardar una copia…</string>
+    <string name="main_banner_saved_copy">Copia guardada, %1$s. El original puede ser más reciente.</string>
     <string name="main_banner_changed">Este archivo se acaba de modificar fuera de PilcrowMD. Toca para recargar.</string>
     <string name="main_banner_changed_edits">Este archivo se acaba de modificar fuera de PilcrowMD.</string>
     <string name="main_action_reload">Recargar</string>
@@ -63,8 +64,8 @@
     <string name="main_view_as_markdown">Ver como Markdown</string>
     <string name="main_view_as_plain_text">Ver como texto sin formato</string>
     <string name="main_draft_title">Cambios sin guardar en %1$s</string>
-    <string name="main_draft_text">PilcrowMD conservó una copia de lo que escribiste a las %1$s. Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.</string>
-    <string name="main_draft_text_file_changed">Este archivo cambió después de hacer estos cambios a las %1$s. Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.</string>
+    <string name="main_draft_text">PilcrowMD conservó una copia de lo que escribiste (%1$s). Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.</string>
+    <string name="main_draft_text_file_changed">Este archivo cambió después de hacer estos cambios (%1$s). Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.</string>
     <string name="main_draft_restore">Restaurar</string>
     <string name="main_recover_title">Recuperar archivos sin guardar</string>
     <string name="main_recover_text">No se pudieron guardar estos archivos en su ubicación original. Guarda una copia de cada uno si quieres conservarlo, o descártalo.</string>
@@ -225,7 +226,7 @@
     <string name="settings_credit_prism4j">Prism4j: resaltado de sintaxis (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor: editor de código (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath: renderizado de fórmulas (GPL con classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (basada en Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">Licencias de código abierto</string>
     <string name="licenses_title">Licencias de código abierto</string>
     <string name="licenses_pane_title">Licencias de código abierto</string>
@@ -244,6 +245,9 @@
     <string name="render_code_copy">Copiar</string>
     <string name="render_code_copied">Copiado</string>
     <string name="render_code_too_large_to_copy">Demasiado grande para copiar</string>
+    <string name="selection_share">Compartir</string>
+    <string name="selection_copy_paragraph">Copiar párrafo</string>
+    <string name="selection_copy_note">Copiar toda la nota</string>
     <string name="render_code_block_failed">[no se pudo renderizar el bloque de código]</string>
     <string name="render_latex_failed">[no se pudo renderizar el bloque de LaTeX]</string>
     <string name="render_table_failed">[no se pudo renderizar la tabla]</string>
@@ -338,6 +342,12 @@
     <string name="settings_start_tab">Pestaña inicial</string>
     <string name="settings_confirm_exit">Confirmar antes de salir</string>
     <string name="settings_confirm_exit_summary">En la pantalla de inicio, pulsa Atrás dos veces para salir de la app</string>
+    <string name="settings_keep_copies">Guardar copias de las notas de otras apps</string>
+    <string name="settings_keep_copies_summary">Para volver a abrirlas desde Recientes. Las copias se quedan en este dispositivo y no se incluyen en la copia de seguridad del teléfono.</string>
+    <string name="settings_delete_copies_title">¿Eliminar las copias guardadas?</string>
+    <string name="settings_delete_copies_confirm">Eliminar</string>
+    <string name="recent_lost_note">PilcrowMD ya no tiene acceso a este archivo, a menudo porque otra app lo compartió solo una vez.</string>
+    <string name="recent_saved_copy">Copia guardada</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">Favoritos</string>
@@ -352,8 +362,11 @@
     <string name="file_panel_add_favorite">Añadir a Favoritos</string>
     <string name="file_panel_remove_recent_title">¿Quitar %1$s de Recientes?</string>
     <string name="file_panel_remove_note">Solo se quita de la lista. El archivo sigue en tu dispositivo.</string>
+    <string name="file_panel_remove_copy_note">Se quita de la lista y se elimina la copia guardada. El original queda intacto.</string>
+    <string name="file_panel_remove_lost_note">Solo se quita de la lista. No se elimina ningún archivo.</string>
     <string name="file_panel_cancel">Cancelar</string>
     <string name="file_panel_file_missing">No se encuentra este archivo</string>
+    <string name="file_panel_on_date">el %1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · editado %2$s</string>
     <string name="file_panel_favorite_line">Editado %1$s</string>
     <string name="file_panel_favorite_added">Añadido %1$s</string>

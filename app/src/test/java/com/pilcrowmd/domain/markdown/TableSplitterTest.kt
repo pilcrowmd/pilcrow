@@ -10,9 +10,7 @@ import org.commonmark.ext.gfm.tables.TableBody
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TablesExtension
-import org.commonmark.node.BlockQuote
 import org.commonmark.node.Document
-import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
@@ -181,28 +179,14 @@ class TableSplitterTest {
     }
 
     @Test
-    fun `a table inside a block quote is not cut, it is not top-level`() {
+    fun `a table inside a block quote is cut like a top-level one`() {
+        // S8-A208: it is lifted out of the quote first, as one in a list item is (NestedTableRenderingTest).
         val big = table(TableSplitter.PIECE_ROWS * 2)
-        val inQuote = big.lines().joinToString("\n") { "> $it" }
-        // S8-A173: a table in a list item is lifted out of the list first, so it is top-level and cut
-        // like one (NestedTableRenderingTest); only the quote keeps its table whole.
-
-        inQuote.let { md ->
-            val document = parser.parseDocument(md)!!
-            // S8-A106/A107: a list item or quote over the block budget is cut between its children, so
-            // the list may be two list pieces; a table has no clean cut inside a container, so it stays
-            // one whole table in one piece, never a TablePiece.
-            assertTrue(
-                "only the quote or list pieces at the top",
-                blocksOf(document).all { it is BlockQuote || it is ListBlock },
-            )
-            if (md === inQuote) assertEquals("one top-level block", 1, blocksOf(document).size)
-            assertFalse("nothing was cut anywhere", containsPiece(document))
-        }
+        val document = parser.parseDocument(big.prependIndent("> "))!!
+        val pieces = blocksOf(document).map { it as TablePiece }
+        assertEquals(listOf(0, 1), pieces.map { it.index })
+        assertTrue("each still in its quote", pieces.all { it.place().levels.single().isQuote })
     }
-
-    private fun containsPiece(node: Node): Boolean =
-        node is TablePiece || generateSequence(node.firstChild) { it.next }.any { containsPiece(it) }
 
     @Test
     fun `the pass is skipped when asked, as the PDF asks`() {

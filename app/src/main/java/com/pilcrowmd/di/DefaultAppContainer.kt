@@ -21,6 +21,7 @@ import com.pilcrowmd.repository.AssetEmojiTable
 import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FolderAccessRepository
+import com.pilcrowmd.repository.KeptFiles
 import com.pilcrowmd.repository.LocalDraftRepository
 import com.pilcrowmd.repository.LocalFileRepository
 import com.pilcrowmd.repository.LocalFolderAccessRepository
@@ -30,6 +31,9 @@ import com.pilcrowmd.repository.NoteLinkRepository
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.repository.ProviderDocumentTree
 import com.pilcrowmd.repository.SaveReportingFileRepository
+import com.pilcrowmd.repository.SavedCopies
+import com.pilcrowmd.repository.SavedCopyFileRepository
+import com.pilcrowmd.repository.SavedCopyFiles
 import com.pilcrowmd.storage.AppCompatLanguageStore
 import com.pilcrowmd.storage.AppLanguageStore
 import com.pilcrowmd.storage.FavoritesStore
@@ -59,7 +63,7 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
      * File repository: ContentResolver-based file I/O for single-URI (v1).
      * Built from applicationContext, safe for retained ViewModels.
      */
-    override val fileRepository: FileRepository by lazy { saveReporting }
+    override val fileRepository: FileRepository by lazy { SavedCopyFileRepository(saveReporting, savedCopyFiles) }
 
     // M-162b (M4): the same repository, reporting each finished save; the save itself is unchanged.
     private val saveReporting by lazy {
@@ -72,6 +76,11 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
     override val draftRepository: DraftRepository by lazy {
         LocalDraftRepository(appContext.noBackupFilesDir)
     }
+
+    // noBackupFilesDir again: what other apps lent must not travel in a backup (S8-A210).
+    private val savedCopyFiles by lazy { SavedCopyFiles(appContext.noBackupFilesDir) }
+    override val savedCopies: SavedCopies by lazy { SavedCopies(savedCopyFiles, storageManager, fileRepository) }
+
     override val savedDocuments: Flow<Uri> get() = saveReporting.savedDocuments
     override val saveStarts: Flow<Uri> get() = saveReporting.saveStarts
 
@@ -124,7 +133,7 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
 
     /** M-162b: the notes folders, over the same folder grants as [folderAccessRepository]. */
     override val notesFolderRepository: NotesFolderRepository by lazy {
-        LocalNotesFolderRepository(documentTree, notesFolderStore, appContext.resources, favoritesStore)
+        LocalNotesFolderRepository(documentTree, notesFolderStore, appContext.resources, favoritesStore, keptFiles)
     }
 
     /** M-160: links between notes, over the notes folders and the same folder grants. */
@@ -138,6 +147,10 @@ class DefaultAppContainer(private val appContext: Context) : AppContainer {
 
     override val favoritesStore: FavoritesStore by lazy {
         LocalFavoritesStore(appContext)
+    }
+
+    override val keptFiles: KeptFiles by lazy {
+        KeptFiles(favoritesStore, storageManager, fileRepository, draftRepository, fileAliases)
     }
 
     override val fileAliases: FileAliases by lazy {

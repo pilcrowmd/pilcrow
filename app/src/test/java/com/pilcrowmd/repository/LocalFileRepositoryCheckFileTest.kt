@@ -111,10 +111,17 @@ class LocalFileRepositoryCheckFileTest {
         assertEquals(FileCheck.Unknown, checkNote())
         topAnswers { throw SecurityException("grant gone") }
         assertEquals(FileCheck.Unknown, checkNote())
+    }
+
+    // What a provider answers for a folder that was renamed, moved or deleted. It has just rejected the note,
+    // so it is alive, and "no cursor" is its FileNotFoundException, as for a single file.
+    @Test
+    fun `S8-A212 - a note whose whole folder is gone is missing`() {
+        noteGone()
         topAnswers { null }
-        assertEquals(FileCheck.Unknown, checkNote())
+        assertEquals(FileCheck.Missing, checkNote())
         topAnswers { MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID)) }
-        assertEquals(FileCheck.Unknown, checkNote())
+        assertEquals(FileCheck.Missing, checkNote())
     }
 
     @Test
@@ -143,7 +150,46 @@ class LocalFileRepositoryCheckFileTest {
         assertEquals(FileCheck.Unknown, runBlocking { repo.checkFile(picked) })
     }
 
+    // S8-A197 (#58)
+
+    private fun rowOf(modified: Long?, size: Long?, name: String?) = MatrixCursor(
+        arrayOf(Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SIZE, Document.COLUMN_DISPLAY_NAME),
+    ).apply { addRow(arrayOf<Any?>(modified, size, name)) }
+
+    private fun checkRow(asked: Uri, modified: Long?, size: Long?): FileCheck {
+        every { resolver.query(asked, any(), null, null, null) } answers { rowOf(modified, size, "n.md") }
+        return runBlocking { repo.checkFile(asked) }
+    }
+
+    private val rawDownload = DocumentsContract.buildDocumentUri(DOWNLOADS, "raw:/storage/emulated/0/Download/n.md")
+
+    @Test
+    fun `S8-A197 - a Downloads path that answers with no date and size 0 is missing`() {
+        assertEquals(FileCheck.Missing, checkRow(rawDownload, null, 0L))
+        assertEquals(FileCheck.Missing, checkRow(rawDownload, 0L, 0L))
+    }
+
+    @Test
+    fun `S8-A197 - a real empty file is there, and so is one without a date elsewhere`() {
+        assertEquals(FileCheck.Present(9L, "n.md"), checkRow(rawDownload, 9L, 0L))
+        assertEquals(FileCheck.Present(null, "n.md"), checkRow(rawDownload, null, 5L))
+        val indexed = DocumentsContract.buildDocumentUri(DOWNLOADS, "msf:12")
+        assertEquals(FileCheck.Present(null, "n.md"), checkRow(indexed, null, 0L))
+        assertEquals(FileCheck.Present(null, "n.md"), checkRow(note, null, 0L))
+    }
+
+    @Test
+    fun `S8-A197 - a note its provider says is no longer in the folder is missing while the folder answers`() {
+        every { resolver.query(note, any(), null, null, null) } throws
+            SecurityException("Document f2 is not a descendant of f1")
+        topAnswers { MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID)).apply { addRow(arrayOf("x")) } }
+        assertEquals(FileCheck.Missing, checkNote())
+        topAnswers { throw IllegalStateException("offline") }
+        assertEquals(FileCheck.Unknown, checkNote())
+    }
+
     private companion object {
+        const val DOWNLOADS = "com.android.providers.downloads.documents"
         const val STORAGE = "com.android.externalstorage.documents"
     }
 }

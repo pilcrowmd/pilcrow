@@ -18,6 +18,7 @@ import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.repository.LocalFileRepository
 import com.pilcrowmd.repository.SaveFaultRig
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.testing.withRealSize
 import com.pilcrowmd.ui.components.AccessibleCodeEditor
 import com.pilcrowmd.ui.components.PilcrowCodeEditor
@@ -26,7 +27,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -95,7 +95,7 @@ class MarkdownViewModelAccessibilitySetTextSaveTest {
     @After
     fun tearDown() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     /** A ViewModel over the REAL repository; the resolver underneath serves [SaveFaultRig]'s real files. */

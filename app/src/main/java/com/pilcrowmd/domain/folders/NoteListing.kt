@@ -53,6 +53,17 @@ object NoteListing {
     fun isHidden(name: String): Boolean = name.startsWith(".")
 
     /**
+     * S8-A212: whether the list looks different when a folder that answered [before] now answers [now]:
+     * a folder or note came, went, or has another name, date or size. A folder's own date counts: it tells
+     * of a file added to or gone from it, and so of another count in its row.
+     */
+    fun differs(before: List<ListedChild>?, now: List<ListedChild>): Boolean =
+        before == null || listable(before) != listable(now)
+
+    private fun listable(children: List<ListedChild>): Set<ListedChild> =
+        children.filterTo(HashSet()) { !isHidden(it.name) && (it.isFolder || isNote(it.name)) }
+
+    /**
      * Walks the folder [rootId] through [source]. Null when the root itself cannot be read, so the
      * caller can say so instead of showing an empty list (F4). A subfolder that cannot be read
      * counts as empty. [ensureActive] runs once per folder, so a cancelled listing stops early.

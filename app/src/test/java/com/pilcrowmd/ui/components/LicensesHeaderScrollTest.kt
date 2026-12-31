@@ -54,9 +54,14 @@ class LicensesHeaderScrollTest {
         composeRule.waitForIdle()
 
         composeRule.onNode(hasScrollAction()).assertHeightIsAtLeast(1.dp)
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Source Serif 4"))
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(FIRST_ROW))
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Source Serif 4").assertIsDisplayed()
+        composeRule.onNodeWithText(FIRST_ROW).assertIsDisplayed()
+    }
+
+    private companion object {
+        /** S8-A194 (F-11): the reading font under the name it ships with, as in the About credit. */
+        const val FIRST_ROW = "Pilcrow Serif (based on Source Serif 4)"
     }
 }

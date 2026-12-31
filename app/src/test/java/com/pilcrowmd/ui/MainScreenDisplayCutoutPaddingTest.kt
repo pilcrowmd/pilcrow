@@ -13,16 +13,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.BuildConfig
-import com.pilcrowmd.MainActivity
 import com.pilcrowmd.PilcrowApplication
 import com.pilcrowmd.di.AppContainer
 import com.pilcrowmd.di.DefaultAppContainer
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.MainActivityRule
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -30,7 +30,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 
 /**
@@ -53,6 +52,10 @@ class MainScreenDisplayCutoutPaddingTest {
     @get:Rule
     val composeRule = createEmptyComposeRule()
 
+    // Outside the Compose rule, so that it cleans up last.
+    @get:Rule(order = -2)
+    val mainActivity = MainActivityRule()
+
     private lateinit var storageScope: CoroutineScope
 
     @Before
@@ -72,11 +75,11 @@ class MainScreenDisplayCutoutPaddingTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     @Test
     fun theMainScreenColumnKeepsTheHomeScreenOutOfTheCutout() {
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val activity = mainActivity.build().setup().get()
         composeRule.waitForIdle()
         val before = leftEdgeOfHomeAnchor()
         assertTrue("control: with no cutout the title starts inside the band, at ${before}px", before < CUTOUT_PX)

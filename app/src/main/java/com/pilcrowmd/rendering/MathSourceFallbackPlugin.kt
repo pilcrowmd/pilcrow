@@ -3,11 +3,15 @@
 
 package com.pilcrowmd.rendering
 
+import android.text.Spanned
 import android.util.Log
 import android.util.LruCache
+import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import io.noties.markwon.MarkwonPlugin
 import io.noties.markwon.MarkwonVisitor
+import io.noties.markwon.ext.latex.BlockMathSpan
+import io.noties.markwon.ext.latex.FormulaSpan
 import io.noties.markwon.ext.latex.InlineMathBaselineSpan
 import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import io.noties.markwon.ext.latex.JLatexMathBlock
@@ -32,8 +36,22 @@ import ru.noties.jlatexmath.JLatexMathAndroid
  * through the plugin's own visitor and renders exactly as before. The text is the plugin's own
  * placeholder (newlines become spaces, trimmed), so what the reader sees is unchanged except that it
  * now wraps. [MathSourceSpan] marks it, so search skips it as it skips a rendered formula.
+ *
+ * With [room], a formula seen before keeps its place in the text while it is drawn again (S8-A201), in the
+ * reader's own text view only: a table's cells draw theirs at once. The PDF passes none.
  */
-internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : MarkwonPlugin by math {
+internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin, private val room: FormulaRoom? = null) :
+    MarkwonPlugin by math {
+
+    override fun beforeSetText(textView: TextView, markdown: Spanned) {
+        if (room != null && textView is PictureTextView) {
+            markdown.getSpans(0, markdown.length, FormulaSpan::class.java).forEach { it.held.room = room }
+            // As for pictures (MarkdownImagesPlugin): a view that is used again lays the text out at once.
+            val width = textView.layout?.width ?: 0
+            markdown.formulas().forEach { it.fitTo(width, textView.textSize) }
+        }
+        math.beforeSetText(textView, markdown)
+    }
 
     override fun configureVisitor(builder: MarkwonVisitor.Builder) {
         math.configureVisitor(
@@ -64,26 +82,28 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
         MarkwonVisitor.NodeVisitor<N> { visitor, node ->
             val latex = (node as? JLatexMathBlock)?.latex() ?: (node as? JLatexMathNode)?.latex()
             if (latex == null || parses(latex)) {
-                rendered.visit(if (node is JLatexMathNode) onBaseline(visitor) else visitor, node)
+                rendered.visit(withOurSpan(visitor), node)
             } else {
                 appendSource(visitor, node, latex)
             }
         }
 
-    /** S8-A42: the plugin's inline span is swapped for one that aligns the formula's baseline. */
-    private fun onBaseline(visitor: MarkwonVisitor): MarkwonVisitor = object : MarkwonVisitor by visitor {
+    /**
+     * S8-A42: the plugin's inline span is swapped for one that aligns the formula's baseline. S8-A201: and its
+     * block span for one that can keep the formula's place.
+     */
+    private fun withOurSpan(visitor: MarkwonVisitor): MarkwonVisitor = object : MarkwonVisitor by visitor {
         override fun setSpans(start: Int, spans: Any?) {
             // The library's block span is a plain JLatexAsyncDrawableSpan; its inline one is a package-private
             // subclass that cannot be named here, so "a subclass" is how an inline span is told from a block one.
-            val inline = spans as? JLatexAsyncDrawableSpan
-            if (inline == null || inline.javaClass == JLatexAsyncDrawableSpan::class.java) {
-                visitor.setSpans(start, spans)
-            } else {
-                visitor.setSpans(
-                    start,
-                    InlineMathBaselineSpan(visitor.configuration().theme(), inline),
-                )
+            val formula = spans as? JLatexAsyncDrawableSpan
+            val theme = visitor.configuration().theme()
+            val ours = when {
+                formula == null -> spans
+                formula.javaClass != JLatexAsyncDrawableSpan::class.java -> InlineMathBaselineSpan(theme, formula)
+                else -> BlockMathSpan(theme, formula)
             }
+            visitor.setSpans(start, ours)
         }
     }
 
@@ -106,7 +126,7 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
         if (parsed.get(latex) != null) return true
         onParse?.invoke(latex)
         return try {
-            TeXFormula(latex)
+            MathLibraryLock.use { TeXFormula(latex) }
             parsed.put(latex, Unit)
             true
         } catch (e: Exception) {
@@ -165,7 +185,7 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
         internal fun warmUp() {
             if (!libraryReady()) return
             try {
-                TeXFormula(WARM_UP_FORMULA)
+                MathLibraryLock.use { TeXFormula(WARM_UP_FORMULA) }
             } catch (e: Exception) {
                 Log.w("JLatexMath", "warm-up failed (acceptable): ${e.message}")
             } catch (e: LinkageError) {
@@ -187,7 +207,7 @@ internal class MathSourceFallbackPlugin(private val math: JLatexMathPlugin) : Ma
         // IOException from close() is caught too: it is not checked in Kotlin and would otherwise
         // reach the bind on the main thread (Safeguard 3). Not ready leaves the formula to the plugin.
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
-        private fun libraryReady(): Boolean {
+        internal fun libraryReady(): Boolean {
             if (!initialised) {
                 initialised = try {
                     JLatexMathAndroid.getResourceAsStream(PROBE_ASSET).close()

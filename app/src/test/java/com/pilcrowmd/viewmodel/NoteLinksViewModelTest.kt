@@ -3,10 +3,13 @@
 
 package com.pilcrowmd.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import android.view.View
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.di.AppInfo
 import com.pilcrowmd.domain.markdown.ReaderModel
@@ -22,9 +25,11 @@ import com.pilcrowmd.repository.NotesTreeFixture.ROOT
 import com.pilcrowmd.repository.NotesTreeFixture.inNotes
 import com.pilcrowmd.repository.NotesTreeFixture.notesTree
 import com.pilcrowmd.repository.NotesTreeFixture.plain
+import com.pilcrowmd.repository.TreeChild
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.ui.screen.BackIntent
 import com.pilcrowmd.ui.screen.BackNavState
 import com.pilcrowmd.ui.screen.dropFailedLinkOpens
@@ -50,6 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
@@ -80,10 +86,12 @@ class NoteLinksViewModelTest {
     // Index opened from Recents (a plain document URI, case 25); plan as a followed link opens it.
     private val index = plain("$ROOT/index.md")
     private val plan = inNotes("$PROJECTS/plan.md")
+    private val page = inNotes("$ROOT/example.com/page.md")
     private val two = inNotes("$ROOT/Note 2.md")
     private val contents = mapOf(
         index to "# Index\n\nSee [plan](projects/plan.md).\n",
         plan to "# Plan\n\n## Goals\n",
+        page to "# Page\n",
         two to "# Two\n\nSee [itself](Note 2.md).\n",
     )
 
@@ -100,8 +108,10 @@ class NoteLinksViewModelTest {
     @After
     fun tearDown() {
         collectScope.cancel()
+        // Before the wait, which runs the main queue: a reader still at work there would ask for the gated thread.
+        readers.forEach { it.viewModelScope.cancel() }
+        storageScope.cancelAndWait()
         gated.shutdown()
-        storageScope.cancel()
     }
 
     private val unreadable = java.util.concurrent.CopyOnWriteArraySet<Uri>()
@@ -140,6 +150,7 @@ class NoteLinksViewModelTest {
     }
 
     private val gated = GatedDispatcher()
+    private val readers = mutableListOf<MarkdownViewModel>()
 
     private fun reader(
         prepare: ((ParseMarkdownHeadingsUseCase) -> PrepareReaderModelUseCase)? = null,
@@ -157,11 +168,11 @@ class NoteLinksViewModelTest {
             cpuDispatcher = gated.dispatcher,
             prepareReaderModel = prepare?.invoke(parseHeadings)
                 ?: PrepareReaderModelUseCase(parseHeadings::parseTree, parseHeadings),
-        )
+        ).also { readers += it }
     }
 
-    private fun links() = NoteLinksViewModel(
-        LocalNoteLinkRepository(NotesTreeFixture.Tree(), NotesTreeFixture.Folders(NotesTreeFixture.folder(notesTree))),
+    private fun links(tree: NotesTreeFixture.Tree = NotesTreeFixture.Tree()) = NoteLinksViewModel(
+        LocalNoteLinkRepository(tree, NotesTreeFixture.Folders(NotesTreeFixture.folder(notesTree))),
     )
 
     private fun <T> awaitValue(expected: T, message: String, actual: () -> T) {
@@ -174,31 +185,40 @@ class NoteLinksViewModelTest {
         assertEquals(message, expected, actual())
     }
 
+    private fun settle() = repeat(SETTLE_ROUNDS) {
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(10L)
+    }
+
     /** What the screen does: report each shown document, carry out each event. */
     private class Screen(
         val reader: MarkdownViewModel,
         val links: NoteLinksViewModel,
         scope: CoroutineScope,
-        val context: Context = ApplicationProvider.getApplicationContext(),
+        val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get(),
     ) {
         val messages = mutableListOf<String>()
+        private val view = View(activity)
         var events = 0
 
         init {
             scope.launch {
                 links.events.collect { event ->
                     events++
-                    handleNoteLinkEvent(event, reader, context, { _, _ -> true }) { messages += it }
+                    handleNoteLinkEvent(event, reader, view, { _, _ -> true }) { messages += it }
                 }
             }
             scope.launch { reader.currentDocument.collect { links.onDocumentShown(it?.uri, it?.content) } }
             scope.launch { forwardBareLinks(links, reader) }
             scope.launch { dropFailedLinkOpens(links, reader) }
         }
+
+        /** The address handed to the browser last, or null. */
+        fun openedInBrowser(): String? = shadowOf(activity).peekNextStartedActivity()?.dataString
     }
 
-    private fun screenWithIndexOpen(): Screen {
-        val screen = Screen(reader(), links(), collectScope)
+    private fun screenWithIndexOpen(tree: NotesTreeFixture.Tree = NotesTreeFixture.Tree()): Screen {
+        val screen = Screen(reader(), links(tree), collectScope)
         screen.reader.loadFile(index)
         awaitValue(index, "index.md shown") { screen.reader.currentDocument.value?.uri }
         awaitValue(true, "index.md is in the added folder") { screen.links.folder.value != null }
@@ -301,17 +321,165 @@ class NoteLinksViewModelTest {
     }
 
     @Test
-    fun web_addresses_and_pathless_links_are_not_taken() {
+    fun pathless_links_are_not_taken() {
         val screen = screenWithIndexOpen()
-        assertFalse(screen.links.follow(index, "www.example.com"))
         assertFalse(screen.links.follow(index, "?q=1"))
         assertTrue("control: a path is taken", screen.links.follow(index, "projects/plan.md"))
     }
 
     @Test
-    fun a_web_address_written_without_a_scheme_is_left_to_the_browser_and_note_names_still_follow() {
+    fun k9_a_web_address_without_a_scheme_opens_the_browser_when_the_folder_has_no_such_file() {
         val screen = screenWithIndexOpen()
-        assertFalse("example.com/page opens in the browser as before", screen.links.follow(index, "example.com/page"))
+        assertTrue(screen.links.follow(index, "example.com/page"))
+        awaitValue("https://example.com/page", "the browser opens") { screen.openedInBrowser() }
+        assertEquals("nothing else happened", 1, screen.events)
+        assertEquals(emptyList<String>(), screen.messages)
+    }
+
+    /** Notes/ with a folder named like a host, which holds page.md. */
+    private open class SiteTree : NotesTreeFixture.Tree() {
+        override fun childrenOrNull(treeUri: Uri, folderId: String, waitWhileLoading: Boolean) = when (folderId) {
+            ROOT -> children.getValue(ROOT) + TreeChild("$ROOT/example.com", "example.com", isFolder = true)
+            "$ROOT/example.com" -> listOf(TreeChild("$folderId/page.md", "page.md", isFolder = false))
+            else -> children[folderId]
+        }
+    }
+
+    @Test
+    fun k9_a_web_address_without_a_scheme_opens_the_note_the_folder_has() {
+        val screen = screenWithIndexOpen(SiteTree())
+        assertTrue(screen.links.follow(index, "example.com/page"))
+        awaitValue(page, "the user's own note opens") { screen.reader.currentDocument.value?.uri }
+        assertNull("not the browser", screen.openedInBrowser())
+    }
+
+    /** Holds every listing from [hold] to [release]: a cloud folder that does not answer. */
+    private class HeldTree : SiteTree() {
+        @Volatile private var held = false
+        private val gate = java.util.concurrent.CountDownLatch(1)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val answered = java.util.concurrent.atomic.AtomicInteger()
+
+        fun hold() {
+            held = true
+        }
+
+        fun release() = gate.countDown()
+
+        override fun childrenOrNull(treeUri: Uri, folderId: String, waitWhileLoading: Boolean): List<TreeChild>? {
+            if (held) {
+                asked.incrementAndGet()
+                gate.await()
+                answered.incrementAndGet()
+            }
+            return super.childrenOrNull(treeUri, folderId, waitWhileLoading)
+        }
+    }
+
+    /** index.md open, all its own lookups done, and the folder from now on not answering. */
+    private fun screenOnHeldFolder(tree: HeldTree): Screen {
+        val screen = screenWithIndexOpen(tree)
+        awaitValue(setOf("projects/plan.md"), "index.md's bare links") { screen.links.bareLinks.value.destinations }
+        tree.hold()
+        return screen
+    }
+
+    @Test
+    fun k9_a_folder_that_does_not_answer_holds_up_a_web_address_only_for_a_moment() {
+        val tree = HeldTree()
+        val screen = screenOnHeldFolder(tree)
+        try {
+            screen.links.follow(index, "example.com/page")
+            awaitValue(1, "the tap asks the folder") { tree.asked.get() }
+            val limit = NoteLinksViewModel.WEB_LOOKUP_LIMIT_MS
+            shadowOf(Looper.getMainLooper()).idleFor(limit - 100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals("still waiting for the folder", 0, screen.events)
+            shadowOf(Looper.getMainLooper()).idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            awaitValue("https://example.com/page", "then the browser") { screen.openedInBrowser() }
+        } finally {
+            tree.release()
+        }
+        awaitValue(2, "the folder answers late, with its subfolder") { tree.answered.get() }
+        settle()
+        assertEquals("the late answer does nothing", 1, screen.events)
+        assertEquals(index, screen.reader.currentDocument.value?.uri)
+    }
+
+    @Test
+    fun k9_only_the_last_tap_counts_while_the_folder_does_not_answer() {
+        val tree = HeldTree()
+        val screen = screenOnHeldFolder(tree)
+        try {
+            screen.links.follow(index, "example.org/first")
+            awaitValue(1, "the first tap asks the folder") { tree.asked.get() }
+            screen.links.follow(index, "example.org/second")
+            awaitValue(2, "so does the second") { tree.asked.get() }
+        } finally {
+            tree.release()
+        }
+        awaitValue("https://example.org/second", "the second opens") { screen.openedInBrowser() }
+        settle()
+        assertEquals("and only that one", 1, screen.events)
+    }
+
+    @Test
+    fun k9_a_link_opens_nothing_once_its_note_was_left_even_after_coming_back() {
+        val tree = HeldTree()
+        val screen = screenOnHeldFolder(tree)
+        try {
+            screen.links.follow(index, "example.org/page")
+            awaitValue(1, "the tap asks the folder") { tree.asked.get() }
+            screen.reader.loadFile(two)
+            awaitValue(two, "Note 2.md opened meanwhile") { screen.reader.currentDocument.value?.uri }
+            screen.reader.loadFile(index)
+            awaitValue(index, "and index.md again") { screen.reader.currentDocument.value?.uri }
+        } finally {
+            tree.release()
+        }
+        awaitValue(true, "the folder answers") { tree.answered.get() >= 1 && tree.answered.get() == tree.asked.get() }
+        settle()
+        assertEquals("nothing opens", 0, screen.events)
+        assertNull(screen.openedInBrowser())
+    }
+
+    @Test
+    fun k9_a_web_address_still_opens_after_the_app_lost_its_access_to_the_folder() {
+        var lost = false
+        val screen = screenWithIndexOpen(
+            object : SiteTree() {
+                override fun pathFromRoot(treeUri: Uri, documentId: String) =
+                    if (lost) throw SecurityException("no grant") else super.pathFromRoot(treeUri, documentId)
+            },
+        )
+        lost = true
+        screen.links.follow(index, "example.com/page")
+        awaitValue("https://example.com/page", "the browser opens") { screen.openedInBrowser() }
+    }
+
+    @Test
+    fun k9_outside_every_added_folder_nothing_is_looked_up() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val links = links(
+            object : NotesTreeFixture.Tree() {
+                override fun childrenOrNull(treeUri: Uri, folderId: String, waitWhileLoading: Boolean) =
+                    super.childrenOrNull(treeUri, folderId, waitWhileLoading).also { asked += folderId }
+            },
+        )
+        links.onDocumentShown(index, "")
+        awaitValue(true, "control: index.md is in the added folder") { links.folder.value != null }
+        val secret = plain("${NotesTreeFixture.OTHER}/secret.md")
+        links.onDocumentShown(secret, "")
+        settle() // the folder is worked out off the main thread, and "none" is also its first value
+        assertNull(links.folder.value)
+        for (link in listOf("example.com/page", "www.example.com", "plan.md")) {
+            assertFalse("$link keeps today's behaviour", links.follow(secret, link))
+        }
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    fun note_names_are_followed_and_a_missing_one_is_a_message() {
+        val screen = screenWithIndexOpen()
         assertTrue("a note with spaces", screen.links.follow(index, "Note 2.md"))
         assertTrue("a note in a folder", screen.links.follow(index, "projects/plan.md"))
         screen.links.follow(index, "No such note.md")

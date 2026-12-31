@@ -18,11 +18,11 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.commonmark.node.Node
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -76,7 +76,7 @@ class MarkdownViewModelStatisticsTest {
     fun tearDown() {
         // A count still blocked on its latch would hold a Default thread for the rest of the run.
         blocked?.release?.countDown()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private class FakeRepo(private val readContent: String) : FileRepository {

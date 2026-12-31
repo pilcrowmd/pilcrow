@@ -16,11 +16,11 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.RecentFile
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -64,7 +64,7 @@ class MarkdownViewModelRecentAccessTest {
     @After
     fun tearDown() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private inner class FakeRepo : FileRepository {

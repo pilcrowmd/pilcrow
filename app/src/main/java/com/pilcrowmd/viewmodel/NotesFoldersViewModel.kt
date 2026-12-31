@@ -27,8 +27,8 @@ import com.pilcrowmd.storage.NotesFolderStore
 import com.pilcrowmd.storage.expandedKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -49,6 +48,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * One row of the folder list. [suffix] is the grey text after the name (P15). [markCount] is the
@@ -104,7 +106,14 @@ sealed interface ListingUi {
     ) : ListingUi
 }
 
-enum class FolderMessage { ALREADY_LISTED, NOT_A_FOLDER, PERMISSION_REFUSED }
+enum class FolderMessage {
+    ALREADY_LISTED,
+    NOT_A_FOLDER,
+    PERMISSION_REFUSED,
+
+    /** S8-A197: Find again on a file row: the picked file cannot be kept. */
+    FILE_REFUSED,
+}
 
 /** [refreshing] is true from a pull-to-refresh until the listing it asked for is shown (L6). */
 data class NotesFoldersUiState(
@@ -119,7 +128,6 @@ data class NotesFoldersUiState(
  * listed, and listed again on refresh and, while watching, when the folder changes (L6). Each
  * listing updates the New and Updated marks (section 3b), dated by [clock].
  */
-@OptIn(FlowPreview::class)
 // One function per event of the Files screen; built from its sources and the timings tests shorten.
 @Suppress("TooManyFunctions", "LongParameterList")
 class NotesFoldersViewModel(
@@ -139,6 +147,7 @@ class NotesFoldersViewModel(
 
     private val listing = MutableStateFlow<Listing?>(null)
     private val listRequests = MutableStateFlow(0)
+    private val requestDone = MutableStateFlow<Int?>(null) // the last one listed; null while a listing runs
     private val message = MutableStateFlow<FolderMessage?>(null)
     private val pulled = MutableStateFlow(false)
     private val marks = NoteMarksKeeper(marksStore, clock, computeDispatcher)
@@ -174,6 +183,8 @@ class NotesFoldersViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, NotesFoldersUiState(emptyList(), ListingUi.Loading, null))
 
     init {
+        // S8-A197: the app was ended while Find again moved files: the rest of them now.
+        viewModelScope.launch { repo.finishFindAgain() }
         // M4: the app's own save sets the note's new baseline, so it never reads as Updated.
         // S8-A46: and the provider's later date for that save is taken in too (Drive sets it ~8 s on).
         viewModelScope.launch { savedDocuments.collect { noteSeen(it, ownSave = true) } }
@@ -197,18 +208,18 @@ class NotesFoldersViewModel(
                 // listing may go over the network, and nothing runs that the user did not ask for
                 // (L6, no polling). After that, a new tick is listed at once.
                 if (requests == 0) return@collectLatest
-                if (uri == null) {
-                    pulled.value = false
-                    return@collectLatest
+                requestDone.value = null
+                if (uri != null) {
+                    val generation = marks.generationOf(uri)
+                    val result = repo.list(uri)
+                    // A listing overtaken by a newer one (the tick moved, a refresh) is never shown, even
+                    // when the repository finished it regardless.
+                    currentCoroutineContext().ensureActive()
+                    if (result is FolderListing.Listed) marks.listed(uri, result.root, generation)
+                    listing.value = Listing(uri, result)
                 }
-                val generation = marks.generationOf(uri)
-                val result = repo.list(uri)
-                // A listing overtaken by a newer one (the tick moved, a refresh) is never shown, even
-                // when the repository finished it regardless.
-                currentCoroutineContext().ensureActive()
-                if (result is FolderListing.Listed) marks.listed(uri, result.root, generation)
-                listing.value = Listing(uri, result)
                 pulled.value = false
+                requestDone.value = requests
             }
         }
     }
@@ -355,19 +366,64 @@ class NotesFoldersViewModel(
 
     /**
      * L6: while the list is on screen, a change in the ticked folder or a subfolder shown open lists it
-     * again, 300 ms after the last change. Watching restarts when the tick or the open subfolders change.
-     * S8-A143 T8: the file panel's level ([watchPanelLevel]) counts as shown open.
+     * again. Watching restarts when the tick or the open subfolders change. S8-A143 T8: the file panel's
+     * level ([watchPanelLevel]) counts as shown open.
+     *
+     * S8-A212: a subfolder just opened is also asked, once ([checkOpened]). Nothing is asked on a timer (L6).
      */
     fun startWatching() {
         if (watchJob?.isActive == true) return
         watchJob = viewModelScope.launch {
+            // Outlives one target, so a change is not lost when the user opens or leaves a subfolder meanwhile.
+            val changes = MutableStateFlow(0)
+            launch { listChanges(changes) }
+            var before: WatchTarget? = null
             combine(selected, listing, store.expanded, panelLevel, ::watchTarget)
                 .distinctUntilChanged()
                 .collectLatest { target ->
+                    val opened = target?.openedSince(before).orEmpty()
+                    before = target
                     if (target == null) return@collectLatest
-                    repo.changes(target.treeUri, target.folderIds).debounce(WATCH_DEBOUNCE_MS).collect { refresh() }
+                    coroutineScope {
+                        launch { repo.changes(target.treeUri, target.folderIds).collect { changes.update { it + 1 } } }
+                        if (opened.isNotEmpty() && checkOpened(target.treeUri, opened)) changes.update { it + 1 }
+                    }
                 }
         }
+    }
+
+    /**
+     * Lists again after each of [changes], those of the next 300 ms included. It never ends a listing under
+     * way, and then rests ([restAfter]): while a large folder is being filled, the list keeps up without
+     * listing all the time.
+     */
+    private suspend fun listChanges(changes: StateFlow<Int>) {
+        var listed = 0
+        while (true) {
+            changes.first { it != listed }
+            delay(WATCH_DEBOUNCE_MS)
+            awaitListed()
+            listed = changes.value
+            val start = TimeSource.Monotonic.markNow()
+            refresh()
+            awaitListed()
+            delay(restAfter(start.elapsedNow()))
+        }
+    }
+
+    private suspend fun awaitListed() {
+        requestDone.first { it == listRequests.value }
+    }
+
+    /**
+     * S8-A212: whether the subfolders [opened] of [treeUri] differ from the list. Nothing told of a change in
+     * them while they were closed. False when a newer listing has begun meanwhile: that one shows it.
+     */
+    private suspend fun checkOpened(treeUri: Uri, opened: Set<String>): Boolean {
+        awaitListed()
+        val request = listRequests.value
+        val shown = listing.value?.takeIf { it.treeUri == treeUri }?.result as? FolderListing.Listed ?: return false
+        return repo.isOutdated(treeUri, shown, opened) && listRequests.value == request
     }
 
     /**
@@ -458,7 +514,14 @@ class NotesFoldersViewModel(
 private data class Listing(val treeUri: Uri, val result: FolderListing)
 
 /** What to watch: the ticked folder's root and its subfolders shown open (section 6, L6). */
-private data class WatchTarget(val treeUri: Uri, val folderIds: Set<String>)
+private data class WatchTarget(val treeUri: Uri, val folderIds: Set<String>) {
+    /** The folders opened since [before]; none for another tree or a first target, which is listed anyway. */
+    fun openedSince(before: WatchTarget?): Set<String> =
+        if (before?.treeUri == treeUri) folderIds - before.folderIds else emptySet()
+}
+
+/** S8-A212: how long to rest after a listing that took [took]: as long again, but no more than 3 s. */
+internal fun restAfter(took: Duration): Duration = minOf(took, 3.seconds)
 
 // Pure helpers, top-level so the ViewModel keeps to its events (detekt TooManyFunctions).
 

@@ -4,6 +4,7 @@
 package com.pilcrowmd.rendering
 
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Looper
@@ -25,14 +26,16 @@ import androidx.core.content.res.ResourcesCompat
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.FootnoteReference
+import com.pilcrowmd.domain.markdown.TablePlace
 import com.pilcrowmd.domain.markdown.drawnRows
-import com.pilcrowmd.domain.markdown.listDepth
+import com.pilcrowmd.domain.markdown.place
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.FontSet
 import com.pilcrowmd.ui.theme.FontSets
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
 import com.pilcrowmd.ui.theme.PilcrowTypography
 import io.noties.markwon.Markwon
+import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.recycler.MarkwonAdapter
@@ -87,9 +90,10 @@ class TableBlockEntry internal constructor(
         val table = holder.table
         table.removeAllViews()
         holder.show(node)
-        // S8-A173: a table lifted out of a list sits under its item's text, a list level per item it was
-        // in, as a lifted code block does; any other table gets the layout's padding back.
-        holder.indent(node.listDepth() * markwon.configuration().theme().blockMargin)
+        // S8-A173, S8-A208: a table lifted out of a list or a quote sits under the text around it; any other
+        // table gets the layout's look back.
+        val widthPx = printFit?.pageWidthPx ?: context.resources.displayMetrics.widthPixels
+        holder.placeIn(node.place(), markwon.configuration().theme(), colorScheme, widthPx)
         try {
             val build = { textScale: Float -> buildRows(markwon, node, holder.bindingAdapterPosition, textScale) }
             val padding = holder.itemView.paddingStart + holder.itemView.paddingEnd
@@ -325,7 +329,12 @@ class TableBlockEntry internal constructor(
     class Holder(itemView: View) : MarkwonAdapter.Holder(itemView) {
         val table: LinearLayout = requireView(R.id.table_layout)
 
-        private val defaultPaddingStart = itemView.paddingStart
+        private val padding = Rect(
+            itemView.paddingStart,
+            itemView.paddingTop,
+            itemView.paddingEnd,
+            itemView.paddingBottom,
+        )
         private var shown: TableBlock? = null
 
         /**
@@ -345,13 +354,48 @@ class TableBlockEntry internal constructor(
         }
 
         /**
-         * Pads the table [extra] px further in than a top-level one. However deep the list, the table keeps
-         * at least half the screen width, as a lifted code block does (the indent stops growing).
+         * Pads the table in by a level for every item and quote in [place], as a lifted code block is, and draws
+         * the quotes' bars, or the callout's box, beside it. However deep it sat, the indent stops growing at half
+         * of [availableWidthPx], the screen's or the page's width, and no bar is drawn past it.
          */
-        fun indent(extra: Int) {
-            val start = defaultPaddingStart + extra.coerceIn(0, itemView.resources.displayMetrics.widthPixels / 2)
-            if (itemView.paddingStart != start) {
-                itemView.setPaddingRelative(start, itemView.paddingTop, itemView.paddingEnd, itemView.paddingBottom)
+        internal fun placeIn(
+            place: TablePlace,
+            theme: MarkwonTheme,
+            colors: PilcrowColorScheme,
+            availableWidthPx: Int,
+        ) {
+            itemView.background = null
+            itemView.setPaddingRelative(padding.left, padding.top, padding.right, padding.bottom)
+            if (place.levels.isEmpty()) return
+            val callout = place.callout
+            if (callout != null) {
+                CalloutStyle.applyBox(
+                    itemView,
+                    CalloutStyle.color(callout, colors),
+                    padding.left,
+                    padding.top,
+                    padding.bottom,
+                    joinedAbove = true,
+                    joinedBelow = place.levels.first().below,
+                )
+            }
+            val textStart = itemView.paddingStart
+            val levels = if (callout == null) place.levels else place.levels.drop(1)
+            val indent = (levels.size * theme.blockMargin).coerceIn(
+                0,
+                availableWidthPx / 2,
+            )
+            itemView.setPaddingRelative(
+                textStart + indent,
+                itemView.paddingTop,
+                itemView.paddingEnd,
+                itemView.paddingBottom,
+            )
+            val bars = levels.withIndex()
+                .filter { (i, level) -> level.isQuote && i * theme.blockMargin + theme.blockQuoteWidth <= indent }
+                .map { (i, level) -> textStart + i * theme.blockMargin to level }
+            if (bars.isNotEmpty()) {
+                itemView.setBackgroundOver(NestedTableBars(theme, itemView, bars, colors.primaryText.toArgb()))
             }
         }
     }

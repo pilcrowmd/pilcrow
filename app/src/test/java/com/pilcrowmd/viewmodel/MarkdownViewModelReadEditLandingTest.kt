@@ -18,12 +18,12 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,7 +73,7 @@ class MarkdownViewModelReadEditLandingTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private class FakeRepo(private val contents: Map<Uri, String>) : FileRepository {
@@ -228,6 +228,72 @@ class MarkdownViewModelReadEditLandingTest {
         vm.switchTo(ViewMode.EDITOR)
 
         assertEquals(startOfBlock(20), vm.editorCursor.value)
+    }
+
+    /** S8-A209: the block in the middle of the screen is another one, so only the match can be the answer. */
+    @Test
+    fun `after a search in Read, Edit opens on its current match`() {
+        val vm = vm()
+        vm.openInReader(uriA)
+        vm.setSearchVisible(true)
+        vm.updateSearchQuery("first line")
+        awaitValue(true, "matches") { vm.searchMatches.value.isNotEmpty() }
+        vm.updateReaderMiddle(20, 0f, 2000)
+        vm.onReaderMoved()
+        vm.nextMatch()
+        awaitValue(1, "the second match is current") { vm.currentMatchIndex.value }
+
+        vm.switchTo(ViewMode.EDITOR)
+
+        assertEquals(vm.searchMatches.value[1].startIndex, vm.editorCursor.value)
+    }
+
+    @Test
+    fun `after a jump to a heading, Edit does not open on the match found before it`() {
+        val vm = vm()
+        vm.openInReader(uriA)
+        vm.setSearchVisible(true)
+        vm.updateSearchQuery("first line")
+        awaitValue(true, "matches") { vm.searchMatches.value.isNotEmpty() }
+        vm.jumpToHeading(com.pilcrowmd.domain.model.HeadingNode(1, "Heading", adapterPosition = 20))
+        vm.updateReaderMiddle(20, 0f, 2000)
+        vm.onReaderMoved()
+
+        vm.switchTo(ViewMode.EDITOR)
+
+        assertEquals(startOfBlock(20), vm.editorCursor.value)
+    }
+
+    @Test
+    fun `while the search for a changed query still runs, Edit does not open on the old query's match`() {
+        val vm = vm()
+        vm.openInReader(uriA)
+        vm.setSearchVisible(true)
+        vm.updateSearchQuery("first line")
+        awaitValue(true, "matches") { vm.searchMatches.value.isNotEmpty() }
+        vm.updateReaderMiddle(20, 0f, 2000)
+        vm.onReaderMoved()
+
+        vm.updateSearchQuery("first lin") // waits for a pause in the typing
+        vm.switchTo(ViewMode.EDITOR)
+
+        assertEquals(startOfBlock(20), vm.editorCursor.value)
+    }
+
+    @Test
+    fun `an open search the reader was not asked for again leaves the caret where the user put it`() {
+        val vm = vm()
+        vm.openInReader(uriA)
+        vm.setSearchVisible(true)
+        vm.updateSearchQuery("first line")
+        awaitValue(true, "matches") { vm.searchMatches.value.isNotEmpty() }
+        vm.switchTo(ViewMode.EDITOR)
+        vm.updateEditorCursor(vm.currentDocument.value!!.id, startOfBlock(30))
+        vm.switchTo(ViewMode.READER)
+
+        vm.switchTo(ViewMode.EDITOR)
+
+        assertEquals(startOfBlock(30), vm.editorCursor.value)
     }
 
     @Test

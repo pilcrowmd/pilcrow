@@ -13,7 +13,9 @@ import com.pilcrowmd.domain.folders.ListedChild
 import com.pilcrowmd.domain.folders.NoteListing
 import com.pilcrowmd.domain.folders.ParentHint
 import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +42,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Two picks are the same folder when they have the same provider and the same tree document ID,
  * whatever else differs in the URI (F1/P13). Every provider call runs on [ioDispatcher].
  * [resources] puts a folder's place into words when it is added (P15). [favorites]: removing a folder
- * also removes the favorites that only its grant opened (S8-A173, #54).
+ * also removes the favorites that only its grant opened (S8-A173, #54). [kept]: Find again takes what the
+ * app remembers of the folder's files along (S8-A197, #58).
  */
 @Suppress("TooManyFunctions") // implements NotesFolderRepository, one function per call
 class LocalNotesFolderRepository(
@@ -47,6 +51,7 @@ class LocalNotesFolderRepository(
     private val store: NotesFolderStore,
     private val resources: Resources,
     private val favorites: FavoritesStore,
+    private val kept: KeptFiles,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : NotesFolderRepository {
 
@@ -116,11 +121,13 @@ class LocalNotesFolderRepository(
                 return@withLock AddFolderResult.AlreadyListed(it.value.toNotesFolder(it.value.treeUri in grants()))
             }
             val found = take(picked) ?: return@withLock AddFolderResult.PermissionRefused
-            store.setFolders(current.toMutableList().also { it[at] = found })
-            // The same URI picked again holds the grant just taken: giving it back would lose it.
-            if (old != picked) runCatching { tree.releaseTree(old) }
+            moveFilesOfReplaced() // one the app did not finish comes first
+            // One write, so an app that ends right after it still knows which files to move, and whose access to
+            // give back (UnusedGrants does, once no file needs the old folder).
+            val replaced = store.replaced.first().filterNot { it.treeUri == old } + ReplacedFolder(old, picked)
+            store.replaceFolder(current.toMutableList().also { it[at] = found }, picked, replaced)
             recheckGrants() // S8-A180: a folder found again under the same URI changes no list
-            store.setSelectedFolder(picked)
+            moveFilesOfReplaced()
             AddFolderResult.Added(found.toNotesFolder(available = true))
         }
         // The old folder is no longer listed: this is a plain add, and the folder gets the tick.
@@ -131,6 +138,69 @@ class LocalNotesFolderRepository(
                 else -> Unit
             }
         }
+    }
+
+    override suspend fun finishFindAgain() = withContext(ioDispatcher) { edits.withLock { moveFilesOfReplaced() } }
+
+    /**
+     * S8-A197 (#58): the files of each folder replaced and not yet done move to the same path in the folder
+     * found, where that is a file; the others stay as they are. Can run again after it was cut short: what
+     * has moved is no longer in the old folder. A list that cannot be written is left for the next start.
+     */
+    private suspend fun moveFilesOfReplaced() {
+        for ((old, picked) in store.replaced.first()) {
+            if (picked == null) continue
+            try {
+                kept.move(kept.remembered().mapNotNull { movedTo(it, old, picked) })
+                val done = store.replaced.first().map { if (it.treeUri == old) it.copy(movingTo = null) else it }
+                store.setReplaced(done)
+            } catch (_: IOException) {
+                // Still marked as moving.
+            }
+        }
+    }
+
+    /**
+     * The move of the file [uri] from the folder [old] to [picked]; null when it stays. A file in the folder
+     * that was opened with an access of its own (the file picker) moves only when it is lost.
+     */
+    private suspend fun movedTo(uri: Uri, old: Uri, picked: Uri): FileMove? {
+        val places = placesIn(old, picked, uri)
+        if (places.isEmpty() || (!isInTree(uri, old) && !kept.isLost(uri))) return null
+        for (id in places) {
+            val to = tree.documentUri(picked, id)
+            val file = tree.documentAt(to)?.takeUnless { it.isFolder } ?: continue
+            return FileMove(uri, to, file.name.ifEmpty { return null })
+        }
+        return null
+    }
+
+    override val replacedFolders: Flow<Set<Uri>> = store.replaced
+        .map { list -> list.filter { it.movingTo == null }.mapTo(LinkedHashSet<Uri>()) { it.treeUri } }
+
+    override suspend fun giveBackIfUnused(treeUri: Uri, open: Set<Uri>) = withContext(ioDispatcher) {
+        edits.withLock {
+            val listed = store.folders.first().any { it.treeUri == treeUri } // added again: its access is its own
+            if (!listed && isNeeded(treeUri, open)) return@withLock
+            // To the end from here: the caller watches the list written below, and its new value ends this call.
+            withContext(NonCancellable) {
+                if (!listed) runCatching { tree.releaseTree(treeUri) }
+                try {
+                    store.setReplaced(store.replaced.first().filterNot { it.treeUri == treeUri })
+                } catch (_: IOException) {
+                    // Looked at again the next time; giving back what is not held does nothing.
+                }
+                recheckGrants()
+                kept.accessChanged()
+            }
+        }
+    }
+
+    private suspend fun isNeeded(treeUri: Uri, open: Set<Uri>): Boolean {
+        if (open.any { isInTree(it, treeUri) }) return true
+        val inFolder = kept.remembered().filter { isInTree(it, treeUri) }
+        if (inFolder.isEmpty() || kept.isGone(tree.documentUri(treeUri, tree.rootId(treeUri)))) return false
+        return inFolder.any { !kept.isLost(it) }
     }
 
     override fun recheckGrants() {
@@ -144,9 +214,22 @@ class LocalNotesFolderRepository(
             ?: return@withContext FolderListing.Unavailable
         val name = store.folders.first().firstOrNull { it.treeUri == treeUri }?.name ?: rootId
         val context = coroutineContext
-        val root = NoteListing.build(rootId, name, childSource(treeUri)) { context.ensureActive() }
-        root?.let { FolderListing.Listed(it) } ?: FolderListing.Unavailable
+        val answers = HashMap<String, List<ListedChild>>()
+        val source = ChildSource { id ->
+            listedChildren { tree.childrenOrNull(treeUri, id, waitWhileLoading = true) }?.also { answers[id] = it }
+        }
+        val root = NoteListing.build(rootId, name, source) { context.ensureActive() }
+        root?.let { FolderListing.Listed(it, answers) } ?: FolderListing.Unavailable
     }
+
+    override suspend fun isOutdated(treeUri: Uri, listing: FolderListing.Listed, folderIds: Set<String>): Boolean =
+        withContext(ioDispatcher) {
+            folderIds.any { id ->
+                ensureActive()
+                val now = listedChildren { tree.childrenIfComplete(treeUri, id) }
+                now != null && NoteListing.differs(listing.answers[id], now)
+            }
+        }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // a folder that cannot be read: nothing made
     override suspend fun createNote(treeUri: Uri, folderId: String, fileName: String): NewNoteResult =
@@ -199,14 +282,12 @@ class LocalNotesFolderRepository(
 
     // Provider failures arrive as several exception types; any of them means "could not be read".
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private fun childSource(treeUri: Uri) = ChildSource { folderId ->
-        try {
-            tree.childrenOrNull(treeUri, folderId, waitWhileLoading = true)?.map {
-                ListedChild(it.documentId, it.name, it.isFolder, it.lastModified, it.size)
-            }
-        } catch (e: Exception) {
-            null
+    private fun listedChildren(read: () -> List<TreeChild>?): List<ListedChild>? = try {
+        read()?.map {
+            ListedChild(it.documentId, it.name, it.isFolder, it.lastModified, it.size)
         }
+    } catch (e: Exception) {
+        null
     }
 
     /**

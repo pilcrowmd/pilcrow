@@ -1,0 +1,7 @@
+- Lesemodus: Text über die ganze Notiz auswählen, dann kopieren oder teilen.
+- Notizen aus anderen Apps lassen sich unter „Kürzlich geöffnet“ wieder öffnen. Eine Kopie bleibt auf dem Gerät (in den Einstellungen abschaltbar).
+- Notizen aus anderen Apps erscheinen schneller.
+- Bilder und Formeln lassen die Seite nicht mehr springen.
+- Favoriten folgen einem verschobenen Ordner: „Erneut suchen“.
+- Tablet quer: Die Dateiliste lässt sich ausblenden.
+- PDF: Tabellen werden zwischen Zeilen getrennt.

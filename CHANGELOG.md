@@ -7,6 +7,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-31
+
+### Added
+
+- **Select text across the whole note.** In Read mode, hold a word and drag over as many paragraphs, headings and lists as you like; near the top or bottom edge the page scrolls along. The menu has Copy, **Select all** (the whole note, also what is off screen) and **Share**, then the entries of your other apps, such as a translator. Share and those entries take up to 100,000 characters at a time. You get the words as you see them, lists with their markers and tables ready to paste into a spreadsheet. Plain text files can be selected too. A table or a code block is always taken whole, and you cannot start inside one. Turning the screen ends the selection. With TalkBack, every paragraph has the actions "Copy paragraph" and "Copy whole note"; in a plain text file, "Copy paragraph" takes the part TalkBack reads in one go, up to several hundred lines (#45).
+- **Favorites keep up with moved files.** When you show the app where a folder of My folders went (Find again), its Favorites and Recent files come along, as long as they lie in the same place inside it. A tap on a favorite that can't be found now offers Find again too: pick the file, and it keeps its place in the list. Favorites also show a file's present name whenever the app can still reach it (#58).
+- **Notes from other apps open again from Recent.** Most apps lend a file only once, so its row turned grey as soon as you closed the note. PilcrowMD now keeps its own copy of such a note, up to 1 MB. A tap opens the file itself while that is possible, else the copy, which is read only (Save makes a new file) and says "Saved copy" with its date. The copies stay on your device and are left out of phone backups. **The text of such a note stays on your device even after the original is deleted**, until the note leaves Recent: removing it there deletes the copy too. To switch this off, turn off "Keep copies of notes from other apps" under General in Settings: that also deletes the copies already there. A tap on a note that can't be opened now says why and offers Find again.
+- **A tablet held sideways can give the note the whole screen.** The Files button in the top bar now hides and shows the file panel there too, in Read and Edit, and the app remembers your choice; with no note open the panel shows as before.
+
+### Changed
+
+- **A note opened from another app shows as soon as it is ready,** without waiting for the logo animation to end.
+- **In a note inside one of My folders, a link without http that looks like a web address opens your own file first:** `example.com/page` opens the note or file of that name when the folder has it, otherwise the web page as before. Outside your folders, a link such as `example.com/robots.txt` did nothing; it now opens the web page.
+
+### Fixed
+
+- **A note opens where you left it, also when you use My folders.** After Android had closed the app, the note could come back at its top, and the place was lost.
+- **Pictures, formulas and diagrams no longer make the page jump.** In Read mode they closed up when they left the screen and opened again on the way back, so the text moved under your eyes. Now they keep their place, pictures and formulas also when you jump to the end of a note and scroll up. A Mermaid diagram, a picture from a cloud folder, or a formula in a note that defines its own commands can still move the text the first time.
+- **A table in the PDF is cut between its rows, not through a cell.** A page used to end inside a row and leave a strip of it on the next page. Now a row that fits on one page stays whole, and the header stays with the first row; a row longer than a page is cut between its lines. In a quote, or as the first thing in a list item, wrapped cells no longer print over the rows below.
+- **A table in a quote, or at the start of a list item, shows all its columns,** in Read mode and in the PDF; its last column was cut off at the right edge. A table in a callout is no longer squeezed.
+- **The text stays where it is when you show or hide the file panel** on a tablet. In a long paragraph, a plain text file or Edit mode, other lines used to be on the screen after a tap on the Files button.
+- **Turning the phone after opening a note from another app shows the note at once.** The screen could stay black for almost a second.
+- **A small tablet held sideways, or a narrow window, no longer squeezes the document beside the file panel.** Below 761 dp of width the document has the whole screen, as on a phone: My folders is in the ⋮ menu, and the file panel shows when no file is open.
+- **The chosen button under Reading & code font and Reading width is easier to read,** most of all in the Dark theme.
+- **Long font names in Settings keep clear of the edge of their button.** In Polish at the largest system font size they almost touched it on a small phone; where a name needs the room, the buttons now stand one below the other.
+- **The arrows on the license screens are easier to tap,** and a long title no longer squeezes the arrow at large font sizes.
+- **The font credit names the reading font as shipped:** Pilcrow Serif, based on Source Serif 4.
+- **Texts with a time or a date in them read correctly in every language.** The question about kept edits said "at Dec 5, 14:32", and the same in six other languages; it now gives the time or the date in brackets. TalkBack says how long ago a note was added or changed with the right word form in Ukrainian, German and Hindi. In the file panel, a date has its missing word in German, French, Spanish and Hindi ("Geöffnet am 3. Dezember").
+- **Save asks before it writes over another file or version in two more cases.** When the open file was deleted or moved and another file now has its name, and when unsaved text was restored onto a file that had changed meanwhile, Save now shows the question "Write over the other version?" first.
+- **Only two fingers change the text size in Read mode.** A tap that stopped the moving page, followed at once by a swipe, could make the text much larger or smaller and keep it so.
+- **Edit goes to the word you searched for in Read mode.** After a search in Read, Edit opens with the current match selected; it used to open at the reading place with nothing selected. Next and Previous in Edit also select the right word after a formula, a link, a picture or a diagram, and in code inside a quote or a list; there they could select other letters.
+- **The app no longer starts with "Couldn't open that file"** when the file you had open last was moved, renamed or deleted; the start screen opens, and a file that is gone says so in its row, now also when its whole folder was renamed or moved.
+- **The list of a folder in My folders keeps up better:** a new first file is in view when you are at the top, the list follows while many files arrive in a row, and a subfolder shows what changed in it when you open it.
+- **The question before a missing file leaves Recent or Favorites** no longer says that the file stays on your device.
+
 ## [1.1.8] - 2026-12-23
 
 ### Added
@@ -739,7 +774,8 @@ The first release: the initial v1 feature set.
 - No accounts, analytics, ads, or telemetry. The reading path makes no network requests by default;
   cloud Mermaid rendering is the only optional networked feature and is off by default.
 
-[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.8...HEAD
+[Unreleased]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.9...HEAD
+[1.1.9]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/pilcrowmd/pilcrow/compare/v1.1.5...v1.1.6

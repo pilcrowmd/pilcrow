@@ -21,6 +21,7 @@ import com.pilcrowmd.repository.NotesFolder
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
 import com.pilcrowmd.storage.expandedKey
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +170,15 @@ class NotesFoldersViewModelTest {
         override val expanded = MutableStateFlow<Set<String>>(emptySet())
         override suspend fun setFolders(folders: List<StoredFolder>) {
             this.folders.value = folders
+        }
+        override val replaced = MutableStateFlow<List<ReplacedFolder>>(emptyList())
+        override suspend fun setReplaced(replaced: List<ReplacedFolder>) {
+            this.replaced.value = replaced
+        }
+        override suspend fun replaceFolder(folders: List<StoredFolder>, found: Uri, replaced: List<ReplacedFolder>) {
+            this.folders.value = folders
+            selectedFolder.value = found
+            this.replaced.value = replaced
         }
         override suspend fun setSelectedFolder(uri: Uri?) {
             selectedFolder.value = uri

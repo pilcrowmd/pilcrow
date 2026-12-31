@@ -16,6 +16,7 @@ import com.pilcrowmd.repository.LocalFileRepository
 import com.pilcrowmd.repository.SaveFault
 import com.pilcrowmd.repository.SaveFaultRig
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -24,7 +25,6 @@ import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -97,7 +97,7 @@ class MarkdownViewModelSaveFaultTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     private fun vm(): MarkdownViewModel {
         val parse = ParseMarkdownHeadingsUseCase()

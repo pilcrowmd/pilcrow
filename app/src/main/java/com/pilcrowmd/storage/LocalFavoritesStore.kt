@@ -59,6 +59,14 @@ class LocalFavoritesStore(
         }
     }
 
+    override suspend fun move(moves: List<FileMove>) {
+        dataStore.edit { prefs ->
+            val current = decode(prefs[recordsKey])
+            val moved = current.withMoved(moves, { it.uri }) { row, move -> row.copy(uri = move.to, name = move.name) }
+            if (moved != current) prefs[recordsKey] = encode(moved)
+        }
+    }
+
     private fun encode(list: List<Favorite>): String = list.joinToString(recordSep) { favorite ->
         listOf(favorite.uri.toString(), favorite.name, favorite.addedAt.toString())
             .joinToString(fieldSep) { Uri.encode(it) }

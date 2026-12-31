@@ -23,13 +23,17 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.markdown.MERMAID_LANGUAGE
+import com.pilcrowmd.domain.markdown.ParagraphSeams
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.markdown.fenceLanguage
 import com.pilcrowmd.domain.markdown.isFrontmatter
+import com.pilcrowmd.domain.markdown.place
 import com.pilcrowmd.rendering.CodeHighlighter
 import com.pilcrowmd.rendering.CodeHighlighting
 import com.pilcrowmd.rendering.FencedCodeBlockEntry
 import com.pilcrowmd.rendering.FrontmatterBlockEntry
+import com.pilcrowmd.rendering.ParagraphSeamState
+import com.pilcrowmd.rendering.ProseBlockEntry
 import com.pilcrowmd.rendering.SearchHighlight
 import com.pilcrowmd.rendering.TableFit
 import com.pilcrowmd.rendering.TablePrintFit
@@ -41,6 +45,7 @@ import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import io.noties.markwon.recycler.MarkwonAdapter
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HtmlBlock
 import kotlin.reflect.KClass
 
 /**
@@ -54,12 +59,12 @@ import kotlin.reflect.KClass
 internal fun parseTopLevelBlocks(
     markwon: Markwon,
     content: String,
-    // S8-A184: filled with how many list items deep each code block lifted out of a list sat.
-    fenceDepths: MutableMap<org.commonmark.node.Node, Int> = HashMap(),
+    // Filled with where each block lifted out of a list or quote sat (S8-A184, S8-A208).
+    seams: ParagraphSeams = ParagraphSeams(),
 ): List<org.commonmark.node.Node> {
     // The reader's own tree (shared passes, and the NEW-11 depth fallback), so the PDF cannot diverge
     // from the screen, except that a long paragraph is printed whole where the screen splits it (M-328).
-    val document = com.pilcrowmd.rendering.ReaderTree.build(markwon, content, plain = false, fenceDepths)
+    val document = com.pilcrowmd.rendering.ReaderTree.build(markwon, content, plain = false, seams)
     val nodes = buildList {
         var node = document.firstChild
         while (node != null) {
@@ -79,10 +84,10 @@ internal fun topLevelBlocksForMode(
     markwon: Markwon,
     content: String,
     renderMode: com.pilcrowmd.domain.model.RenderMode,
-    fenceDepths: MutableMap<org.commonmark.node.Node, Int> = HashMap(),
+    seams: ParagraphSeams = ParagraphSeams(),
 ): List<org.commonmark.node.Node> {
     if (renderMode != com.pilcrowmd.domain.model.RenderMode.PLAIN) {
-        return parseTopLevelBlocks(markwon, content, fenceDepths)
+        return parseTopLevelBlocks(markwon, content, seams)
     }
     // No reader cap: the PDF cuts a long block between its lines itself (#43), so it needs no seam, and
     // it lays out off the main thread, so a long line is printed whole (S8-A61).
@@ -181,9 +186,11 @@ internal class PdfContentLayoutBuilder(
 
     /**
      * S8-A184: how many list items deep each code block of this export sat before it was lifted out of its
-     * list, by [topLevelBlocksForMode]: its frame is indented by as many list levels. Cleared with [diagrams].
+     * list, by [topLevelBlocksForMode]: its frame is indented by as many list levels. S8-A208: also which
+     * quotes run on beside a lifted table. Cleared with [diagrams].
      */
-    internal val fenceDepths = HashMap<org.commonmark.node.Node, Int>()
+    internal val seams = ParagraphSeams()
+    private val seamState = ParagraphSeamState().also { it.seams = seams }
 
     /** Expose the peak for testing. */
     fun getPeakLiveBlockViews(): Int = peakLiveBlockViews
@@ -287,14 +294,7 @@ internal class PdfContentLayoutBuilder(
                 footnoteEntry(context, fontScale, palette.page)
             else -> {
                 // Default prose entry for headings, paragraphs, lists, blockquotes, etc.
-                com.pilcrowmd.rendering.ProseBlockEntry(
-                    context,
-                    words,
-                    fontScale,
-                    FontSets.DEFAULT,
-                    SearchHighlight(),
-                    palette.page,
-                )
+                ProseBlockEntry(context, words, fontScale, colorScheme = palette.page, seams = seamState)
             }
         }
         return entry.createHolder(inflater, parent)
@@ -326,7 +326,7 @@ internal class PdfContentLayoutBuilder(
                 // card hides neither itself: reset first, as the reader's router does (M-120).
                 fenced.resetMermaid()
                 // S8-A184: under its list item's text, as the reader's router does; 0 puts the margin back.
-                val indent = (fenceDepths[node] ?: 0) * markwon.configuration().theme().blockMargin
+                val indent = seams.listDepth(node) * markwon.configuration().theme().blockMargin
                 fenced.indent(indent, pageContentWidthPx)
                 val entry =
                     fencedEntry(context, node, fontScale, codeHighlighter, prism4jHighlighter, palette, codeLigatures)
@@ -358,17 +358,9 @@ internal class PdfContentLayoutBuilder(
                     node,
                 )
             else -> {
-                val entry = com.pilcrowmd.rendering.ProseBlockEntry(
-                    context,
-                    words,
-                    fontScale,
-                    FontSets.DEFAULT,
-                    SearchHighlight(),
-                    palette.page,
-                )
-                entry.bindHolder(
+                ProseBlockEntry(context, words, fontScale, colorScheme = palette.page, seams = seamState).bindHolder(
                     markwon,
-                    holder as com.pilcrowmd.rendering.ProseBlockEntry.Holder,
+                    holder as ProseBlockEntry.Holder,
                     node,
                 )
             }
@@ -401,13 +393,18 @@ internal class PdfContentLayoutBuilder(
                 val topMargin = lp?.topMargin ?: 0
                 val bottomMargin = lp?.bottomMargin ?: 0
                 val top = currentY + topMargin
-                val bottom = top + blockView.measuredHeight
+                val end = top + blockView.measuredHeight
+                // S8-A192: the space under a table does not count, so it never moves a table that fits without it.
+                // Nor does the space under HTML, which is how an HTML table arrives (S8-A208). In a callout the box
+                // is drawn into that space.
+                val isOnlySpace = node is HtmlBlock || (node is TableBlock && node.place().callout == null)
+                val bottom = if (isOnlySpace) end - blockView.paddingBottom else end
                 val heading = node is org.commonmark.node.Heading
                 // A heading is never cut: one that wraps onto two lines moves whole (#43).
                 val breaks = if (heading) IntArray(0) else lineBreaksOf(blockView, pageHeightPx)
                 for (i in breaks.indices) breaks[i] += top
                 bounds.add(PrintBlock(top, bottom, breaks, keepWithNext = heading))
-                currentY = bottom + bottomMargin
+                currentY = end + bottomMargin
             }
         } finally {
             measuringPictures = false
@@ -514,6 +511,9 @@ internal class PdfContentLayoutBuilder(
 
         holder.itemView.layOutForPrint(blockWidthPx)
         if (wrapCodeInFrames(holder.itemView)) holder.itemView.layOutForPrint(blockWidthPx)
+        if (fitTablesForPrint(holder.itemView, page.textHeightPx(pageContentWidthPx))) {
+            holder.itemView.layOutForPrint(blockWidthPx)
+        }
 
         return holder.itemView
     }

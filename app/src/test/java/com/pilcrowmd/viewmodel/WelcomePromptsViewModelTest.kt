@@ -12,11 +12,11 @@ import com.pilcrowmd.di.Clock
 import com.pilcrowmd.di.InstallSource
 import com.pilcrowmd.domain.model.DAY_MILLIS
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -65,7 +65,7 @@ class WelcomePromptsViewModelTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     private fun vm(
         play: Boolean = true,

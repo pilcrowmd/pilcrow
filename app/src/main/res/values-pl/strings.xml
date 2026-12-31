@@ -19,6 +19,7 @@
     <string name="main_toast_export_failed">Nie udało się wyeksportować</string>
     <string name="main_banner_not_utf8">Ten plik nie jest w UTF-8, więc zapisanie by go zmieniło.\nDotknij, aby zapisać kopię…</string>
     <string name="main_banner_transient">Tylko do odczytu: otwarty z innej aplikacji.\nDotknij, aby zezwolić na edycję lub zapisać kopię…</string>
+    <string name="main_banner_saved_copy">Zapisana kopia, %1$s. Oryginał może być nowszy.</string>
     <string name="main_banner_changed">Ten plik został właśnie zmieniony poza PilcrowMD. Dotknij, aby odświeżyć.</string>
     <string name="main_banner_changed_edits">Ten plik został właśnie zmieniony poza PilcrowMD.</string>
     <string name="main_action_reload">Odśwież</string>
@@ -66,8 +67,8 @@
     <string name="main_view_as_markdown">Pokaż jako Markdown</string>
     <string name="main_view_as_plain_text">Pokaż jako zwykły tekst</string>
     <string name="main_draft_title">Niezapisane zmiany w pliku %1$s</string>
-    <string name="main_draft_text">Zachowano kopię tekstu wpisanego o %1$s. „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.</string>
-    <string name="main_draft_text_file_changed">Ten plik zmienił się po tym, jak o %1$s wprowadzono te zmiany. „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.</string>
+    <string name="main_draft_text">Zachowano kopię wpisanego tekstu (%1$s). „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.</string>
+    <string name="main_draft_text_file_changed">Ten plik zmienił się po tym, jak wprowadzono te zmiany (%1$s). „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.</string>
     <string name="main_draft_restore">Przywróć</string>
     <string name="main_recover_title">Odzyskaj niezapisane pliki</string>
     <string name="main_recover_text">Tych zmian nie udało się zapisać w pierwotnym miejscu. Zapisz kopię każdego pliku, aby go zachować, albo go odrzuć.</string>
@@ -229,7 +230,7 @@
     <string name="settings_credit_prism4j">Prism4j: podświetlanie składni (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor: edytor kodu (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath: wyświetlanie wzorów (GPL z wyjątkiem classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (oparta na Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">Licencje open source</string>
     <string name="licenses_title">Licencje open source</string>
     <string name="licenses_pane_title">Licencje open source</string>
@@ -248,6 +249,9 @@
     <string name="render_code_copy">Kopiuj</string>
     <string name="render_code_copied">Skopiowano</string>
     <string name="render_code_too_large_to_copy">Za duże, aby skopiować</string>
+    <string name="selection_share">Udostępnij</string>
+    <string name="selection_copy_paragraph">Kopiuj akapit</string>
+    <string name="selection_copy_note">Kopiuj całą notatkę</string>
     <string name="render_code_block_failed">[nie udało się wyświetlić bloku kodu]</string>
     <string name="render_latex_failed">[nie udało się wyświetlić bloku LaTeX]</string>
     <string name="render_table_failed">[nie udało się wyświetlić tabeli]</string>
@@ -347,6 +351,12 @@
     <string name="settings_start_tab">Karta startowa</string>
     <string name="settings_confirm_exit">Potwierdzaj wyjście</string>
     <string name="settings_confirm_exit_summary">Na ekranie startowym naciśnij „Wstecz” dwa razy, aby zamknąć aplikację</string>
+    <string name="settings_keep_copies">Zachowuj kopie notatek z innych aplikacji</string>
+    <string name="settings_keep_copies_summary">Dzięki temu otworzysz je ponownie z karty „Ostatnie”. Kopie zostają na tym urządzeniu i nie trafiają do kopii zapasowej telefonu.</string>
+    <string name="settings_delete_copies_title">Usunąć zapisane kopie?</string>
+    <string name="settings_delete_copies_confirm">Usuń</string>
+    <string name="recent_lost_note">PilcrowMD nie ma już dostępu do tego pliku, często dlatego, że inna aplikacja udostępniła go tylko raz.</string>
+    <string name="recent_saved_copy">Zapisana kopia</string>
     <string name="file_panel_tab_favorites">Ulubione</string>
     <string name="file_panel_tab_recent">Ostatnie</string>
     <string name="file_panel_tab_folders">Moje foldery</string>
@@ -359,8 +369,11 @@
     <string name="file_panel_add_favorite">Dodaj do ulubionych</string>
     <string name="file_panel_remove_recent_title">Usunąć %1$s z listy „Ostatnie”?</string>
     <string name="file_panel_remove_note">Plik zniknie tylko z listy. Sam plik zostanie na urządzeniu.</string>
+    <string name="file_panel_remove_copy_note">Plik zniknie z listy, a zapisana kopia zostanie usunięta. Oryginał pozostanie bez zmian.</string>
+    <string name="file_panel_remove_lost_note">Plik zniknie tylko z listy. Żaden plik nie zostanie usunięty.</string>
     <string name="file_panel_cancel">Anuluj</string>
     <string name="file_panel_file_missing">Nie można znaleźć tego pliku</string>
+    <string name="file_panel_on_date">%1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · edytowano %2$s</string>
     <string name="file_panel_favorite_line">Edytowano %1$s</string>
     <string name="file_panel_favorite_added">Dodano %1$s</string>

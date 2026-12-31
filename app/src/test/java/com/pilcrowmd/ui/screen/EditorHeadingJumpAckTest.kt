@@ -23,6 +23,7 @@ import com.pilcrowmd.rendering.NullMermaidRenderer
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.viewmodel.FileLoadState
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import com.pilcrowmd.viewmodel.ViewMode
@@ -32,7 +33,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -69,7 +69,7 @@ class EditorHeadingJumpAckTest {
     private lateinit var storage: LocalStorageManager
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     private val repo = object : FileRepository {
         override suspend fun readFile(uri: Uri): Result<FileText> = Result.success(FileText(docText, isUtf8 = true))

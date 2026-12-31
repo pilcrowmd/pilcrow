@@ -1,0 +1,7 @@
+- Tryb czytania: zaznacz tekst w całej notatce, a potem skopiuj go lub udostępnij.
+- Notatki z innych aplikacji otworzysz ponownie z karty Ostatnie. Kopia zostaje na urządzeniu; możesz to wyłączyć w Ustawieniach.
+- Notatka otwarta z innej aplikacji pojawia się szybciej.
+- Obrazy i wzory nie powodują już skoków strony.
+- Ulubione podążają za przeniesionym folderem: Znajdź ponownie.
+- Tablet w poziomie: przycisk ukrywa pliki.
+- PDF: tabela jest dzielona między wierszami.

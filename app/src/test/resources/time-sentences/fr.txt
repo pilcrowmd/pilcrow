@@ -1,0 +1,40 @@
+ajouté il y a 1 min | a.md, nouveau, ajouté il y a 1 minute
+ajouté il y a 2 min | a.md, nouveau, ajouté il y a 2 minutes
+ajouté il y a 5 min | a.md, nouveau, ajouté il y a 5 minutes
+ajouté il y a 21 min | a.md, nouveau, ajouté il y a 21 minutes
+ajouté il y a 1 h | a.md, nouveau, ajouté il y a 1 heure
+ajouté il y a 2 h | a.md, nouveau, ajouté il y a 2 heures
+ajouté il y a 5 h | a.md, nouveau, ajouté il y a 5 heures
+ajouté il y a 21 h | a.md, nouveau, ajouté il y a 21 heures
+ajouté il y a 1 j | a.md, nouveau, ajouté il y a 1 jour
+ajouté il y a 2 j | a.md, nouveau, ajouté il y a 2 jours
+ajouté il y a 5 j | a.md, nouveau, ajouté il y a 5 jours
+ajouté il y a 21 j | a.md, nouveau, ajouté il y a 21 jours
+mis à jour il y a 1 min | a.md, mis à jour, il y a 1 minute
+mis à jour il y a 2 min | a.md, mis à jour, il y a 2 minutes
+mis à jour il y a 5 min | a.md, mis à jour, il y a 5 minutes
+mis à jour il y a 21 min | a.md, mis à jour, il y a 21 minutes
+mis à jour il y a 1 h | a.md, mis à jour, il y a 1 heure
+mis à jour il y a 2 h | a.md, mis à jour, il y a 2 heures
+mis à jour il y a 5 h | a.md, mis à jour, il y a 5 heures
+mis à jour il y a 21 h | a.md, mis à jour, il y a 21 heures
+mis à jour il y a 1 j | a.md, mis à jour, il y a 1 jour
+mis à jour il y a 2 j | a.md, mis à jour, il y a 2 jours
+mis à jour il y a 5 j | a.md, mis à jour, il y a 5 jours
+mis à jour il y a 21 j | a.md, mis à jour, il y a 21 jours
+
+Ouvert il y a 5 min | Work · ouvert il y a 5 min | Modifié il y a 5 min | Work · modifié il y a 5 min | Ajouté il y a 5 min
+Ouvert il y a 2 h | Work · ouvert il y a 2 h | Modifié il y a 2 h | Work · modifié il y a 2 h | Ajouté il y a 2 h
+Ouvert hier | Work · ouvert hier | Modifié hier | Work · modifié hier | Ajouté hier
+Ouvert avant-hier | Work · ouvert avant-hier | Modifié avant-hier | Work · modifié avant-hier | Ajouté avant-hier
+Ouvert il y a 5 j | Work · ouvert il y a 5 j | Modifié il y a 5 j | Work · modifié il y a 5 j | Ajouté il y a 5 j
+Ouvert le 3 décembre | Work · ouvert le 3 décembre | Modifié le 3 décembre | Work · modifié le 3 décembre | Ajouté le 3 décembre
+
+PilcrowMD a conservé une copie de ce que vous avez saisi (14:05). Restaurer la remet dans l'éditeur. Votre fichier reste tel quel tant que vous ne l'enregistrez pas.
+PilcrowMD a conservé une copie de ce que vous avez saisi (01:05). Restaurer la remet dans l'éditeur. Votre fichier reste tel quel tant que vous ne l'enregistrez pas.
+PilcrowMD a conservé une copie de ce que vous avez saisi (11:05). Restaurer la remet dans l'éditeur. Votre fichier reste tel quel tant que vous ne l'enregistrez pas.
+PilcrowMD a conservé une copie de ce que vous avez saisi (16 déc., 14:05). Restaurer la remet dans l'éditeur. Votre fichier reste tel quel tant que vous ne l'enregistrez pas.
+Ce fichier a changé après ces modifications (14:05). Restaurer place le texte conservé dans l'éditeur ; votre fichier reste tel quel tant que vous ne l'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.
+Ce fichier a changé après ces modifications (01:05). Restaurer place le texte conservé dans l'éditeur ; votre fichier reste tel quel tant que vous ne l'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.
+Ce fichier a changé après ces modifications (11:05). Restaurer place le texte conservé dans l'éditeur ; votre fichier reste tel quel tant que vous ne l'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.
+Ce fichier a changé après ces modifications (16 déc., 14:05). Restaurer place le texte conservé dans l'éditeur ; votre fichier reste tel quel tant que vous ne l'enregistrez pas. Vous pouvez aussi enregistrer le texte conservé en tant que copie.

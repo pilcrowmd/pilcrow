@@ -40,6 +40,7 @@ sealed class ReaderModel(
     abstract val rowCounts: ScrollPercent.RowCounts
 
     /** The Markdown tree, with everything derived from it in the same pass. */
+    @Suppress("LongParameterList") // one per thing read off the tree in that pass
     class Markdown(
         content: String,
         blocks: List<Node>,
@@ -49,6 +50,10 @@ sealed class ReaderModel(
         val headings: List<HeadingNode>,
         /** Where the pieces of a split paragraph meet (M-328, [ParagraphSplitter]); the reader draws no gap there. */
         val seams: ParagraphSeams = ParagraphSeams.NONE,
+        /** Where the note's pictures are, as written in it, each once and in reading order (S8-A200). */
+        val pictures: List<String> = emptyList(),
+        /** The note's formulas, as written in it, each once and in reading order (S8-A201). */
+        val formulas: List<String> = emptyList(),
     ) : ReaderModel(content, RenderMode.MARKDOWN, blocks) {
         override val textStarts = ScrollPercent.textStarts(blocks)
         override val rowCounts = ScrollPercent.rowCounts(blocks)

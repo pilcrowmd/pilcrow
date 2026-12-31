@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.Layout
 import com.pilcrowmd.domain.markdown.ListContinuationItem
+import com.pilcrowmd.domain.markdown.MarkerLine
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.MarkwonSpansFactory
 import io.noties.markwon.MarkwonVisitor
@@ -17,6 +18,15 @@ import io.noties.markwon.core.spans.OrderedListItemSpan
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.OrderedList
+
+/** S8-A208: marks what [MarkerLine] is drawn as, which is no text of the note: a copy leaves it out. */
+internal class MarkerLineSpan
+
+private const val NO_WIDTH = '\u200B'
+
+/** Whether [text] is a [MarkerLine] and nothing else. */
+internal fun isMarkerOnly(text: CharSequence): Boolean =
+    NO_WIDTH in text && text.all { it == NO_WIDTH || it.isWhitespace() }
 
 /**
  * Draws a [ListContinuationItem] (S8-A106): the rest of a list item that the reader cut across two
@@ -33,6 +43,12 @@ import org.commonmark.node.OrderedList
 internal class ListContinuationPlugin : AbstractMarkwonPlugin() {
 
     override fun configureVisitor(builder: MarkwonVisitor.Builder) {
+        // S8-A208: a character with no width, so an item that starts with a table has a line for its marker.
+        builder.on(MarkerLine::class.java) { visitor, _ ->
+            val start = visitor.length()
+            visitor.builder().append(NO_WIDTH)
+            visitor.setSpans(start, MarkerLineSpan())
+        }
         builder.on(ListContinuationItem::class.java) { visitor, item ->
             val length = visitor.length()
             visitor.visitChildren(item)

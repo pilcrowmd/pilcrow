@@ -17,12 +17,12 @@ import com.pilcrowmd.repository.FileTooLargeException
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.RecentFile
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -108,7 +108,7 @@ class MarkdownViewModelRestoreGuardTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     /**
      * The real storage, except that the restore flag's writes (and the pointer's clear) fail like a
@@ -228,18 +228,37 @@ class MarkdownViewModelRestoreGuardTest {
         assertEquals("the flag must be on disk before the read", listOf(true), repo.flagAtRead.toList())
 
         awaitValue(false, "a failed restore left the flag set") { marker() }
-        assertTrue("the failure must be reported", vm.fileLoadState.value is FileLoadState.Error)
         assertEquals("the pointer stays: only a crash drops it", remembered, persisted())
     }
 
+    // S8-A212: nothing here puts an Error back to Idle, so ending in Idle means there was none.
     @Test
-    fun `a remembered file over the read limit is reported as too large`() {
+    fun `a restore whose read fails says nothing, whatever the reason`() {
+        for (reason in listOf(java.io.IOException("gone"), FileTooLargeException("too big"))) {
+            val repo = Repo(failing = remembered, failure = reason)
+            val vm = vmWith(repo)
+            awaitValue(true, "the restore never reached the read") { repo.readStarted.isCompleted }
+            awaitValue(false, "the restore never ended") { marker() }
+            settle()
+
+            assertEquals("$reason: no error", FileLoadState.Idle, vm.fileLoadState.value)
+            assertEquals("$reason: no red line on the start screen", false, vm.loadFailedWithNoDocument.value)
+        }
+    }
+
+    @Test
+    fun `the same file tapped after a restore that failed is reported`() {
         val repo = Repo(failing = remembered, failure = FileTooLargeException("too big"))
         val vm = vmWith(repo)
+        awaitValue(true, "the restore never reached the read") { repo.readStarted.isCompleted }
+        awaitValue(false, "the restore never ended") { marker() }
+        settle()
 
-        awaitValue(true, "the load never failed") { vm.fileLoadState.value is FileLoadState.Error }
+        vm.loadFile(remembered)
 
+        awaitValue(true, "a tap that fails must be reported") { vm.fileLoadState.value is FileLoadState.Error }
         assertEquals(true, (vm.fileLoadState.value as FileLoadState.Error).tooLarge)
+        assertEquals(true, vm.loadFailedWithNoDocument.value)
     }
 
     @Test
@@ -256,9 +275,11 @@ class MarkdownViewModelRestoreGuardTest {
 
     @Test
     fun `a restore that fails to read and cannot clear its flag does not crash`() {
-        val vm = vmWith(Repo(failing = remembered), FailingWrites())
+        val repo = Repo(failing = remembered)
+        val vm = vmWith(repo, FailingWrites())
 
-        awaitValue(true, "the load never failed") { vm.fileLoadState.value is FileLoadState.Error }
+        awaitValue(true, "the restore never reached the read") { repo.readStarted.isCompleted }
+        awaitValue(FileLoadState.Idle, "the load never ended") { vm.fileLoadState.value }
         settle()
 
         assertEquals("the pointer stays: only a crash drops it", remembered, persisted())

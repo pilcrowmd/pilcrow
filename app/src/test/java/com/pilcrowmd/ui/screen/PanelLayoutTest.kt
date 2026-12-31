@@ -28,6 +28,18 @@ class PanelLayoutTest {
         assertEquals(PanelLayout.TWO_PANE, panelLayoutFor(true, 800, 1280, 800))
     }
 
+    /** S8-A194 (F-10): sideways too, the document keeps its 400 dp beside the panel, or there is one pane. */
+    @Test
+    fun aNarrowTabletInLandscapeStaysOnePaneAsAPhoneDoes() {
+        // 640 x 600 dp left the document 279 dp beside the panel; its toolbar needs up to 400.
+        assertEquals(PanelLayout.ONE_PANE, panelLayoutFor(true, 600, 640, 600))
+        assertEquals("760 dp", PanelLayout.ONE_PANE, panelLayoutFor(true, 700, 760, 700))
+        assertEquals("761 dp", PanelLayout.TWO_PANE, panelLayoutFor(true, 700, 761, 700))
+        assertEquals("whatever the button said upright", PanelLayout.ONE_PANE, layout(600, 640, 600, true, true))
+        assertFalse("no Files button either", panelToggleAvailableFor(true, 600, 640))
+        assertFalse(panelHideableFor(true, 600, 640, 600, panelShown = true, documentOpen = true))
+    }
+
     @Test
     fun aTabletInPortraitStaysOnePaneWithTheDefaults() {
         assertEquals(PanelLayout.ONE_PANE, panelLayoutFor(true, 800, 800, 1280))
@@ -52,10 +64,12 @@ class PanelLayoutTest {
     }
 
     @Test
-    fun aTabletInLandscapeKeepsTwoPanesWhateverTheButtonSays() {
-        assertEquals(PanelLayout.TWO_PANE, layout(800, 1280, 800, shown = false, doc = false))
-        assertEquals(PanelLayout.TWO_PANE, layout(800, 1280, 800, shown = false, doc = true))
+    fun aTabletInLandscapeFollowsTheButtonBesideADocumentAndShowsThePanelWithoutOne() {
+        // S8-A214
         assertEquals(PanelLayout.TWO_PANE, layout(800, 1280, 800, shown = true, doc = true))
+        assertEquals(PanelLayout.ONE_PANE, layout(800, 1280, 800, shown = false, doc = true))
+        assertEquals("no document", PanelLayout.TWO_PANE, layout(800, 1280, 800, shown = false, doc = false))
+        assertEquals("no document", PanelLayout.TWO_PANE, layout(800, 1280, 800, shown = true, doc = false))
     }
 
     @Test
@@ -74,12 +88,12 @@ class PanelLayoutTest {
     }
 
     @Test
-    fun theFilesButtonIsOnlyForATabletInPortraitWithTheFlagOn() {
-        assertTrue(panelToggleAvailableFor(true, 800, 800, 1280))
-        assertTrue("a square screen is not landscape", panelToggleAvailableFor(true, 800, 800, 800))
-        assertFalse("landscape has the panel already", panelToggleAvailableFor(true, 800, 1280, 800))
-        assertFalse("a phone", panelToggleAvailableFor(true, 384, 384, 832))
-        assertFalse("flag off", panelToggleAvailableFor(false, 800, 800, 1280))
+    fun theFilesButtonIsOnlyForATabletWithTheFlagOn() {
+        assertTrue(panelToggleAvailableFor(true, 800, 800))
+        assertTrue("landscape too (S8-A214)", panelToggleAvailableFor(true, 800, 1280))
+        assertFalse("a phone", panelToggleAvailableFor(true, 384, 384))
+        assertFalse("a phone sideways", panelToggleAvailableFor(true, 384, 832))
+        assertFalse("flag off", panelToggleAvailableFor(false, 800, 800))
     }
 
     @Test
@@ -94,8 +108,8 @@ class PanelLayoutTest {
     @Test
     fun aNarrowTabletKeepsTheDocumentItsToolbarWidthOrGetsNoButton() {
         // 360 (panel) + 1 (divider) + 400 (the editor bar with the Files button) = 761 dp.
-        assertFalse("760 dp", panelToggleAvailableFor(true, 760, 760, 1280))
-        assertTrue("761 dp", panelToggleAvailableFor(true, 761, 761, 1280))
+        assertFalse("760 dp", panelToggleAvailableFor(true, 760, 760))
+        assertTrue("761 dp", panelToggleAvailableFor(true, 761, 761))
         assertFalse(panelHideableFor(true, 760, 760, 1280, panelShown = true, documentOpen = true))
         assertTrue(panelHideableFor(true, 761, 761, 1280, panelShown = true, documentOpen = true))
         assertEquals("never squeezed", PanelLayout.ONE_PANE, layout(760, 760, 1280, shown = true, doc = true))

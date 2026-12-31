@@ -1,0 +1,40 @@
+dodano 1 min temu | a.md, nowa, dodano 1 minutę temu
+dodano 2 min temu | a.md, nowa, dodano 2 minuty temu
+dodano 5 min temu | a.md, nowa, dodano 5 minut temu
+dodano 21 min temu | a.md, nowa, dodano 21 minut temu
+dodano 1 godz. temu | a.md, nowa, dodano 1 godzinę temu
+dodano 2 godz. temu | a.md, nowa, dodano 2 godziny temu
+dodano 5 godz. temu | a.md, nowa, dodano 5 godzin temu
+dodano 21 godz. temu | a.md, nowa, dodano 21 godzin temu
+dodano 1 dzień temu | a.md, nowa, dodano 1 dzień temu
+dodano 2 dni temu | a.md, nowa, dodano 2 dni temu
+dodano 5 dni temu | a.md, nowa, dodano 5 dni temu
+dodano 21 dni temu | a.md, nowa, dodano 21 dni temu
+zaktualizowano 1 min temu | a.md, zaktualizowano 1 minutę temu
+zaktualizowano 2 min temu | a.md, zaktualizowano 2 minuty temu
+zaktualizowano 5 min temu | a.md, zaktualizowano 5 minut temu
+zaktualizowano 21 min temu | a.md, zaktualizowano 21 minut temu
+zaktualizowano 1 godz. temu | a.md, zaktualizowano 1 godzinę temu
+zaktualizowano 2 godz. temu | a.md, zaktualizowano 2 godziny temu
+zaktualizowano 5 godz. temu | a.md, zaktualizowano 5 godzin temu
+zaktualizowano 21 godz. temu | a.md, zaktualizowano 21 godzin temu
+zaktualizowano 1 dzień temu | a.md, zaktualizowano 1 dzień temu
+zaktualizowano 2 dni temu | a.md, zaktualizowano 2 dni temu
+zaktualizowano 5 dni temu | a.md, zaktualizowano 5 dni temu
+zaktualizowano 21 dni temu | a.md, zaktualizowano 21 dni temu
+
+Otwarto 5 min temu | Work · otwarto 5 min temu | Edytowano 5 min temu | Work · edytowano 5 min temu | Dodano 5 min temu
+Otwarto 2 godz. temu | Work · otwarto 2 godz. temu | Edytowano 2 godz. temu | Work · edytowano 2 godz. temu | Dodano 2 godz. temu
+Otwarto wczoraj | Work · otwarto wczoraj | Edytowano wczoraj | Work · edytowano wczoraj | Dodano wczoraj
+Otwarto przedwczoraj | Work · otwarto przedwczoraj | Edytowano przedwczoraj | Work · edytowano przedwczoraj | Dodano przedwczoraj
+Otwarto 5 dni temu | Work · otwarto 5 dni temu | Edytowano 5 dni temu | Work · edytowano 5 dni temu | Dodano 5 dni temu
+Otwarto 3 grudnia | Work · otwarto 3 grudnia | Edytowano 3 grudnia | Work · edytowano 3 grudnia | Dodano 3 grudnia
+
+Zachowano kopię wpisanego tekstu (14:05). „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.
+Zachowano kopię wpisanego tekstu (01:05). „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.
+Zachowano kopię wpisanego tekstu (11:05). „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.
+Zachowano kopię wpisanego tekstu (16 gru, 14:05). „Przywróć” wstawi go z powrotem do edytora. Plik pozostanie bez zmian, dopóki go nie zapiszesz.
+Ten plik zmienił się po tym, jak wprowadzono te zmiany (14:05). „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.
+Ten plik zmienił się po tym, jak wprowadzono te zmiany (01:05). „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.
+Ten plik zmienił się po tym, jak wprowadzono te zmiany (11:05). „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.
+Ten plik zmienił się po tym, jak wprowadzono te zmiany (16 gru, 14:05). „Przywróć” wstawi zachowany tekst do edytora; plik pozostanie bez zmian, dopóki go nie zapiszesz. Możesz też zapisać zachowany tekst jako kopię.

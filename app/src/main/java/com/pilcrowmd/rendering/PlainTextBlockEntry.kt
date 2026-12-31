@@ -7,11 +7,14 @@ import android.content.Context
 import android.graphics.Paint
 import android.util.TypedValue
 import android.view.LayoutInflater
+import android.view.PointerIcon
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import com.pilcrowmd.R
+import com.pilcrowmd.rendering.selection.ReaderSelectionSwitch
+import com.pilcrowmd.rendering.selection.offerCopyToScreenReaders
 import com.pilcrowmd.ui.theme.PilcrowTypography
 import com.pilcrowmd.ui.theme.PreviewLineHeightMultiplier
 import io.noties.markwon.Markwon
@@ -38,6 +41,10 @@ class PlainTextBlockEntry(
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * fontScale)
         tv.setLineSpacing(0f, PreviewLineHeightMultiplier)
         tv.typeface = ResourcesCompat.getFont(context, fontSet.readingRegular)
+        if (ReaderSelectionSwitch.acrossBlocks) {
+            tv.pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_TEXT) // a mouse can select
+            tv.offerCopyToScreenReaders()
+        }
         return Holder(tv)
     }
 

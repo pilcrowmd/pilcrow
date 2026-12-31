@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.pilcrowmd.rendering.ReaderLayoutManager
 import com.pilcrowmd.rendering.SEARCH_EXCLUDED_TAG
 import com.pilcrowmd.rendering.searchableMatchOffsets
 import com.pilcrowmd.storage.ScrollAnchor
@@ -31,9 +32,11 @@ fun intraBlockScrollDelta(lineTop: Int, textViewTopInItem: Int, paddingTop: Int,
 /**
  * The current reading position as a (first-visible-item index, that item's top offset)
  * anchor. Offset is negative when the first visible block is partially scrolled above the fold.
+ * While a place asked for is not laid out yet, that place: the list may still be empty (S8-A219).
  */
 fun RecyclerView.currentScrollAnchor(): ScrollAnchor {
     val lm = layoutManager as? LinearLayoutManager ?: return ScrollAnchor()
+    (lm as? ReaderLayoutManager)?.asked?.let { return it }
     val index = lm.findFirstVisibleItemPosition()
     if (index == RecyclerView.NO_POSITION) return ScrollAnchor()
     // The top of the item together with what is reserved above it (the open-file line over block 0),
@@ -135,7 +138,7 @@ private fun RecyclerView.focusedMatchTarget(
  * use case does not model for this block, so counting their matches would desync the per-block
  * occurrence ordinal this function threads.
  */
-private fun collectTextViews(view: View): List<TextView> {
+internal fun collectTextViews(view: View): List<TextView> {
     val out = mutableListOf<TextView>()
     fun walk(v: View) {
         if (v is TextView && v.tag != SEARCH_EXCLUDED_TAG) out.add(v)

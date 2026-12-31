@@ -17,11 +17,13 @@ import com.pilcrowmd.repository.NotesFolder
 import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -33,10 +35,13 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * S8-A143: what the file panel asks of the notes-folder ViewModel beyond the Files screen (T7: the
- * note counts of My folders; T8: the level the panel shows is watched; T9: New file here). Kept
+ * note counts of My folders; T8: the level the panel shows is watched; T9: New file here), and
+ * (S8-A212) how the list on screen keeps up with its folder. Kept
  * apart from [NotesFoldersViewModelTest], whose fake covers the Files screen's listing races. The
  * fake lists on another thread, so nothing completes before the next line by accident; every
  * assertion waits on what the ViewModel publishes.
@@ -58,12 +63,35 @@ class NotesFoldersViewModelPanelTest {
         override suspend fun findAgain(old: Uri, picked: Uri): AddFolderResult = AddFolderResult.NotAFolder
         override suspend fun list(treeUri: Uri): FolderListing = withContext(Dispatchers.IO) {
             listCalls.incrementAndGet()
-            listings[treeUri]?.let { FolderListing.Listed(it) } ?: FolderListing.Unavailable
+            gate?.await()
+            answer(treeUri)
         }
+
+        private fun answer(treeUri: Uri): FolderListing =
+            listings[treeUri]?.let { FolderListing.Listed(it) } ?: FolderListing.Unavailable
+
+        /** While set, a listing waits here before it reads the folder. */
+        @Volatile var gate: CompletableDeferred<Unit>? = null
+
+        /** While set, a check has read the folder and waits here with its answer. */
+        @Volatile var checkGate: CompletableDeferred<Unit>? = null
+
+        /** S8-A212: the folders each check asked about; it answers whether a listing would now differ. */
+        val checks = CopyOnWriteArrayList<Set<String>>()
+
+        override suspend fun isOutdated(treeUri: Uri, listing: FolderListing.Listed, folderIds: Set<String>) =
+            withContext(Dispatchers.IO) {
+                checks += folderIds
+                val outdated = answer(treeUri) != listing
+                checkGate?.await()
+                outdated
+            }
+
         val watched = CopyOnWriteArrayList<Set<String>>()
+        val changeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         override fun changes(treeUri: Uri, folderIds: Set<String>): Flow<Unit> {
             watched += folderIds
-            return emptyFlow()
+            return changeEvents
         }
         override fun noteUri(treeUri: Uri, documentId: String): Uri =
             DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
@@ -87,6 +115,15 @@ class NotesFoldersViewModelPanelTest {
         override val expanded = MutableStateFlow<Set<String>>(emptySet())
         override suspend fun setFolders(folders: List<StoredFolder>) {
             this.folders.value = folders
+        }
+        override val replaced = MutableStateFlow<List<ReplacedFolder>>(emptyList())
+        override suspend fun setReplaced(replaced: List<ReplacedFolder>) {
+            this.replaced.value = replaced
+        }
+        override suspend fun replaceFolder(folders: List<StoredFolder>, found: Uri, replaced: List<ReplacedFolder>) {
+            this.folders.value = folders
+            selectedFolder.value = found
+            this.replaced.value = replaced
         }
         override suspend fun setSelectedFolder(uri: Uri?) {
             selectedFolder.value = uri
@@ -196,6 +233,210 @@ class NotesFoldersViewModelPanelTest {
         vm.watchPanelLevel("elsewhere")
         assertStays(false, "an ID not in the tree is never watched") { repo.watched.any { "elsewhere" in it } }
         vm.stopWatching()
+    }
+
+    /** A listed and watched, its one note A.md. */
+    private fun watchedVm(): NotesFoldersViewModel {
+        repo.folders.value = listOf(NotesFolder(a, "A", null, true))
+        repo.listings[a] = rootOf(a, "A.md")
+        val vm = vm()
+        vm.refresh()
+        awaitValue(listOf("A.md"), "A listed") { vm.noteNames }
+        vm.startWatching()
+        awaitValue(1, "collecting changes") { repo.changeEvents.subscriptionCount.value }
+        return vm
+    }
+
+    private val NotesFoldersViewModel.noteNames: List<String>?
+        get() = (uiState.value.listing as? ListingUi.Loaded)?.root?.notes?.map { it.name }
+
+    @Test
+    fun `S8-A212 - changes that keep coming do not start a listing over, and are all in the list after`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        val gate = CompletableDeferred<Unit>().also { repo.gate = it }
+        repo.changeEvents.tryEmit(Unit)
+        awaitValue(before + 1, "the first change is listed") { repo.listCalls.get() }
+
+        // Longer than the 300 ms a change is waited for.
+        repeat(20) {
+            repo.changeEvents.tryEmit(Unit)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        }
+        assertStays(before + 1, "one listing at a time") { repo.listCalls.get() }
+        repo.listings[a] = rootOf(a, "A.md", "late.md")
+        repo.gate = null
+        gate.complete(Unit)
+
+        awaitValue(listOf("A.md", "late.md"), "shown") { vm.noteNames }
+        awaitValue(before + 2, "the changes meanwhile are listed too") { repo.listCalls.get() }
+        assertStays(before + 2, "once") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    /** A file made in a folder is two notices: that it is there, and that it was written. */
+    @Test
+    fun `S8-A212 - the notices of one change are one listing`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        repo.changeEvents.tryEmit(Unit)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        repo.changeEvents.tryEmit(Unit)
+
+        awaitValue(before + 1, "listed") { repo.listCalls.get() }
+        assertStays(before + 1, "once") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    /** On return to the app the folder is listed anyway; in a large one, changes must not start that over. */
+    @Test
+    fun `S8-A212 - a change does not start over a listing the screen asked for`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        val gate = CompletableDeferred<Unit>().also { repo.gate = it }
+        vm.refresh()
+        awaitValue(before + 1, "the screen's listing runs") { repo.listCalls.get() }
+
+        repo.changeEvents.tryEmit(Unit)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertStays(before + 1, "not started over") { repo.listCalls.get() }
+        repo.gate = null
+        gate.complete(Unit)
+
+        awaitValue(before + 2, "the change is listed after it") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    /** A tick moved away and back lists again with no new request, over the list shown before. */
+    @Test
+    fun `S8-A212 - a change does not start over a listing after the tick came back`() {
+        val vm = watchedVm()
+        repo.folders.value += NotesFolder(b, "B", null, true)
+        val before = repo.listCalls.get()
+        val gate = CompletableDeferred<Unit>().also { repo.gate = it }
+        vm.select(b)
+        awaitValue(before + 1, "B's listing runs") { repo.listCalls.get() }
+        vm.select(a)
+        awaitValue(before + 2, "A's listing runs") { repo.listCalls.get() }
+        awaitValue(1, "A is watched again") { repo.changeEvents.subscriptionCount.value }
+
+        repo.changeEvents.tryEmit(Unit)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+
+        assertStays(before + 2, "not started over") { repo.listCalls.get() }
+        repo.gate = null
+        gate.complete(Unit)
+        awaitValue(before + 3, "the change is listed after it") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    @Test
+    fun `S8-A212 - a list being filled without a pause is listed before it ends`() {
+        val vm = watchedVm()
+        repo.listings[a] = rootOf(a, "A.md", "fresh.md")
+        repeat(30) {
+            repo.changeEvents.tryEmit(Unit)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            Thread.sleep(5)
+        }
+        assertEquals(listOf("A.md", "fresh.md"), vm.noteNames)
+        vm.stopWatching()
+    }
+
+    /** L6, no polling: each question to a cloud folder may go over the network. */
+    @Test
+    fun `S8-A212 - with the list on screen and no change notice, nothing is asked for ten minutes`() {
+        val vm = watchedVm()
+        vm.watchPanelLevel("A-root/sub")
+        awaitValue(1, "the subfolder opened is asked") { repo.checks.size }
+        awaitValue(1, "and watched") { repo.changeEvents.subscriptionCount.value }
+        val calls = { listOf(repo.listCalls.get(), repo.checks.size, repo.watched.size, repo.grantRechecks.get()) }
+        val before = calls()
+
+        // In steps, each with real time for a question on another thread to be counted.
+        repeat(60) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+            Thread.sleep(5L)
+        }
+
+        assertEquals("listings, checks, watches, grant checks", before, calls())
+        vm.stopWatching()
+    }
+
+    /** What the list says of a closed subfolder is as old as the last listing, so opening it asks, once. */
+    @Test
+    fun `S8-A212 - a subfolder opened is asked once, and the folder listed only when it differs`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        assertStays(0, "the list itself has just been read") { repo.checks.size }
+
+        vm.watchPanelLevel("A-root/sub")
+        awaitValue(listOf(setOf("A-root/sub")), "only the subfolder is asked") { repo.checks.toList() }
+        assertStays(before, "it is as listed") { repo.listCalls.get() }
+        vm.watchPanelLevel(null)
+        assertStays(1, "leaving it asks nothing") { repo.checks.size }
+
+        repo.listings[a] = rootOf(a, "A.md", "fresh.md")
+        vm.watchPanelLevel("A-root/sub")
+        awaitValue(listOf("A.md", "fresh.md"), "listed again") { vm.noteNames }
+        assertStays(2 to before + 1, "one question, one listing") { repo.checks.size to repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    @Test
+    fun `S8-A212 - a subfolder opened while a listing runs is asked after it`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        val gate = CompletableDeferred<Unit>().also { repo.gate = it }
+        vm.refresh()
+        awaitValue(before + 1, "a listing runs") { repo.listCalls.get() }
+
+        vm.watchPanelLevel("A-root/sub")
+        assertStays(0, "not asked now") { repo.checks.size }
+        repo.gate = null
+        gate.complete(Unit)
+
+        awaitValue(1, "asked after it") { repo.checks.size }
+        vm.stopWatching()
+    }
+
+    @Test
+    fun `S8-A212 - an answer about the list before the last one lists nothing`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        repo.listings[a] = rootOf(a, "A.md", "away.md")
+        val gate = CompletableDeferred<Unit>().also { repo.checkGate = it }
+
+        vm.watchPanelLevel("A-root/sub")
+        awaitValue(1, "the old list is asked about") { repo.checks.size }
+        vm.refresh()
+        awaitValue(listOf("A.md", "away.md"), "listed by the screen") { vm.noteNames }
+        repo.checkGate = null
+        gate.complete(Unit)
+
+        assertStays(before + 1, "and not listed twice") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    /** The change is told of in the folder left behind, within the 300 ms before it would be listed. */
+    @Test
+    fun `S8-A212 - a change is not lost when a subfolder is opened right after it`() {
+        val vm = watchedVm()
+        val before = repo.listCalls.get()
+        repo.changeEvents.tryEmit(Unit)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        assertEquals("not listed yet", before, repo.listCalls.get())
+
+        vm.watchPanelLevel("A-root/sub")
+
+        awaitValue(before + 1, "listed") { repo.listCalls.get() }
+        vm.stopWatching()
+    }
+
+    @Test
+    fun `S8-A212 - the rest after a listing is as long as it took, up to 3 seconds`() {
+        assertEquals(400.milliseconds, restAfter(400.milliseconds))
+        assertEquals(3.seconds, restAfter(20.seconds))
     }
 
     @Test

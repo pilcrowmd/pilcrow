@@ -92,6 +92,12 @@ internal class DraftKeeper(
     @Volatile
     private var printed: Printed? = null
 
+    // S8-A196: a document whose baseline [text] a draft was restored onto, and what the draft was typed on.
+    private class Restored(val document: DocumentId, val text: String, val typedOn: String)
+
+    @Volatile
+    private var restored: Restored? = null
+
     // A draft found protected stays protected until it is rewritten: asking again would read the whole
     // file again after every write (and the file is the user's, possibly on a slow provider).
     private val protectedSeen = HashSet<Pair<Uri, Long>>()
@@ -159,6 +165,15 @@ internal class DraftKeeper(
         held += uri
         unanswered += uri
         cancelPending()
+    }
+
+    /**
+     * A draft typed on another version of the file ([typedOn], its [Draft.baseline]) is about to be restored
+     * onto [doc]. Its next draft must go on saying so, or after another restart it would be
+     * offered as typed on the version now on disk. Ends with the next save or another document.
+     */
+    fun restoresOnto(doc: Document, typedOn: String) {
+        restored = Restored(doc.id, slot.baseline, typedOn)
     }
 
     /** The user answered the offer of [uri]'s stored draft: it is no longer kept apart from the document's. */
@@ -258,7 +273,11 @@ internal class DraftKeeper(
     }
 
     private fun draftOf(doc: Document, uri: Uri): Draft =
-        Draft(uri, doc.content, slot.lineEnding.value, baselinePrint(), timing.now())
+        Draft(uri, doc.content, slot.lineEnding.value, typedOn(doc), timing.now())
+
+    /** The fingerprint of the text [doc]'s edits were typed on: its baseline's, or a restored draft's own. */
+    private fun typedOn(doc: Document): String =
+        restored?.takeIf { it.document == doc.id && it.text === slot.baseline }?.typedOn ?: baselinePrint()
 
     private fun baselinePrint(): String {
         val text = slot.baseline

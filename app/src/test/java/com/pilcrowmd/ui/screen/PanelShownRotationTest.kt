@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 
 /**
  * S8-A144 T11: the panel the reader's Files button showed is still shown after the Activity is recreated
- * (a rotation), through [rememberPanelShown] and the real [PanelScaffold]. A tablet upright, a document
+ * (a rotation), through [rememberUprightPanelShown] and the real [PanelScaffold]. A tablet upright, a document
  * open. Taps are synchronous Compose input, so `waitForIdle` is a real barrier.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -33,7 +33,7 @@ class PanelShownRotationTest {
 
     private fun showScreen(restoration: StateRestorationTester) {
         restoration.setContent {
-            var shown by rememberPanelShown()
+            var shown by rememberUprightPanelShown()
             PanelScaffold(
                 enabled = true,
                 panel = { Text("the panel", modifier = it) },

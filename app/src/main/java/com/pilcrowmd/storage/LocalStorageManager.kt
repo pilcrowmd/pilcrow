@@ -150,9 +150,11 @@ class LocalStorageManager(
     private val followSystemThemeKey = booleanPreferencesKey("follow_system_theme")
     private val nightThemeKey = stringPreferencesKey("night_theme")
     private val confirmExitKey = booleanPreferencesKey("confirm_exit")
+    private val keepCopiesKey = booleanPreferencesKey("keep_copies")
     private val pdfColorsKey = stringPreferencesKey("pdf_colors")
     private val pdfMarginsKey = stringPreferencesKey("pdf_margins")
     private val startTabKey = stringPreferencesKey("start_tab")
+    private val landscapePanelShownKey = booleanPreferencesKey("landscape_panel_shown")
     private val readingWidthKey = stringPreferencesKey("reading_width")
     private val dismissedImageFoldersKey = stringSetPreferencesKey("dismissed_image_folders")
     private val documentsOpenedKey = intPreferencesKey("documents_opened")
@@ -238,6 +240,10 @@ class LocalStorageManager(
             .getOrDefault(StartTab.RECENT) // unset, corrupt or unknown: the default
     }
 
+    override val landscapePanelShown: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[landscapePanelShownKey] ?: true // Default: shown, as before S8-A214
+    }.distinctUntilChanged()
+
     override val readingWidth: Flow<ReadingWidth> = dataStore.data.map { prefs ->
         runCatching { ReadingWidth.valueOf(prefs[readingWidthKey].orEmpty()) }
             .getOrDefault(ReadingWidth.MEDIUM) // unset, corrupt or unknown: the default (S8-A159)
@@ -261,6 +267,10 @@ class LocalStorageManager(
 
     override val confirmExit: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[confirmExitKey] ?: true
+    }.distinctUntilChanged()
+
+    override val keepCopies: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[keepCopiesKey] ?: true // Default: ON (S8-A210)
     }.distinctUntilChanged()
 
     override val documentsOpened: Flow<Int> = dataStore.data.map { prefs ->
@@ -316,6 +326,26 @@ class LocalStorageManager(
             } else {
                 prefs[recentFilesKey] = encodeRecents(updated)
             }
+        }
+    }
+
+    override suspend fun moveFiles(moves: List<FileMove>) {
+        dataStore.edit { prefs ->
+            prefs[recentFilesKey]?.let { raw ->
+                val moved = decodeRecents(raw).withMoved(moves, { it.uri }) { row, move ->
+                    row.copy(uri = move.to, displayName = move.name)
+                }
+                prefs[recentFilesKey] = encodeRecents(moved)
+            }
+            prefs[scrollPositionsKey]?.let { raw ->
+                prefs[scrollPositionsKey] = encodeScrollPositions(decodeScrollPositions(raw).withMovedKeys(moves))
+            }
+            prefs[renderModeOverridesKey]?.let { raw ->
+                val moved = decodeRenderModeOverrides(raw).withMovedKeys(moves)
+                prefs[renderModeOverridesKey] = encodeRenderModeOverrides(moved)
+            }
+            moves.firstOrNull { it.from.toString() == prefs[lastFileUriKey] }
+                ?.let { prefs[lastFileUriKey] = it.to.toString() }
         }
     }
 
@@ -413,6 +443,10 @@ class LocalStorageManager(
         dataStore.edit { prefs -> prefs[startTabKey] = tab.name }
     }
 
+    override suspend fun setLandscapePanelShown(shown: Boolean) {
+        dataStore.edit { prefs -> prefs[landscapePanelShownKey] = shown }
+    }
+
     override suspend fun setReadingWidth(width: ReadingWidth) {
         dataStore.edit { prefs -> prefs[readingWidthKey] = width.name }
     }
@@ -431,6 +465,10 @@ class LocalStorageManager(
 
     override suspend fun setConfirmExit(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[confirmExitKey] = enabled }
+    }
+
+    override suspend fun setKeepCopies(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[keepCopiesKey] = enabled }
     }
 
     override suspend fun setNightTheme(mode: ThemeMode) {

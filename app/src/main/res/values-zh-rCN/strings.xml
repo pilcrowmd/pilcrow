@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">导出失败</string>
     <string name="main_banner_not_utf8">此文件不是 UTF-8 编码，保存会更改其内容。\n点按以另存副本…</string>
     <string name="main_banner_transient">只读：已从其他应用打开。\n点按以允许编辑或另存副本…</string>
+    <string name="main_banner_saved_copy">已保存的副本（%1$s）。原文件可能较新。</string>
     <string name="main_banner_changed">此文件刚刚在 PilcrowMD 之外被更改。点按以重新加载。</string>
     <string name="main_banner_changed_edits">此文件刚刚在 PilcrowMD 之外被更改。</string>
     <string name="main_action_reload">重新加载</string>
@@ -221,7 +222,7 @@
     <string name="settings_credit_prism4j">Prism4j：语法高亮（Apache-2.0）</string>
     <string name="settings_credit_sora">Sora Editor：代码编辑器（LGPL-2.1）</string>
     <string name="settings_credit_jlatexmath">JLatexMath：数学公式渲染（GPL w/ classpath）</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (基于 Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">开源许可</string>
     <string name="licenses_title">开源许可</string>
     <string name="licenses_pane_title">开源许可</string>
@@ -240,6 +241,9 @@
     <string name="render_code_copy">复制</string>
     <string name="render_code_copied">已复制</string>
     <string name="render_code_too_large_to_copy">内容过大，无法复制</string>
+    <string name="selection_share">分享</string>
+    <string name="selection_copy_paragraph">复制段落</string>
+    <string name="selection_copy_note">复制整篇笔记</string>
     <string name="render_code_block_failed">[无法渲染代码块]</string>
     <string name="render_latex_failed">[无法渲染 LaTeX 块]</string>
     <string name="render_table_failed">[无法渲染表格]</string>
@@ -320,6 +324,12 @@
     <string name="settings_start_tab">启动时的标签页</string>
     <string name="settings_confirm_exit">退出前确认</string>
     <string name="settings_confirm_exit_summary">在开始屏幕上按两次返回键退出应用</string>
+    <string name="settings_keep_copies">保留来自其他应用的笔记副本</string>
+    <string name="settings_keep_copies_summary">方便您从“最近”中再次打开。副本只保存在此设备上，不包含在手机备份中。</string>
+    <string name="settings_delete_copies_title">要删除已保存的副本吗？</string>
+    <string name="settings_delete_copies_confirm">删除</string>
+    <string name="recent_lost_note">PilcrowMD 已无法访问此文件，这通常是因为其他应用只共享了一次。</string>
+    <string name="recent_saved_copy">已保存的副本</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">收藏</string>
@@ -334,8 +344,11 @@
     <string name="file_panel_add_favorite">添加到收藏</string>
     <string name="file_panel_remove_recent_title">要从“最近”中移除 %1$s 吗？</string>
     <string name="file_panel_remove_note">这只会将其从列表中移除。文件仍保留在您的设备上。</string>
+    <string name="file_panel_remove_copy_note">这会将其从列表中移除，并删除已保存的副本。原文件不受影响。</string>
+    <string name="file_panel_remove_lost_note">这只会将其从列表中移除。不会删除任何文件。</string>
     <string name="file_panel_cancel">取消</string>
     <string name="file_panel_file_missing">找不到此文件</string>
+    <string name="file_panel_on_date">%1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · %2$s编辑</string>
     <string name="file_panel_favorite_line">%1$s编辑</string>
     <string name="file_panel_favorite_added">%1$s添加</string>

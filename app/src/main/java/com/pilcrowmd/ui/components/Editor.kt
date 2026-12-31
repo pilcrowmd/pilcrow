@@ -290,7 +290,9 @@ fun MarkdownEditor(
                         }
                     }
 
-                    // Restore initial cursor position
+                    // Restore initial cursor position. The kept text's selection is read now: the screen may
+                    // select a search match before the post runs (S8-A209).
+                    val kept = if (keepsText) editor.cursor.left to editor.cursor.right else null
                     editor.post {
                         try {
                             // The ViewModel's caret is a file offset (S8-A64).
@@ -299,9 +301,12 @@ fun MarkdownEditor(
                             // Kept text already has the caret and the scroll the user left; move them
                             // only if the ViewModel moved the caret meanwhile (Read was scrolled).
                             val caretNow = editor.fileOffsetOf(editor.cursor.left)
-                            if (keepsText && caretNow == editor.fileOffsetOf(clampedCursor)) return@post
+                            val untouched = kept == editor.cursor.left to editor.cursor.right
+                            if (untouched && caretNow == editor.fileOffsetOf(clampedCursor)) return@post
                             val pos = editor.text.indexer.getCharPosition(clampedCursor)
-                            editor.setSelection(pos.line, pos.column)
+                            // Such a match starts at this caret, and stays selected.
+                            val matchSelected = editor.cursor.isSelected && editor.cursor.left == clampedCursor
+                            if (!matchSelected) editor.setSelection(pos.line, pos.column)
                             // Issue #15: the caret's line in the middle, as it was in the reader.
                             editor.revealLineInMiddleWhenSettled(pos.line)
                         } catch (e: Exception) {

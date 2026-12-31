@@ -175,7 +175,7 @@ class PdfWideTableTest {
                 builder.forEachBlock(spec) { _, _, view ->
                     val rows = view.findViewById<LinearLayout>(R.id.table_layout)
                     val row = rows.getChildAt(rows.childCount - 1) as ViewGroup
-                    assertEquals("height", measured.bottom - measured.top, view.measuredHeight)
+                    assertEquals("height", measured.bottom - measured.top, view.measuredHeight - view.paddingBottom)
                     assertEquals(fit.columnWidths.toList(), (0 until row.childCount).map { row.getChildAt(it).width })
                 }
             }

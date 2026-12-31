@@ -100,8 +100,11 @@ class SearchPaintedParityTest {
         return List(blocks) { position -> matches.count { it.adapterPosition == position } }
     }
 
-    private fun appSearch(markdown: String, query: String): List<SearchMatch> {
-        val blocks = AdapterBlocks.of(ReaderTree.build(readerMarkwon(), markdown, plain = false))
+    private fun appSearch(markdown: String, query: String, drawn: Boolean = false): List<SearchMatch> {
+        val markwon = readerMarkwon()
+        val blocks = AdapterBlocks.of(ReaderTree.build(markwon, markdown, plain = false))
+        blocks.forEach { it.unlink() }
+        if (drawn) blocks.forEach { paintedTexts(markwon, it) }
         return SearchMarkdownUseCase(ReaderWords.ENGLISH, formulaSource = ::readerFormulaSource)
             .findSearchMatches(markdown, blocks, query)
     }
@@ -258,16 +261,19 @@ class SearchPaintedParityTest {
     // --- S8-A185 ---
 
     /**
-     * [marked] is a note with an `@` before every "x" the reader shows as text. The app finds exactly those,
-     * as many in each block as are painted, and each at its own place in the source, where Edit selects it.
+     * [marked] is a note with an `@` before every [word] the reader shows as text. The app finds exactly those,
+     * as many in each block as are painted, and each at its own place in the source, where Edit selects it,
+     * before the note was drawn and after: drawing rewrites some formulas in the tree.
      */
-    private fun assertFindsEveryShownX(marked: String) {
+    private fun assertFindsEveryShownX(marked: String, word: String = "x") {
         val markdown = marked.replace("@", "")
         val places = marked.indices.filter { marked[it] == '@' }.mapIndexed { before, at -> at - before }
-        val found = appSearch(markdown, "x")
+        val found = appSearch(markdown, word)
         assertEquals("places in <$markdown>", places, found.map { it.startIndex })
-        val painted = paintedCounts(markdown, "x")
-        assertEquals("painted in <$markdown>", painted, appCounts(markdown, "x", painted.size))
+        val foundOnceDrawn = appSearch(markdown, word, drawn = true)
+        assertEquals("places in <$markdown>, drawn", places, foundOnceDrawn.map { it.startIndex })
+        val painted = paintedCounts(markdown, word)
+        assertEquals("painted in <$markdown>", painted, appCounts(markdown, word, painted.size))
         assertEquals("ordinals", painted.flatMap { count -> List(count) { it } }, found.map { it.occurrenceInBlock })
     }
 
@@ -328,15 +334,158 @@ class SearchPaintedParityTest {
     /** Drawing a `\ce` formula rewrites its source in the tree, over several lines into one. */
     @Test
     fun `a match after a chemistry formula that was drawn has its own place`() {
-        for (markdown in listOf("$$\n\\ce{x\n->\nx}\n$$\n\nx", "1. \$\\ce{a x}$ x")) {
-            val markwon = readerMarkwon()
-            val blocks = AdapterBlocks.of(ReaderTree.build(markwon, markdown, plain = false))
-            blocks.forEach { it.unlink() }
-            blocks.forEach { paintedTexts(markwon, it) }
-            val found = SearchMarkdownUseCase(ReaderWords.ENGLISH, formulaSource = ::readerFormulaSource)
-                .findSearchMatches(markdown, blocks, "x")
-            assertEquals(markdown, listOf(markdown.lastIndexOf('x')), found.map { it.startIndex })
+        assertFindsEveryShownX("$$\n\\ce{x\n->\nx}\n$$\n\n@x")
+        assertFindsEveryShownX("1. \$\\ce{a x}$ @x")
+    }
+
+    // --- S8-A209: the place of a word after something the reader does not paint, or paints as a picture ---
+
+    @Test
+    fun `text after a chemistry formula that is not closed is found at its own place`() {
+        assertFindsEveryShownX("> $$\n> \\ce{H2O}\n\n@x\n\nend $$ @x")
+        assertFindsEveryShownX("> $$\n> \\ce{x}\n\n@x")
+        assertFindsEveryShownX("- $$\n  \\ce{x}\n\n@x")
+    }
+
+    @Test
+    fun `a match after a formula behind a link, a picture or a diagram has its own place`() {
+        assertFindsEveryShownX("[a](u.md)\$a x$ @x")
+        assertFindsEveryShownX("[a](u.md \"title\") \$a x$ @x")
+        assertFindsEveryShownX("[a](u.md)\n\n$$\nx\n$$\n\n@x")
+        assertFindsEveryShownX("![alt](u.png) \$a x$ @x")
+        assertFindsEveryShownX("```mermaid\ngraph TD\n```\n\n$$\nx\n$$\n\n@x")
+    }
+
+    @Test
+    fun `a match after a formula that was drawn from other text and stands behind a link has its own place`() {
+        assertFindsEveryShownX("[a](u.md)\n\n$$\n\\ce{a x}\n$$\n\n@x")
+        assertFindsEveryShownX("[a](u.md)\n\n$$\nx \\tag{1}\n$$\n\n@x")
+        assertFindsEveryShownX("[a](u.md)\$x \\notag$ @x")
+    }
+
+    /** The parser takes the signs of the quote and the spaces of the list item off the formula's lines. */
+    @Test
+    fun `a match after a formula behind a link in a quote or a list has its own place`() {
+        assertFindsEveryShownX("> [a](u.md)\n>\n> $$\n> x\n> $$\n>\n> @x")
+        assertFindsEveryShownX("> [a](u.md)\n>\n> \\[\n> x\n> \\]\n>\n> @x")
+        assertFindsEveryShownX("- [a](u.md)\n\n  $$\n  a\n  x\n  $$\n\n  @x")
+        assertFindsEveryShownX("> [a](u.md)\n> $$\n> x\n\n@x")
+        // And the backslash of a `|` off a table cell's.
+        assertFindsEveryShownX("| \$a \\| x$ @x |\n|---|\n| @x |\n")
+    }
+
+    /** The parser wants at least one character between the first pair of signs and the one that closes it. */
+    @Test
+    fun `a match after a formula that starts with dollars has its own place`() {
+        assertFindsEveryShownX("a $$$$ x$ b$$ @x")
+    }
+
+    @Test
+    fun `dollars in an address are no formula`() {
+        assertFindsEveryShownX("[1]($$)\n\n\\[ x^2 \\]\n\n@x")
+        assertFindsEveryShownX("[1]($$)\n\n$$\nx\n$$\n\n@x")
+        assertFindsEveryShownX("[1]: $$\n\n$$\nx\n$$\n\n@x")
+    }
+
+    @Test
+    fun `a line that closes no formula opens the next one`() {
+        assertFindsEveryShownX("> > $$\n> > y\n> $$\n> x\n> $$\n>\n> @x")
+        assertFindsEveryShownX("- $$\n  y\n $$\n x\n $$\n\n@x")
+        assertFindsEveryShownX("- a\n  - $$\n    y\n  $$\n  x\n  $$\n\n@x")
+        assertFindsEveryShownX("- $$\n  y\n\n> $$\n> x\n> $$\n>\n> @x")
+        assertFindsEveryShownX("[1]: $$\n\"x\"\n\n$$\n\"x\"\n$$\n\n@x")
+    }
+
+    @Test
+    fun `a sign after a formula or a code block is not found in the line that closes it`() {
+        assertFindsEveryShownX("$$\na\n$$\n\n@\$**b**", "\$")
+        assertFindsEveryShownX("> $$\n> a\n> $$\n>\n> `@$$`", "$$")
+        assertFindsEveryShownX("- ```\n  a\n  ```\n\n  @`**b**", "`")
+    }
+
+    @Test
+    fun `a word after an address, a picture or a diagram is not found inside it`() {
+        assertFindsEveryShownX("[a](x.md)@x")
+        assertFindsEveryShownX("[**a**](x.md)**@x**")
+        assertFindsEveryShownX("[a](<x y.md> 'x')@x [a](x(x).md)@x [a](x\n\"x\")@x")
+        assertFindsEveryShownX("[a][x]@x\n\n[x]: u.md")
+        assertFindsEveryShownX("![x](x.png)@x ![](x.png)@x [![x](x.png)](x.md)@x")
+        // Asked for the place only: a diagram is painted by an entry of its own, not by the one used here.
+        val diagram = "```mermaid\ngraph x\n```\n\nx"
+        assertEquals(listOf(diagram.lastIndex), appSearch(diagram, "x").map { it.startIndex })
+        assertFindsEveryShownX("```x\n@x\n```\n\n```x\n@x\n```")
+        // The closing line stands further left than the opening one, so it is not known for sure and left.
+        assertFindsEveryShownX("   ```\na\n```\n\n```x\n@x\n```\n@x")
+        // No line of code, or an empty first one.
+        assertFindsEveryShownX("```x\n```\n@x")
+        assertFindsEveryShownX("```\na\n```\n\n```x\n\n```\n@x")
+        // The text of a link ends on a line of its own.
+        assertFindsEveryShownX("> [a\n> ](x.md)@x ![a\n> ](x.png)@x")
+        assertFindsEveryShownX("- [a\n\t](x.md)@x [`\na\n`](x.md)@x")
+        assertFindsEveryShownX("[](x.md)@x [](u.md \" x\") @x")
+        // Signs that look like a fence, before an empty block.
+        assertFindsEveryShownX("````a````\n\n```x\n```\n\n@x")
+        assertFindsEveryShownX("````a````\n\n```x\n\n```\n\n@x")
+        assertFindsEveryShownX("   ```\na\n```\n\n```x\n```\n@x")
+        assertFindsEveryShownX("```a```\n\n```\nb\n```\n\n\\@`", "`")
+        assertFindsEveryShownX("````a````\n\n```\n```\n\n\\@`", "`")
+        assertFindsEveryShownX("```&amp;\n```\n\n\\@`", "`")
+        assertFindsEveryShownX("```x&amp;y\\*\n@x\n```\n\n@x")
+        // In a footnote.
+        assertFindsEveryShownX("a[^1]\n\n[^1]: ```x\n    @x\n    ```\n\n```x\n@x\n```\n\n@x")
+        assertFindsEveryShownX("[a](u.md)[^1]\n\n[^1]: $$\n    x\n    $$\n\n@x")
+        // Links without such an address.
+        assertFindsEveryShownX("[<http://a.b/c>](x.md)@x [<http://a.b/c>] @x")
+        val mail = "[<a@b.cd>](x.md)x"
+        assertEquals(listOf(mail.lastIndex), appSearch(mail, "x").map { it.startIndex })
+        assertFindsEveryShownX("> [<b>a\n> ](x.md)@x")
+        assertFindsEveryShownX("<mailto:a.b:c>\\@>", ">")
+        assertFindsEveryShownX("<http://a.b>\\@>", ">")
+        assertFindsEveryShownX("<http://a.b/@x>@x [see http://a.b/c ][@x] @x")
+    }
+
+    /** The place only: frontmatter is painted by an entry of its own. Its `yaml` is the app's, not the note's. */
+    @Test
+    fun `a word after frontmatter is found at its own place`() {
+        val markdown = "---\ntitle: a\n---\n\nb --- Q&A\n\n`x`-x"
+        assertEquals(listOf(markdown.indexOf("a\n")), appSearch(markdown, "title: a").map { it.startIndex + 7 })
+        assertEquals(listOf(markdown.indexOf("b ")), appSearch(markdown, "b -").map { it.startIndex })
+        assertEquals(listOf(markdown.lastIndex - 3, markdown.lastIndex), appSearch(markdown, "x").map { it.startIndex })
+        val dash = "---\na: 1\n---\n\n`-`"
+        assertEquals(listOf(dash.lastIndex - 1), appSearch(dash, "-").map { it.startIndex })
+    }
+
+    /** M-160: strict Markdown knows no such link; a pass over the tree makes it one. */
+    @Test
+    fun `a word after a link to a note with a space in its name is not found inside it`() {
+        val markdown = "[a](x 2.md)x"
+        val document = ReaderTree.build(readerMarkwon(), markdown, plain = false)
+        linkBareNotes(document, setOf("x 2.md"))
+        val found = search.findSearchMatches(markdown, AdapterBlocks.of(document), "x")
+        assertEquals(listOf(markdown.lastIndex), found.map { it.startIndex })
+    }
+
+    @Test
+    fun `code and HTML in a quote or a list item are found line by line`() {
+        assertFindsEveryShownX("> ```\n> a\n> @x b\n>\n>   @x\n> ```\n>\n> @x")
+        assertFindsEveryShownX("- a\n\n  ```\n  a\n    @x b\n  ```\n\n  @x")
+        assertFindsEveryShownX("- - ```mermaid\n    y\n    ```\n  - ```\n    a\n    @x\n    ```")
+        // The end of the item or quote closes the first block, so the next fence opens the second.
+        assertFindsEveryShownX("- ```\n  a\n```\n@x\n```\n\n@x")
+        assertFindsEveryShownX("> ```\n> a\n```\n@x\n```\n\n@x")
+        assertFindsEveryShownX("    a\n    @x\n\n@x")
+        assertFindsEveryShownX("> <div>\n> @x\n> </div>\n>\n> @x")
+        // The last sign is the tag's, not the quote's. The place only: a tag without text paints nothing.
+        for (tag in listOf("> <div\n> class=\"a\"\n> >", "> <div\n> >")) {
+            assertEquals(tag, listOf(tag.lastIndex), appSearch(tag, ">").map { it.startIndex })
         }
+        assertFindsEveryShownX("> `a\n> @x` @x")
+        // Four spaces in, a `>` is no quote.
+        assertFindsEveryShownX("`a\n    > @x` @x")
+        assertFindsEveryShownX("> `a\n>     > @x` @x")
+        assertFindsEveryShownX("> `a\n> `\\@>", ">")
+        assertFindsEveryShownX("> `a\n>     @>`", ">")
+        assertFindsEveryShownX("> ```\r\n> a\r\n> @x b\r\n> ```\r\n>\r\n> @x")
     }
 
     // --- S8-A173 ---
@@ -345,6 +494,18 @@ class SearchPaintedParityTest {
     fun `a table in a list item is counted as the reader paints it, as a table block of its own`() {
         // Painted: the item, then the lifted table's cells, then the rest of the item ("after a": two).
         assertParity("- item\n\n  | a | b |\n  |---|---|\n  | a | x |\n\n  after a\n", "a", listOf(0, 2, 2))
+    }
+
+    // --- S8-A208 ---
+
+    @Test
+    fun `a table in a quote, a callout or first in its item is counted as the reader paints it`() {
+        val table = "| tip | b |\n|---|---|\n| tip | tip |"
+        val quoted = table.prependIndent("> ")
+        assertParity("> tip\n>\n$quoted\n>\n> tip tip\n", "tip", listOf(1, 3, 2))
+        // The title is painted once, above the table, not again on the text under it.
+        assertParity("> [!TIP]\n>\n$quoted\n>\n> tip tip\n", "tip", listOf(1, 3, 2))
+        assertParity("- ${table.prependIndent("  ").trim()}\n- tip\n", "tip", listOf(0, 3, 1))
     }
 
     // --- M-332 ---

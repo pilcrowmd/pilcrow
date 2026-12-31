@@ -10,10 +10,11 @@ import com.pilcrowmd.di.AppContainer
 import com.pilcrowmd.di.DefaultAppContainer
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.MainActivityRule
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -21,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
@@ -46,6 +46,9 @@ class SystemBarContrastTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @get:Rule
+    val mainActivity = MainActivityRule()
+
     private lateinit var storageScope: CoroutineScope
 
     @Before
@@ -65,11 +68,11 @@ class SystemBarContrastTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     @Test
     fun `the nav-bar contrast scrim is left off once edge-to-edge has been set up`() {
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val activity = mainActivity.build().setup().get()
 
         // Compose's recomposer runs on Choreographer frames, so advance the clock one frame per
         // poll; a bare idle() would never let the LaunchedEffect run.

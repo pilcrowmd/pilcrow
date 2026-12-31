@@ -452,7 +452,7 @@ private val LETTER_SIZE = 9.dp
 private fun indentOf(depth: Int): Dp = 16.dp + LEVEL_INDENT * depth
 
 @Composable
-private fun whenText(mark: Mark, ago: Ago): String {
+internal fun whenText(mark: Mark, ago: Ago): String {
     val short = shortAgo(ago)
     return when (mark) {
         Mark.NEW -> short?.let { stringResource(R.string.files_added_ago, it) }
@@ -488,7 +488,7 @@ private fun count(plural: Int, n: Long): String {
 
 /** M8: "<name>, new, added 12 minutes ago", "<name>, updated, 1 hour ago", or the name alone. */
 @Composable
-private fun noteDescription(row: FileRowUi.Note): String {
+internal fun noteDescription(row: FileRowUi.Note): String {
     val mark = row.mark ?: return row.name
     val long = row.ago?.let { longAgo(it) }
     return when (mark) {
@@ -607,6 +607,7 @@ internal fun FolderMessageToast(message: FolderMessage?, onShown: () -> Unit, mo
             FolderMessage.ALREADY_LISTED -> stringResource(R.string.files_message_already_listed)
             FolderMessage.NOT_A_FOLDER -> stringResource(R.string.files_message_not_a_folder)
             FolderMessage.PERMISSION_REFUSED -> stringResource(R.string.files_message_permission_refused)
+            FolderMessage.FILE_REFUSED -> stringResource(R.string.main_load_failed)
             null -> ""
         }
         Text(

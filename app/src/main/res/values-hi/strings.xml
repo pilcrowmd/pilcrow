@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">निर्यात नहीं हो सका</string>
     <string name="main_banner_not_utf8">यह फ़ाइल UTF-8 नहीं है, इसलिए सेव करने से यह बदल जाएगी.\nकॉपी सेव करने के लिए टैप करें…</string>
     <string name="main_banner_transient">केवल पढ़ने के लिए: दूसरे ऐप से खोली गई.\nबदलाव की अनुमति देने या कॉपी सेव करने के लिए टैप करें…</string>
+    <string name="main_banner_saved_copy">सेव की गई कॉपी (%1$s). मूल फ़ाइल इससे नई हो सकती है.</string>
     <string name="main_banner_changed">यह फ़ाइल अभी-अभी PilcrowMD के बाहर बदली गई है. फिर से लोड करने के लिए टैप करें.</string>
     <string name="main_banner_changed_edits">यह फ़ाइल अभी-अभी PilcrowMD के बाहर बदली गई है.</string>
     <string name="main_action_reload">फिर से लोड करें</string>
@@ -223,7 +224,7 @@
     <string name="settings_credit_prism4j">Prism4j: सिंटैक्स हाइलाइटिंग (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor: कोड एडिटर (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath: गणित रेंडरिंग (GPL w/ classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (Source Serif 4 पर आधारित), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">ओपन सोर्स लाइसेंस</string>
     <string name="licenses_title">ओपन सोर्स लाइसेंस</string>
     <string name="licenses_pane_title">ओपन सोर्स लाइसेंस</string>
@@ -242,6 +243,9 @@
     <string name="render_code_copy">कॉपी करें</string>
     <string name="render_code_copied">कॉपी हो गया</string>
     <string name="render_code_too_large_to_copy">कॉपी करने के लिए बहुत बड़ा</string>
+    <string name="selection_share">शेयर करें</string>
+    <string name="selection_copy_paragraph">पैराग्राफ़ कॉपी करें</string>
+    <string name="selection_copy_note">पूरा नोट कॉपी करें</string>
     <string name="render_code_block_failed">[कोड ब्लॉक रेंडर नहीं हो सका]</string>
     <string name="render_latex_failed">[LaTeX ब्लॉक रेंडर नहीं हो सका]</string>
     <string name="render_table_failed">[तालिका रेंडर नहीं हो सकी]</string>
@@ -302,7 +306,7 @@
         <item quantity="other">%d मिनट</item>
     </plurals>
     <plurals name="files_hours_long">
-        <item quantity="one">%d घंटा</item>
+        <item quantity="one">%d घंटे</item>
         <item quantity="other">%d घंटे</item>
     </plurals>
     <plurals name="files_days_long">
@@ -329,6 +333,12 @@
     <string name="settings_start_tab">शुरुआती टैब</string>
     <string name="settings_confirm_exit">बाहर निकलने से पहले पुष्टि करें</string>
     <string name="settings_confirm_exit_summary">शुरुआती स्क्रीन पर ऐप से बाहर निकलने के लिए दो बार वापस दबाएँ</string>
+    <string name="settings_keep_copies">दूसरे ऐप से आए नोट की कॉपी रखें</string>
+    <string name="settings_keep_copies_summary">ताकि वे हाल की सूची से फिर से खुल सकें. कॉपी इसी डिवाइस पर रहती हैं और फ़ोन के बैकअप में शामिल नहीं होतीं.</string>
+    <string name="settings_delete_copies_title">सेव की गई कॉपी मिटाएं?</string>
+    <string name="settings_delete_copies_confirm">मिटाएं</string>
+    <string name="recent_lost_note">PilcrowMD के पास अब इस फ़ाइल का ऐक्सेस नहीं है, अक्सर इसलिए कि दूसरे ऐप ने इसे सिर्फ़ एक बार शेयर किया था.</string>
+    <string name="recent_saved_copy">सेव की गई कॉपी</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">पसंदीदा</string>
@@ -343,8 +353,11 @@
     <string name="file_panel_add_favorite">पसंदीदा में जोड़ें</string>
     <string name="file_panel_remove_recent_title">%1$s को हाल की सूची से हटाएं?</string>
     <string name="file_panel_remove_note">इससे यह केवल सूची से हटेगी. फ़ाइल आपके डिवाइस पर बनी रहेगी.</string>
+    <string name="file_panel_remove_copy_note">इससे यह सूची से हटेगी और सेव की गई कॉपी मिट जाएगी. मूल फ़ाइल वैसी ही रहेगी.</string>
+    <string name="file_panel_remove_lost_note">इससे यह केवल सूची से हटेगी. कोई फ़ाइल नहीं मिटेगी.</string>
     <string name="file_panel_cancel">रद्द करें</string>
     <string name="file_panel_file_missing">यह फ़ाइल नहीं मिल रही</string>
+    <string name="file_panel_on_date">%1$s को</string>
     <string name="file_panel_favorite_line_folder">%1$s · %2$s संपादित की गई</string>
     <string name="file_panel_favorite_line">%1$s संपादित की गई</string>
     <string name="file_panel_favorite_added">%1$s जोड़ी गई</string>

@@ -1,0 +1,40 @@
+aggiunta 1 min fa | a.md, nuova, aggiunta 1 minuto fa
+aggiunta 2 min fa | a.md, nuova, aggiunta 2 minuti fa
+aggiunta 5 min fa | a.md, nuova, aggiunta 5 minuti fa
+aggiunta 21 min fa | a.md, nuova, aggiunta 21 minuti fa
+aggiunta 1 h fa | a.md, nuova, aggiunta 1 ora fa
+aggiunta 2 h fa | a.md, nuova, aggiunta 2 ore fa
+aggiunta 5 h fa | a.md, nuova, aggiunta 5 ore fa
+aggiunta 21 h fa | a.md, nuova, aggiunta 21 ore fa
+aggiunta 1 g fa | a.md, nuova, aggiunta 1 giorno fa
+aggiunta 2 g fa | a.md, nuova, aggiunta 2 giorni fa
+aggiunta 5 g fa | a.md, nuova, aggiunta 5 giorni fa
+aggiunta 21 g fa | a.md, nuova, aggiunta 21 giorni fa
+aggiornata 1 min fa | a.md, aggiornata, 1 minuto fa
+aggiornata 2 min fa | a.md, aggiornata, 2 minuti fa
+aggiornata 5 min fa | a.md, aggiornata, 5 minuti fa
+aggiornata 21 min fa | a.md, aggiornata, 21 minuti fa
+aggiornata 1 h fa | a.md, aggiornata, 1 ora fa
+aggiornata 2 h fa | a.md, aggiornata, 2 ore fa
+aggiornata 5 h fa | a.md, aggiornata, 5 ore fa
+aggiornata 21 h fa | a.md, aggiornata, 21 ore fa
+aggiornata 1 g fa | a.md, aggiornata, 1 giorno fa
+aggiornata 2 g fa | a.md, aggiornata, 2 giorni fa
+aggiornata 5 g fa | a.md, aggiornata, 5 giorni fa
+aggiornata 21 g fa | a.md, aggiornata, 21 giorni fa
+
+Aperto 5 min fa | Work · aperto 5 min fa | Modificato 5 min fa | Work · modificato 5 min fa | Aggiunto 5 min fa
+Aperto 2 h fa | Work · aperto 2 h fa | Modificato 2 h fa | Work · modificato 2 h fa | Aggiunto 2 h fa
+Aperto ieri | Work · aperto ieri | Modificato ieri | Work · modificato ieri | Aggiunto ieri
+Aperto l’altro ieri | Work · aperto l’altro ieri | Modificato l’altro ieri | Work · modificato l’altro ieri | Aggiunto l’altro ieri
+Aperto 5 gg fa | Work · aperto 5 gg fa | Modificato 5 gg fa | Work · modificato 5 gg fa | Aggiunto 5 gg fa
+Aperto 3 dicembre | Work · aperto 3 dicembre | Modificato 3 dicembre | Work · modificato 3 dicembre | Aggiunto 3 dicembre
+
+PilcrowMD ha conservato una copia di ciò che hai scritto (14:05). Ripristina la apre in modalità modifica. Il file resta com'è finché non salvi.
+PilcrowMD ha conservato una copia di ciò che hai scritto (01:05). Ripristina la apre in modalità modifica. Il file resta com'è finché non salvi.
+PilcrowMD ha conservato una copia di ciò che hai scritto (11:05). Ripristina la apre in modalità modifica. Il file resta com'è finché non salvi.
+PilcrowMD ha conservato una copia di ciò che hai scritto (16 dic, 14:05). Ripristina la apre in modalità modifica. Il file resta com'è finché non salvi.
+Questo file è cambiato dopo queste modifiche (14:05). Ripristina apre il testo conservato in modalità modifica; il file resta com'è finché non salvi. Oppure salva il testo conservato come copia.
+Questo file è cambiato dopo queste modifiche (01:05). Ripristina apre il testo conservato in modalità modifica; il file resta com'è finché non salvi. Oppure salva il testo conservato come copia.
+Questo file è cambiato dopo queste modifiche (11:05). Ripristina apre il testo conservato in modalità modifica; il file resta com'è finché non salvi. Oppure salva il testo conservato come copia.
+Questo file è cambiato dopo queste modifiche (16 dic, 14:05). Ripristina apre il testo conservato in modalità modifica; il file resta com'è finché non salvi. Oppure salva il testo conservato come copia.

@@ -2,8 +2,9 @@
 # publish gate (zero-check.sh --public-tree). Same FORMAT and buildType rules as
 # ../phoneScreenshots/PROVENANCE.tsv; see docs/screenshot-capture-playbook.md.
 #
-# Shot 23 Dec 2026 from rc128 (the build 1.1.8 is cut from), demo files only.
-b01-two-pane-dark.png	3bfb66c3b2ebd41faa27821df6123464be3ae2cbe2824c5aa34d1b0fcb832232	rc	f1ed373da3b068089382b12ace2769082c340c5b	com.pilcrowmd.debug.rc128	95c9b182b698796fa101ffbaa3dab4b6ac438d25	v1.1.8
-b04-reading-width-wide.png	a02f66f99b4b2507ab39f37830ef2d5e97cd95b3136b02d6811a88aef7692bdb	rc	f1ed373da3b068089382b12ace2769082c340c5b	com.pilcrowmd.debug.rc128	95c9b182b698796fa101ffbaa3dab4b6ac438d25	v1.1.8
+# b06: shot 23 Dec 2026 from rc128 (1.1.8). b01, b04, b08: retaken 31 Dec 2026 for 1.1.9 from rc129 (main
+# 93c916c3), because the Files button now shows in landscape too. Demo files only.
+b01-two-pane-dark.png	37326d298f56730c4624c2882dd707baa2b746d152e91935e82f15e8233eb5a6	rc	98cdcc4fd1589890a04578c662fe78d222241cc7	com.pilcrowmd.debug.rc129	93c916c3ed658851655ab634556b12a9d6b0b163	v1.1.9
+b04-reading-width-wide.png	f37489180032806f57a6be0470efe6d59f9df74683294d08292ab3d630c3d9d4	rc	98cdcc4fd1589890a04578c662fe78d222241cc7	com.pilcrowmd.debug.rc129	93c916c3ed658851655ab634556b12a9d6b0b163	v1.1.9
 b06-portrait-panel-open.png	4079854cc587f4cdc8dc4b993b728d603f7a35203f08ee6a7084f2a0c7c0447a	rc	f1ed373da3b068089382b12ace2769082c340c5b	com.pilcrowmd.debug.rc128	95c9b182b698796fa101ffbaa3dab4b6ac438d25	v1.1.8
-b08-mermaid-two-pane.png	569453e735cc73930bc9e988759ed3317d73366e5c9a80fc569a964cea07b0c1	rc	f1ed373da3b068089382b12ace2769082c340c5b	com.pilcrowmd.debug.rc128	95c9b182b698796fa101ffbaa3dab4b6ac438d25	v1.1.8
+b08-mermaid-two-pane.png	e80d22ea256db4670963461c264f50bfddab9f7ab34948478aaf951e157e459c	rc	98cdcc4fd1589890a04578c662fe78d222241cc7	com.pilcrowmd.debug.rc129	93c916c3ed658851655ab634556b12a9d6b0b163	v1.1.9

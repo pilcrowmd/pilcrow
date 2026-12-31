@@ -233,6 +233,7 @@ internal class DocumentSlot {
             displayName = displayName,
             dirty = current.content != writtenContent,
             notUtf8 = false,
+            savedCopy = null, // it is the file just written now (S8-A210)
         )
         originalContent = writtenContent
         _transient.value = transient

@@ -75,6 +75,8 @@ class SettingsSwitchRowAccessibilityTest {
                         onFullScreenReadingChanged = { toggled[FULL_SCREEN] = it },
                         confirmExit = true,
                         onConfirmExitChanged = { toggled[CONFIRM_EXIT] = it },
+                        keepCopies = true,
+                        onKeepCopiesChanged = { toggled[KEEP_COPIES] = it },
                         appVersion = "1.0.0",
                     )
                 }
@@ -149,10 +151,13 @@ class SettingsSwitchRowAccessibilityTest {
     fun confirmExitRowIsOneLabelledSwitch() = assertRowToggles(CONFIRM_EXIT, CONFIRM_EXIT, expected = false)
 
     @Test
+    fun keepCopiesRowIsOneLabelledSwitch() = assertRowToggles(KEEP_COPIES, KEEP_COPIES, expected = false)
+
+    @Test
     fun noToggleableNodeLacksALabel() {
         show()
         val nodes = composeRule.onAllNodes(isToggleable()).fetchSemanticsNodes()
-        assertEquals("one toggleable node per switch setting", 7, nodes.size)
+        assertEquals("one toggleable node per switch setting", 8, nodes.size)
         nodes.forEach { node ->
             val label = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
             assertTrue("toggleable node ${node.id} has no label", label.isNotBlank())
@@ -167,5 +172,6 @@ class SettingsSwitchRowAccessibilityTest {
         const val FORMATTING_BAR = "Show formatting bar"
         const val FULL_SCREEN = "Full-screen reading"
         const val CONFIRM_EXIT = "Confirm before exit"
+        const val KEEP_COPIES = "Keep copies of notes from other apps"
     }
 }

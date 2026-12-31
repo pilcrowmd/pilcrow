@@ -16,11 +16,12 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.MainActivityRule
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -28,7 +29,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
@@ -52,6 +52,9 @@ class MainActivityIntentReplayTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val mainActivity = MainActivityRule()
 
     private val fileA = Uri.parse("content://m139/a.md")
     private val fileB = Uri.parse("content://m139/b.md")
@@ -99,7 +102,7 @@ class MainActivityIntentReplayTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     // setDataAndType, not setType: Intent.setType() CLEARS the data URI, which silently turns the
     // launch into a plain start with no file to open.
@@ -138,7 +141,7 @@ class MainActivityIntentReplayTest {
 
     @Test
     fun `a recreation does not re-open the launch file over the document the user opened since`() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, viewIntent(fileA)).setup()
+        val controller = mainActivity.build(viewIntent(fileA)).setup()
         awaitValue(fileA, "launch file A opened") { controller.viewModel().currentDocument.value?.uri }
 
         controller.viewModel().loadFile(fileB)
@@ -157,7 +160,7 @@ class MainActivityIntentReplayTest {
 
     @Test
     fun `a new Open-with after a recreation still opens`() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, viewIntent(fileA)).setup()
+        val controller = mainActivity.build(viewIntent(fileA)).setup()
         awaitValue(fileA, "launch file A opened") { controller.viewModel().currentDocument.value?.uri }
 
         controller.recreate()
@@ -173,7 +176,7 @@ class MainActivityIntentReplayTest {
     fun `a recreation before the launch intent is consumed still opens the launch file`() {
         // create() only: the content is never composed, so PilcrowApp's LaunchedEffect never runs
         // and the intent is published but NOT consumed when the Activity is recreated.
-        val controller = Robolectric.buildActivity(MainActivity::class.java, viewIntent(fileA)).create()
+        val controller = mainActivity.build(viewIntent(fileA)).create()
         controller.recreate()
         controller.start().resume().visible()
 
@@ -188,7 +191,7 @@ class MainActivityIntentReplayTest {
      */
     @Test
     fun `text shared onto unsaved edits survives a rotation once and opens on Discard`() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, viewIntent(fileA)).setup()
+        val controller = mainActivity.build(viewIntent(fileA)).setup()
         awaitValue(fileA, "launch file A opened") { controller.viewModel().currentDocument.value?.uri }
         val vm = controller.viewModel()
         vm.updateContent(vm.currentDocument.value!!.id, "# a.md\nmy edit\n")

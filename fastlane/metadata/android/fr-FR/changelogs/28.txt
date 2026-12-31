@@ -1,0 +1,7 @@
+- Mode lecture : sélectionnez du texte dans toute la note, puis copiez-le ou partagez-le.
+- Les notes d'autres applis se rouvrent depuis Récents. Une copie reste sur l'appareil (désactivable dans les paramètres).
+- Une note ouverte depuis une autre appli s'affiche plus vite.
+- Images et formules ne font plus sauter la page.
+- Les favoris suivent un dossier déplacé : Rechercher à nouveau.
+- Tablette en paysage : un bouton masque les fichiers.
+- PDF : tableaux coupés entre les lignes.

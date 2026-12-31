@@ -5,8 +5,8 @@ package com.pilcrowmd.rendering
 
 import android.content.Context
 import com.pilcrowmd.domain.markdown.CodeBlockPiece
-import com.pilcrowmd.domain.markdown.ListTable
 import com.pilcrowmd.domain.markdown.MERMAID_LANGUAGE
+import com.pilcrowmd.domain.markdown.NestedTable
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.markdown.TablePiece
 import com.pilcrowmd.domain.markdown.fenceLanguage
@@ -130,8 +130,8 @@ object RecyclerAdapterEntries {
             .include(TableBlock::class.java, tables)
             // S8-A31: the pieces of a long table, registered to the same entry for the same reason.
             .include(TablePiece::class.java, tables)
-            // S8-A173: a table lifted out of a list item, likewise.
-            .include(ListTable::class.java, tables)
+            // S8-A173, S8-A208: a table lifted out of a list item or a quote, likewise.
+            .include(NestedTable::class.java, tables)
             // Plain-text chunks: only PlainTextBlocks.build emits these (the Markdown
             // parser never does), so this entry is inert for every .md document.
             .include(

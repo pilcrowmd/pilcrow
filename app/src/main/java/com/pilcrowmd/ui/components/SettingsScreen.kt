@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Nightlight
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
@@ -57,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +150,10 @@ fun SettingsScreen(
     showStartTab: Boolean = true,
     startTab: StartTab = StartTab.RECENT,
     onStartTabSelected: (StartTab) -> Unit = {},
+    keepCopies: Boolean = true,
+    /** S8-A211: there are copies to lose, so switching [keepCopies] off asks first. */
+    hasSavedCopies: Boolean = false,
+    onKeepCopiesChanged: (Boolean) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onAppLanguageSelected: (AppLanguage) -> Unit = {},
     appVersion: String = "",
@@ -276,21 +282,7 @@ fun SettingsScreen(
         SettingsCard {
             CardTitle(stringResource(R.string.settings_reading_font))
             Spacer(Modifier.height(8.dp))
-            // GitHub #39: four sets as a 2 x 2 grid (Classic | Book / Modern | Roboto), so each pill
-            // keeps the width it had in one row of three.
-            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FONT_SET_ROWS.forEach { pair ->
-                    // Equal heights in a row, as in the theme pills: each label's font has its own metrics.
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        pair.forEach { set ->
-                            FontPill(set = set, selected = set.id == fontSetId, onClick = { onFontSetSelected(set.id) })
-                        }
-                    }
-                }
-            }
+            FontPills(selectedId = fontSetId, onSelected = onFontSetSelected)
         }
 
         CardGap()
@@ -546,6 +538,8 @@ fun SettingsScreen(
             }
             CardGap()
         }
+        SettingsCard { KeepCopiesRow(keepCopies, hasSavedCopies, onKeepCopiesChanged) }
+        CardGap()
         // S8-A120 (#20): on by default, so Back at the root behaves as before until the user asks.
         SettingsCard {
             Row(
@@ -862,6 +856,37 @@ private fun ThemeOption(
     }
 }
 
+/**
+ * GitHub #39: four sets as a 2 x 2 grid (Classic | Book / Modern | Roboto), so each pill keeps the width it
+ * had in one row of three. S8-A207: one below the other when a name does not fit in half the width (a long
+ * name at a large system font), so none breaks inside a word or touches the pill's edge.
+ */
+@Composable
+private fun FontPills(selectedId: String, onSelected: (String) -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.merge(PILL_LABEL)
+    BoxWithConstraints {
+        val widest = FontSets.ALL.maxOf {
+            measurer.measure(stringResource(it.displayNameRes), style.copy(fontFamily = it.readingFamily)).size.width
+        }
+        val (gap, sides) = with(LocalDensity.current) { 8.dp.toPx() to 2 * PILL_SIDE.toPx() }
+        val inPairs = widest + sides <= (constraints.maxWidth - gap) / 2
+        Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FontSets.ALL.chunked(if (inPairs) 2 else 1).forEach { sets ->
+                // Equal heights in a row, as in the theme pills: each label's font has its own metrics.
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sets.forEach { set ->
+                        FontPill(set = set, selected = set.id == selectedId, onClick = { onSelected(set.id) })
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A selectable font pill; its label is shown in that set's own reading font. */
 @Composable
 private fun RowScope.FontPill(set: FontSet, selected: Boolean, onClick: () -> Unit) {
@@ -905,16 +930,18 @@ private fun RowScope.ChoicePill(label: String, selected: Boolean, onClick: () ->
     ) {
         Text(
             text = label,
-            color = if (selected) c.primaryBackground else c.primaryText,
+            color = if (selected) c.onAccent else c.primaryText,
             fontFamily = fontFamily,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = PILL_LABEL.fontSize,
+            fontWeight = PILL_LABEL.fontWeight,
         )
     }
 }
 
-/** The Reading font pills, two per row (GitHub #39). */
-private val FONT_SET_ROWS = FontSets.ALL.chunked(2)
+private val PILL_LABEL = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+/** The least room between a font's name and the side of its pill. */
+private val PILL_SIDE = 8.dp
 
 private const val SCALE_MIN_PCT = 85
 private const val SCALE_MAX_PCT = 160
@@ -1055,6 +1082,65 @@ private fun CodeLigaturesRow(checked: Boolean, available: Boolean, onCheckedChan
 }
 
 private const val DISABLED_ROW_ALPHA = 0.6f
+
+/**
+ * S8-A211: the switch for the copies of notes other apps lent once. Off deletes them all, so with copies there
+ * ([hasCopies]) it asks first, and the switch stays on until the answer.
+ */
+@Composable
+private fun KeepCopiesRow(checked: Boolean, hasCopies: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val c = mdColors()
+    var asking by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch) { on ->
+                if (!on && hasCopies) asking = true else onCheckedChange(on)
+            },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            CardTitle(stringResource(R.string.settings_keep_copies))
+            Text(
+                text = stringResource(R.string.settings_keep_copies_summary),
+                color = c.secondaryText,
+                fontSize = 12.sp,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            modifier = Modifier.scale(0.8f),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.primaryText,
+                checkedTrackColor = c.accent,
+                uncheckedThumbColor = c.secondaryText,
+                uncheckedTrackColor = c.secondarySurface,
+            ),
+        )
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            containerColor = c.secondarySurface,
+            titleContentColor = c.primaryText,
+            title = { Text(stringResource(R.string.settings_delete_copies_title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    onCheckedChange(false)
+                }) { Text(stringResource(R.string.settings_delete_copies_confirm), color = c.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = false }) {
+                    Text(stringResource(R.string.settings_language_cancel), color = c.primaryText)
+                }
+            },
+        )
+    }
+}
 
 /**
  * A single live preview line under a SizeControl, rendered in [family] at [sizeSp] so the

@@ -24,6 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The app's own saves are not changes: a query that overlapped one is not compared, the values after
  * it become the baseline, and the provider's later date for it is taken in ([OwnSave]).
+ *
+ * A file that is gone is asked about on (S8-A196): whatever is there under its name later may be
+ * another file, so it counts as changed whatever date and size it states.
  */
 class OpenFileChangeCheck(
     private val answer: suspend (Uri) -> StatsAnswer,
@@ -33,6 +36,17 @@ class OpenFileChangeCheck(
 
     /** What [watch] saw. */
     enum class Event { CHANGED, GONE }
+
+    /** What a Save about to write in place should do ([changedBeforeSave]). */
+    enum class BeforeSave {
+        WRITE,
+
+        /** Another version, or another file, is there. */
+        CHANGED,
+
+        /** The file was gone, and the provider does not say whether another one is there now. */
+        UNSURE,
+    }
 
     /** The app's own saves of one file: how many are running, how many landed, and when the last did. */
     private class Saves {
@@ -48,7 +62,17 @@ class OpenFileChangeCheck(
     private fun savesOf(uri: Uri): Saves = savesByFile.getOrPut(uri) { Saves() }
 
     /** The file being watched and the values it is compared with; kept while the app is away. */
-    private class Watched(val uri: Uri, var baseline: DocumentStats, var seenSaves: Int, var ownSave: OwnSave?)
+    private class Watched(
+        val uri: Uri,
+        var baseline: DocumentStats,
+        var seenSaves: Int,
+        var ownSave: OwnSave?,
+        /** [watch] has said the file is gone. */
+        var gone: Boolean = false,
+    ) {
+        /** Gone, and no save of ours has written the file since; [landed]: how many have landed by now. */
+        fun goneSince(landed: Int): Boolean = gone && landed == seenSaves
+    }
 
     // Only [watch] writes its values, and one runs at a time (the caller cancels the last first);
     // [changedBeforeSave] reads them, and drops it when it sees a change.
@@ -78,8 +102,9 @@ class OpenFileChangeCheck(
      * can state the new version's size while it still hands over its old copy (S8-A46, measured).
      * Null at once when the provider cannot say at the open; no answer at the open is asked again
      * every step, and the first answer is the baseline. On [resume] the values kept for [uri]
-     * are used, or, when none are (an event ended the last watch, or the app went away before the
-     * first answer), it starts afresh from the values now.
+     * are used, or, when none are (a change ended the last watch, or the app went away before the
+     * first answer), it starts afresh from the values now. After [Event.GONE] the caller resumes:
+     * the next event is then [Event.CHANGED], when a file is there again.
      */
     suspend fun watch(uri: Uri, readSize: Long? = null, resume: Boolean = false): Event? {
         val kept = watched?.takeIf { resume && it.uri == uri }
@@ -100,12 +125,18 @@ class OpenFileChangeCheck(
             goneAnswers = if (step == Step.GONE) goneAnswers + 1 else 0
             val event = when {
                 step == Step.CHANGED -> Event.CHANGED
-                goneAnswers >= GONE_AFTER_ANSWERS -> Event.GONE
+                goneAnswers >= GONE_AFTER_ANSWERS && !state.goneSince(savesOf(uri).landed.get()) -> Event.GONE
                 else -> null
             }
             if (event != null) {
-                watched = null
-                savesOf(uri).lastAt = null // what is on disk now is not the app's save
+                val saves = savesOf(uri)
+                if (event == Event.GONE) {
+                    state.gone = true
+                    state.seenSaves = saves.landed.get() // only a save after this one brings the file back
+                } else {
+                    watched = null
+                }
+                saves.lastAt = null // what is on disk now is not the app's save
                 return event
             }
         }
@@ -142,23 +173,28 @@ class OpenFileChangeCheck(
     /**
      * S8-A179: one query now, for a Save about to write [uri] in place: whether the file has moved from
      * the values kept for it. The 5 s step leaves a gap, and the query on the way back from the
-     * background may not have answered yet. False when [uri] is not being watched, when it has no
-     * values yet, and when the provider does not answer within [limitMs]: the Save then goes on as
-     * before. The query runs in [scope], so a provider that never answers cannot hold the Save.
+     * background may not have answered yet. [BeforeSave.WRITE] when [uri] is not being watched, when it
+     * has no values yet, and when the provider does not answer within [limitMs]: the Save then goes on
+     * as before. Only for a file that was gone is no answer [BeforeSave.UNSURE] (S8-A196). The query
+     * runs in [scope], so a provider that never answers cannot hold the Save.
      */
-    suspend fun changedBeforeSave(uri: Uri, scope: CoroutineScope, limitMs: Long = SAVE_CHECK_LIMIT_MS): Boolean {
-        val state = watched?.takeIf { it.uri == uri } ?: return false
+    suspend fun changedBeforeSave(uri: Uri, scope: CoroutineScope, limitMs: Long = SAVE_CHECK_LIMIT_MS): BeforeSave {
+        val state = watched?.takeIf { it.uri == uri } ?: return BeforeSave.WRITE
         // Compared on a copy: only [watch] keeps what a query learns (the app's own save, a settled
         // date), so two queries that overlap cannot undo each other's values.
-        val copy = Watched(state.uri, state.baseline, state.seenSaves, state.ownSave)
+        val copy = Watched(state.uri, state.baseline, state.seenSaves, state.ownSave, state.gone)
+        val wasGone = state.goneSince(savesOf(uri).landed.get())
         val step = scope.async { step(copy) }
         val answered = withTimeoutOrNull(limitMs) { step.await() }
         if (answered == null) step.cancel() // the 5 s check asks again; nothing is left waiting
-        if (answered != Step.CHANGED) return false
+        if (answered == null || answered == Step.NO_ANSWER) {
+            return if (wasGone) BeforeSave.UNSURE else BeforeSave.WRITE
+        }
+        if (answered != Step.CHANGED) return BeforeSave.WRITE
         // As when [watch] sees the change: what is on disk now is not the app's save.
         if (watched === state) watched = null
         savesOf(uri).lastAt = null
-        return true
+        return BeforeSave.CHANGED
     }
 
     /** The values at the open from the provider's [first] answer, or null when it states neither. */
@@ -170,28 +206,30 @@ class OpenFileChangeCheck(
         return now?.let { Watched(uri, it, seenSaves, ownSave) }
     }
 
-    private enum class Step { SAME, GONE, CHANGED }
+    private enum class Step { SAME, NO_ANSWER, GONE, CHANGED }
 
     /** One query of the provider, compared with the values kept in [state]. */
     private suspend fun step(state: Watched): Step {
         val saves = savesOf(state.uri)
         val savesBefore = saves.landed.get()
-        if (saves.writing.get() > 0) return Step.SAME
+        if (saves.writing.get() > 0) return Step.NO_ANSWER
         val reply = answer(state.uri)
         // A row with neither value says nothing, like no answer at all: asked again next step.
         val now = (reply as? StatsAnswer.Known)?.stats?.takeIf { it.lastModified != null || it.size != null }
         // A save that began or ended while the query ran: its values may be half old, half new.
         val overlapped = saves.writing.get() > 0 || saves.landed.get() != savesBefore
         return when {
-            overlapped -> Step.SAME
+            overlapped -> Step.NO_ANSWER
             reply == StatsAnswer.Gone || saysNoFile(state, now) -> Step.GONE
-            now == null -> Step.SAME
+            now == null -> Step.NO_ANSWER
             savesBefore != state.seenSaves -> {
                 state.seenSaves = savesBefore
                 state.baseline = now
                 state.ownSave = now.size?.let { OwnSave(it, clock()) }
+                state.gone = false
                 Step.SAME
             }
+            state.gone -> Step.CHANGED // even with the old values: a moved file keeps its date
             now == state.baseline -> Step.SAME
             settlesOwnSave(state, now) -> {
                 state.baseline = now

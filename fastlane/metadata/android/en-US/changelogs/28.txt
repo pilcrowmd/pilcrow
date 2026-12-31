@@ -1,0 +1,7 @@
+- Read mode: select text across the whole note, then copy or share it.
+- Notes from other apps open again from Recent. A copy stays on your device; you can turn this off in Settings.
+- A note opened from another app shows faster.
+- Pictures and formulas no longer make the page jump.
+- Favorites follow a moved folder: tap Find again and pick it.
+- Tablet held sideways: the Files button hides the file panel.
+- PDF: a table is cut between its rows.

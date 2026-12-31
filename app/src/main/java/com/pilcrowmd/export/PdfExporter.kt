@@ -151,12 +151,12 @@ class PdfExporter(
         layoutBuilder.page = PdfPage.NORMAL
         val pageContentWidthPx = (ptToPx(PAGE_CONTENT_WIDTH_PT.toFloat()) / PRINT_SCALE).toInt()
         val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code, codeLigatures)
-        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.fenceDepths)
+        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.seams)
         layoutBuilder.measureBlockBounds(markwon, nodes, pageContentWidthPx, fontScale)
     }.also {
         layoutBuilder.diagrams.clear()
         layoutBuilder.tableFits.clear()
-        layoutBuilder.fenceDepths.clear()
+        layoutBuilder.seams.clear()
         pictures.clear()
     }.getOrThrow() // M-70: this singleton keeps no pictures
 
@@ -210,7 +210,7 @@ class PdfExporter(
         // are bound multiple times (a block spanning two pages renders on both); binding is a
         // read-only render, so it is idempotent and heights stay deterministic across passes.
         val markwon = markwonRenderer.printMarkwonFor(fontScale, palette.code, codeLigatures)
-        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.fenceDepths)
+        val nodes = topLevelBlocksForMode(markwon, content, renderMode, layoutBuilder.seams)
 
         // Pass 1: Compute block bounds (streaming, O(1) live views), with where each may be cut (#43)
         val printBlocks =
@@ -302,7 +302,7 @@ class PdfExporter(
     }.also {
         layoutBuilder.diagrams.clear()
         layoutBuilder.tableFits.clear()
-        layoutBuilder.fenceDepths.clear()
+        layoutBuilder.seams.clear()
         pictures.clear()
         exportNoteUri = null // the next export names its own note
     }.getOrThrow() // M-70: success or failure, keep no pictures

@@ -43,6 +43,7 @@ class LocalFolderAccessRepositoryTest {
         var listDelayMs = 0L
         val described = mutableMapOf<Uri, NoteFile>()
         var revokeOnList = false
+        val modified = mutableMapOf<String, Long>()
 
         fun add(id: String, isFolder: Boolean = false, size: Long? = null) {
             val parent = id.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.contains(':') }
@@ -71,7 +72,7 @@ class LocalFolderAccessRepositoryTest {
             listed += folderId
             return docs.filter {
                 it.value.parent == folderId
-            }.map { TreeChild(it.key, it.value.name, it.value.isFolder, it.value.size) }
+            }.map { TreeChild(it.key, it.value.name, it.value.isFolder, it.value.size, modified[it.key]) }
         }
 
         override fun childrenOrNull(treeUri: Uri, folderId: String, waitWhileLoading: Boolean): List<TreeChild> =
@@ -125,6 +126,17 @@ class LocalFolderAccessRepositoryTest {
     private fun folderFor(noteId: String) = runBlocking { repo.folderFor(note(noteId)) }
 
     private val trip = "primary:Documents/Notes/trip.md"
+
+    @Test
+    fun `a found picture carries the date and size its folder lists, so a changed one is told apart`() {
+        grant("primary:Documents/Notes")
+        tree.add("primary:Documents/Notes/images/new.jpg", size = 5)
+        tree.modified["primary:Documents/Notes/images/new.jpg"] = 1_000
+
+        val found = resolve(trip, "images/new.jpg") as ImageLookup.Found
+
+        assertEquals(1_000L to 5L, found.lastModified to found.size)
+    }
 
     @Test
     fun `a picture next to the note resolves inside the granted folder`() {

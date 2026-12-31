@@ -3,9 +3,13 @@
 
 package com.pilcrowmd.ui.components
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,10 +28,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -38,10 +44,12 @@ import com.pilcrowmd.viewmodel.PanelRecentRow
 
 /**
  * S8-A142 T4: the Recent tab's list, newest first. Long-press offers Remove from Recent, which asks
- * first, in a sheet that says the file stays on the device. A row that lost its grant is dimmed and
- * says "needs reopening", as on Welcome; it cannot be opened or starred, only removed (a tap opens its
- * menu). T5: a row whose file the provider says is gone reads "Can't find this file" (a different
- * cause from the lost grant, so a different text), and a tap on it offers Remove.
+ * first, in a sheet that says what goes ([fileRemoveNote]). A row that lost its grant is dimmed and
+ * says "needs reopening", as on Welcome; it cannot be opened or starred, and a tap says why and offers Find
+ * again and Remove ([LostFileSheet], S8-A211). S8-A210: with a saved copy it opens and looks like any other
+ * row, but still cannot be starred; TalkBack says that it is a saved copy.
+ * T5: a row whose file the provider says is gone reads "Can't find this file" (a different cause from the
+ * lost grant, so a different text), and a tap on it offers Remove.
  *
  * S8-A152: the star at the row's end adds or removes the file from Favorites in one tap. A swipe left
  * removes the row at once, with Undo in a snackbar; the removal is written only when the snackbar
@@ -57,6 +65,7 @@ internal fun RecentList(
     modifier: Modifier = Modifier,
 ) {
     var removing by remember { mutableStateOf<PanelRecentRow?>(null) }
+    var lost by remember { mutableStateOf<PanelRecentRow?>(null) }
     SwipeRemoveList(
         rows = state.recentRows,
         key = { it.uri },
@@ -71,7 +80,10 @@ internal fun RecentList(
         // restore runs, as the rows are.
         footer = if (state.isLoading) null else ({ BrowseAllFiles(actions.onOpenAnyFile, TextAlign.Start) }),
     ) { row ->
-        RecentRow(row, state, actions, onAskRemove = { removing = row })
+        RecentRow(row, state, actions, onAskRemove = { removing = row }, onLost = { lost = row })
+    }
+    lost?.let { row ->
+        LostFileSheet(row.name, row.uri, actions.onFindFileAgain, actions.onRemoveRecent) { lost = null }
     }
     removing?.let { row ->
         RemoveSheet(
@@ -82,12 +94,23 @@ internal fun RecentList(
                 actions.onRemoveRecent(row.uri)
             },
             onDismiss = { removing = null },
+            note = fileRemoveNote(lost = row.missing || !row.available, hasCopy = row.hasCopy),
+            onFindAgain = {
+                removing = null
+                actions.onFindFileAgain(row.uri)
+            }.takeIf { row.missing || !row.available },
         )
     }
 }
 
 @Composable
-private fun RecentRow(row: PanelRecentRow, state: FilePanelState, actions: FilePanelActions, onAskRemove: () -> Unit) {
+private fun RecentRow(
+    row: PanelRecentRow,
+    state: FilePanelState,
+    actions: FilePanelActions,
+    onAskRemove: () -> Unit,
+    onLost: () -> Unit,
+) {
     val c = mdColors()
     val starred = row.uri in state.favoriteUris
     PanelRow(
@@ -103,10 +126,10 @@ private fun RecentRow(row: PanelRecentRow, state: FilePanelState, actions: FileP
         onClick = when {
             state.isLoading -> ({}) // a file is still loading: a tap does nothing (S8-A168)
             row.missing -> onAskRemove
-            row.available -> ({ actions.onOpenRecent(row.uri) })
-            else -> null
+            row.opens -> ({ actions.onOpenRecent(row.uri) })
+            else -> onLost
         },
-        dimmed = !row.available || row.missing,
+        dimmed = !row.opens || row.missing,
         menu = listOf(PanelMenuAction(stringResource(R.string.welcome_recent_remove_description), onAskRemove)),
         // A row that lost its grant, or whose file is gone, cannot be starred: Favorites relies on the
         // grant (FavoritesStore) and a missing file has nothing to star. Already starred, it can be un-starred.
@@ -117,32 +140,56 @@ private fun RecentRow(row: PanelRecentRow, state: FilePanelState, actions: FileP
         } else {
             null
         },
-        modifier = Modifier.background(c.primaryBackground),
+        modifier = Modifier.background(c.primaryBackground).saysSavedCopy(row.hasCopy),
     )
 }
 
+/** S8-A211: a Recent row that opens the app's saved copy looks like any other, so TalkBack says what it opens. */
 @Composable
-private fun recentSecondLine(row: PanelRecentRow, nowMillis: Long): String {
-    val ago = panelAgo(row.lastOpened, nowMillis)
+internal fun Modifier.saysSavedCopy(hasCopy: Boolean): Modifier {
+    if (!hasCopy) return this
+    val state = stringResource(R.string.recent_saved_copy)
+    return semantics { stateDescription = state }
+}
+
+@Composable
+internal fun recentSecondLine(row: PanelRecentRow, nowMillis: Long): String {
+    val ago = panelWhen(row.lastOpened, nowMillis)
     val line = if (row.folder != null) {
         stringResource(R.string.file_panel_recent_line_folder, row.folder, ago)
     } else {
         stringResource(R.string.file_panel_recent_line, ago)
     }
-    return if (row.available) line else stringResource(R.string.welcome_recent_unavailable, line)
+    return if (row.opens) line else stringResource(R.string.welcome_recent_unavailable, line)
 }
 
 /**
- * The confirm sheet for every "Remove from …" of the panel. The spec's promise is the body line
- * ([note]): removing never deletes the file (or the folder) from the device.
+ * What removing a file row does (S8-A217). A saved copy goes with its row in Recent; of a [lost] file (gone, or
+ * out of the app's reach) nobody can say that it stays on the device.
  */
+@Composable
+internal fun fileRemoveNote(lost: Boolean, hasCopy: Boolean = false): String = stringResource(
+    when {
+        hasCopy -> R.string.file_panel_remove_copy_note
+        lost -> R.string.file_panel_remove_lost_note
+        else -> R.string.file_panel_remove_note
+    },
+)
+
+/**
+ * The confirm sheet for every "Remove from …" of the panel. The spec's promise is the body line
+ * ([note]): removing never deletes the user's file (or the folder). S8-A197 (#58): a file row that
+ * is lost can be found again instead ([onFindAgain]); null: no such button.
+ */
+@Suppress("LongParameterList") // the sheet's words and its three answers
 @Composable
 internal fun RemoveSheet(
     title: String,
     action: String,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
-    note: String = stringResource(R.string.file_panel_remove_note),
+    note: String,
+    onFindAgain: (() -> Unit)? = null,
 ) {
     PanelSheet(onDismiss = onDismiss) {
         val c = mdColors()
@@ -158,8 +205,13 @@ internal fun RemoveSheet(
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
+        if (onFindAgain != null) {
+            TextButton(onClick = onFindAgain, modifier = Modifier.align(Alignment.End).padding(top = 16.dp)) {
+                Text(stringResource(R.string.files_find_again), color = c.accent)
+            }
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = if (onFindAgain == null) 16.dp else 0.dp),
             horizontalArrangement = Arrangement.End,
         ) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.file_panel_cancel), color = c.accent) }
@@ -168,9 +220,54 @@ internal fun RemoveSheet(
     }
 }
 
+/**
+ * S8-A211: a tap on a Recent row whose file the app may no longer open and has no copy of, in the panel and on
+ * the start screen: why it does not open, and what can be done. [onFindAgain] null: the build cannot look for it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LostFileSheet(
+    name: String,
+    uri: Uri,
+    onFindAgain: ((Uri) -> Unit)?,
+    onRemove: (Uri) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PanelSheet(onDismiss = onDismiss) {
+        val c = mdColors()
+        Text(text = name, color = c.primaryText, fontSize = 17.sp, modifier = Modifier.semantics { heading() })
+        Text(
+            text = stringResource(R.string.recent_lost_note),
+            color = c.secondaryText,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        // The buttons go one below the other when a language or a large font needs the room.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onRemove(uri)
+                },
+            ) { Text(stringResource(R.string.welcome_recent_remove_description), color = c.accent) }
+            if (onFindAgain != null) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onFindAgain(uri)
+                    },
+                ) { Text(stringResource(R.string.files_find_again), color = c.accent) }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PanelSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun PanelSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = mdColors()
     ModalBottomSheet(
         onDismissRequest = onDismiss,

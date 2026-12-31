@@ -35,8 +35,11 @@ confidential channel.
 Pilcrow is a local, offline-first reader. Its design removes whole classes of risk:
 
 - **No internet permission.** The app does not hold Android's `INTERNET` permission, so it cannot
-  connect to the internet at all: Android itself refuses any connection from it. Nothing you open
-  leaves the phone.
+  connect to the internet at all: Android itself refuses any connection from it. The app sends
+  nothing you open anywhere.
+- **Phone backup.** If your phone's own backup is on, Android can include the app's settings and its
+  lists of recent files, favorites and folders in it. Saved copies of notes from other apps and
+  unsaved text are kept out of it.
 - **Native Markdown rendering.** Markdown is rendered to native Android views, not HTML in a browser.
   The one exception is a hidden, sandboxed WebView that only turns Mermaid diagrams into pictures
   (see below).

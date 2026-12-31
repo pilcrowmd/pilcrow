@@ -44,10 +44,12 @@ import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
 import com.pilcrowmd.viewmodel.FileLoadState
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import com.pilcrowmd.viewmodel.NotesFoldersViewModel
+import com.pilcrowmd.viewmodel.ViewMode
 import com.pilcrowmd.viewmodel.WelcomePromptsViewModel
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +58,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -144,6 +148,10 @@ class MainScreenTwoPaneTest {
         override val selectedFolder = MutableStateFlow<Uri?>(tree)
         override val expanded = MutableStateFlow<Set<String>>(emptySet())
         override suspend fun setFolders(folders: List<StoredFolder>) = Unit
+        override val replaced = MutableStateFlow<List<ReplacedFolder>>(emptyList())
+        override suspend fun setReplaced(replaced: List<ReplacedFolder>) = Unit
+        override suspend fun replaceFolder(folders: List<StoredFolder>, found: Uri, replaced: List<ReplacedFolder>) =
+            Unit
         override suspend fun setSelectedFolder(uri: Uri?) = Unit
         override suspend fun setExpanded(keys: Set<String>) = Unit
     }
@@ -160,8 +168,13 @@ class MainScreenTwoPaneTest {
         val ds = PreferenceDataStoreFactory.create(scope = storageScope) {
             tempFolder.newFile("files_return.preferences_pb")
         }
-        val parse = ParseMarkdownHeadingsUseCase()
         storage = LocalStorageManager(context, ds)
+        return viewModelOverTheSameStorage()
+    }
+
+    /** What the next start of the app has: a new ViewModel, the stored settings as the last one left them. */
+    private fun viewModelOverTheSameStorage(): MarkdownViewModel {
+        val parse = ParseMarkdownHeadingsUseCase()
         return MarkdownViewModel(
             repository = fileRepo,
             storage = storage,
@@ -367,6 +380,63 @@ class MainScreenTwoPaneTest {
         assertEquals("with the document's own bar", 1, countDescribed("Close file"))
     }
 
+    /** The window as the system reports it after a resize (the activity is not recreated here). */
+    private fun resizeTo(widthDp: Int, heightDp: Int) {
+        compose.runOnUiThread {
+            window = Configuration(compose.activity.resources.configuration).apply {
+                screenWidthDp = widthDp
+                screenHeightDp = heightDp
+                smallestScreenWidthDp = minOf(widthDp, heightDp)
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * S8-A194 (F-10): a landscape window too narrow for two panes (640 x 600 dp) is a phone's screen: the
+     * document alone, My folders in the reader's menu, and the whole panel once no document is open.
+     */
+    @Test
+    @Config(qualifiers = "w640dp-h600dp-land-xhdpi")
+    fun aNarrowLandscapeTabletShowsOnePaneAndStillReachesTheFiles() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        assertEquals("no document: the panel alone, full screen", 1, count("Favorites"))
+        assertEquals("no reading pane beside it", 0, count("Open a file on the left to start reading."))
+        openNote(vm)
+        assertEquals("the document's bar", 1, countDescribed("Close file"))
+        assertEquals("no panel beside it", 0, count("Favorites"))
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("My folders").performClick()
+        awaitTrue("the Files screen never showed") { countDescribed("Add folder") > 0 }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitTrue("the Files screen never closed") { countDescribed("Add folder") == 0 }
+
+        compose.onNodeWithContentDescription("Close file").performClick()
+        awaitTrue("plan.md never closed") { vm.currentDocument.value == null }
+        compose.waitForIdle()
+        assertEquals("the panel again", 1, count("Favorites"))
+    }
+
+    /** S8-A194 (F-10): resized across the limit and back, the document stays open with its unsaved text. */
+    @Test
+    fun resizingAcrossTheTwoPaneLimitKeepsTheUnsavedText() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        openNote(vm)
+        makeDirty(vm)
+        val edited = vm.currentDocument.value
+        assertEquals("two panes at 1280 dp", 1, count("Favorites"))
+
+        for ((width, panels) in listOf(760 to 0, 761 to 1, 640 to 0, 1280 to 1)) {
+            resizeTo(width, 600)
+            assertEquals("the panel at $width dp", panels, count("Favorites"))
+            assertEquals("the document's bar at $width dp", 1, countDescribed("Close file"))
+            assertEquals("the unsaved document at $width dp", edited, vm.currentDocument.value)
+        }
+    }
+
     // Back must close what is on screen: Settings, not the search bar that is open but hidden under it.
     // The search bar is still open (and shown again) once Settings is gone.
     @Test
@@ -459,6 +529,130 @@ class MainScreenTwoPaneTest {
         assertEquals("the document is open again", 1, countDescribed("Close file"))
         assertEquals("with the panel hidden", 0, count("Favorites"))
         assertEquals(1, countDescribed("Show files"))
+    }
+
+    private fun press(description: String) {
+        compose.onNodeWithContentDescription(description).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun assertPanel(message: String, shown: Boolean) {
+        assertEquals(message, if (shown) 1 else 0, count("Favorites"))
+        assertEquals("$message: the button's word", 1, countDescribed(if (shown) "Hide files" else "Show files"))
+    }
+
+    /** S8-A214: in landscape the same button hides the panel, in Read and in Edit, and shows it again. */
+    @Test
+    fun inLandscapeTheButtonHidesAndShowsThePanel() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        assertEquals("no button without a document", 0, countDescribed("Hide files"))
+        openNote(vm)
+        assertPanel("shown at first", shown = true)
+
+        press("Hide files")
+        assertPanel("hidden in Read", shown = false)
+        assertEquals("the document stays open", note, vm.currentDocument.value?.uri)
+
+        vm.setMode(ViewMode.EDITOR)
+        awaitTrue("Edit never showed") { countDescribed("Read") > 0 }
+        makeDirty(vm)
+        val edited = vm.currentDocument.value
+        assertPanel("hidden in Edit too", shown = false)
+        press("Show files")
+        assertPanel("shown in Edit", shown = true)
+        press("Hide files")
+        assertPanel("hidden in Edit", shown = false)
+        assertEquals("the unsaved text", edited, vm.currentDocument.value)
+    }
+
+    /** S8-A214: the landscape choice outlives the note, but with no note open the panel always shows. */
+    @Test
+    fun theLandscapeChoiceHoldsForTheNextNote() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        openNote(vm)
+        press("Hide files")
+        press("Close file")
+        awaitTrue("plan.md never closed") { vm.currentDocument.value == null }
+        compose.waitForIdle()
+        assertEquals("no document: the panel", 1, count("Favorites"))
+        assertEquals("beside the empty reading pane", 1, count("Open a file on the left to start reading."))
+
+        openNote(vm)
+        assertPanel("the next note", shown = false)
+    }
+
+    @Test
+    fun theLandscapeChoiceHoldsAfterANewStart() {
+        val before = viewModel()
+        before.setLandscapePanelShown(false)
+        awaitTrue("the choice was never stored") { runBlocking { !storage.landscapePanelShown.first() } }
+
+        val vm = viewModelOverTheSameStorage()
+        showMainScreen(vm)
+        openNote(vm)
+        awaitTrue("the stored choice was never read") { !vm.landscapePanelShown.value }
+        compose.waitForIdle()
+        assertPanel("after a new start", shown = false)
+    }
+
+    /** S8-A214: in landscape Back leaves the panel as it is, shown or hidden, and closes the note as before. */
+    @Test
+    fun backInLandscapeLeavesThePanelAndClosesTheNote() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        for (hide in listOf(false, true)) {
+            openNote(vm)
+            if (hide) press("Hide files")
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            awaitTrue("Back never closed the note (hidden: $hide)") { vm.currentDocument.value == null }
+            assertEquals("the choice (hidden: $hide)", !hide, vm.landscapePanelShown.value)
+        }
+    }
+
+    /** S8-A214: each way of holding the tablet has its own state; turning it changes neither. */
+    @Test
+    fun turningTheTabletKeepsBothStatesApart() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        openNote(vm)
+        resizeTo(800, 1280)
+        assertPanel("upright, hidden at first", shown = false)
+        press("Show files")
+        resizeTo(1280, 800)
+        press("Hide files")
+        assertPanel("landscape", shown = false)
+        resizeTo(800, 1280)
+        assertPanel("upright again", shown = true)
+        resizeTo(1280, 800)
+        assertPanel("landscape again", shown = false)
+    }
+
+    @Test
+    fun anOpenSearchStaysWhenThePanelIsHiddenAndShown() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        openNote(vm)
+        press("Search")
+        vm.updateSearchQuery("body")
+        awaitTrue("the match never came") { vm.searchMatches.value.isNotEmpty() }
+        val matches = vm.searchMatches.value
+        for (button in listOf("Hide files", "Show files")) {
+            press(button)
+            assertEquals("the search bar after $button", 1, countDescribed("Close search"))
+            assertEquals("the match after $button", matches, vm.searchMatches.value)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w832dp-h384dp-land-xhdpi")
+    fun aPhoneHeldSidewaysHasNoFilesButton() {
+        val vm = viewModel()
+        showMainScreen(vm)
+        openNote(vm)
+        assertEquals("the document's bar", 1, countDescribed("Close file"))
+        assertEquals(0, countDescribed("Hide files") + countDescribed("Show files"))
     }
 
     private companion object {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,26 +141,19 @@ fun LicensesListView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 12.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = stringResource(R.string.licenses_title),
                         color = c.primaryText,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
+                        // The rest of the width, so a long title wraps and never squeezes the arrow.
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                     )
-                    ButtonName(stringResource(R.string.licenses_close)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.licenses_close),
-                            tint = c.secondaryText,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clickable(role = Role.Button) { onClose() },
-                        )
-                    }
+                    // The list's side padding leaves 16 dp to the icon; its touch area reaches 12 dp into it.
+                    LeaveArrow(stringResource(R.string.licenses_close), onClose, Modifier.offset(x = 12.dp))
                 }
             }
 
@@ -213,6 +208,21 @@ fun LicensesListView(
                     onSelect = { onSelectLicense(license) },
                 )
             }
+        }
+    }
+}
+
+/** The arrow that leaves a licence screen: a 24 dp icon in a 48 dp button (S8-A194). */
+@Composable
+private fun LeaveArrow(name: String, onClick: () -> Unit, modifier: Modifier) {
+    ButtonName(name, modifier) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = name,
+                tint = mdColors().secondaryText,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -285,11 +295,10 @@ fun LicenseDetailView(license: License, onBack: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 12.dp)) {
                 Text(
                     text = license.name,
                     color = c.primaryText,
@@ -310,16 +319,7 @@ fun LicenseDetailView(license: License, onBack: () -> Unit) {
                     )
                 }
             }
-            ButtonName(stringResource(R.string.licenses_back)) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.licenses_back),
-                    tint = c.secondaryText,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clickable(role = Role.Button) { onBack() },
-                )
-            }
+            LeaveArrow(stringResource(R.string.licenses_back), onBack, Modifier.offset(x = 12.dp))
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -519,7 +519,8 @@ private val READER_GRAMMAR_LICENSES = listOf(
  */
 fun loadDependencies(context: Context): List<License> {
     val curated = listOf(
-        License(name = "Source Serif 4", license = "OFL-1.1"),
+        // The reading font as shipped: a renamed build of Source Serif 4 (LICENSES.md).
+        License(name = "Pilcrow Serif (based on Source Serif 4)", license = "OFL-1.1"),
         License(name = "JetBrains Mono", license = "OFL-1.1"),
         License(name = "IBM Plex Mono", license = "OFL-1.1"),
         License(name = "Merriweather", license = "OFL-1.1"),

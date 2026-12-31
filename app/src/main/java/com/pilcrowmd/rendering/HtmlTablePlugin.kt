@@ -5,7 +5,11 @@ package com.pilcrowmd.rendering
 
 import io.noties.markwon.MarkwonPlugin
 import io.noties.markwon.MarkwonVisitor
+import io.noties.markwon.SpannableBuilder
 import io.noties.markwon.html.HtmlPlugin
+import io.noties.markwon.html.HtmlTag
+import io.noties.markwon.html.MarkwonHtmlRenderer
+import io.noties.markwon.html.TagHandler
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.Node
 
@@ -109,4 +113,27 @@ internal class HtmlTablePlugin(private val html: HtmlPlugin) : MarkwonPlugin by 
             sameName.count { it.groupValues[1].isEmpty() } * 2 == sameName.size
         }
     }
+}
+
+/**
+ * S8-A192: marks the text of one `<tr>`, or of the `<caption>`, so the PDF can end a page between two rows. It draws
+ * nothing. [header]: a caption, or a row of header cells only; it stays with the row under it. [table]: the table it
+ * is in, the same object for every row of one table.
+ */
+internal class HtmlTableRowSpan(val header: Boolean, val table: Any?)
+
+/** Puts an [HtmlTableRowSpan] on each row and caption; the tags inside keep their own handlers. */
+internal class HtmlTableRowTagHandler : TagHandler() {
+    override fun handle(visitor: MarkwonVisitor, renderer: MarkwonHtmlRenderer, tag: HtmlTag) {
+        if (!tag.isBlock) return
+        val block = tag.asBlock
+        visitChildren(visitor, renderer, block)
+        val header = tag.name() == "caption" || block.children().none { it.name() == "td" }
+        if (tag.end() > tag.start()) {
+            val table = generateSequence(block.parent()) { it.parent() }.firstOrNull { it.name() == "table" }
+            SpannableBuilder.setSpans(visitor.builder(), HtmlTableRowSpan(header, table), tag.start(), tag.end())
+        }
+    }
+
+    override fun supportedTags(): Collection<String> = listOf("tr", "caption")
 }

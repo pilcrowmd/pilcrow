@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import android.view.View
 import com.pilcrowmd.R
+import com.pilcrowmd.domain.folders.NoteLinkPaths
 import com.pilcrowmd.domain.markdown.HeadingAnchors
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.LinkResolver
@@ -49,11 +50,10 @@ fun interface NoteLinkHandler {
  * - Any other scheme (`tel:`, `intent:`, `content:`, `file:`, an app's own) does nothing: a note may come
  *   from anyone, so one tap in it must not start an arbitrary app (S8-A168).
  * - Any other scheme-less link goes first to the screen's [NoteLinkHandler] (M-160: a note or file in
- *   an added folder). The handler declines a web address written without a scheme: one that starts
- *   with `www.`, or whose first segment has a dot and is followed by a path that does not end in `.md`
- *   or `.markdown` (`example.com/page`, see `NoteLinkPaths`). When there is no handler, or it declines:
+ *   an added folder, or the web address it looks like when the folder has no such file, S8-A213). When
+ *   there is no handler, or it declines (a note in no added folder, as far as is known yet):
  *   a relative path to another note (`./a.md`, `../a`, `/a`, `a.md`) does nothing, and anything else
- *   keeps Markwon's behaviour (it adds `https://`, so the browser opens).
+ *   (`example.com/page`, `example.com/robots.txt`) opens in the browser as `https`.
  */
 internal class ReaderLinkResolver(private val delegate: LinkResolver = LinkResolverDef()) : LinkResolver {
 
@@ -68,23 +68,31 @@ internal class ReaderLinkResolver(private val delegate: LinkResolver = LinkResol
         if (scheme.isNullOrEmpty()) {
             val handler = view.findRecyclerViewAncestor()?.getTag(R.id.note_link_handler) as? NoteLinkHandler
             if (handler?.onLink(link) == true) return
-            if (isRelativeNotePath(link)) return
+            if (!NoteLinkPaths.looksLikeWeb(link) && isRelativeNotePath(link)) return
         } else if (scheme !in OPENED_SCHEMES) {
             return
         }
-        @Suppress("TooGenericExceptionCaught") // the platform throws unchecked for unresolvable intents
-        try {
-            delegate.resolve(view, uri.toString())
-        } catch (e: RuntimeException) {
-            // The class only: the link, and an intent exception's message that quotes it, are user content.
-            Log.w(TAG, "could not open link: ${e.javaClass.simpleName}")
-        }
+        openWebLink(view, uri.toString(), delegate)
     }
 
     private fun isRelativeNotePath(link: String): Boolean {
         if (link.startsWith("./") || link.startsWith("../") || link.startsWith("/")) return true
         val path = link.substringBefore('#').substringBefore('?').lowercase(Locale.ROOT)
         return NOTE_EXTENSIONS.any { path.endsWith(it) }
+    }
+}
+
+/**
+ * Hands [link] to the browser or mail app; one written without a scheme opens as `https`. That is added
+ * here, because Markwon adds it with a single slash (`https:/example.com`), an address with no host.
+ */
+@Suppress("TooGenericExceptionCaught") // the platform throws unchecked for unresolvable intents
+internal fun openWebLink(view: View, link: String, delegate: LinkResolver = LinkResolverDef()) {
+    try {
+        delegate.resolve(view, if (Uri.parse(link).scheme.isNullOrEmpty()) "https://$link" else link)
+    } catch (e: RuntimeException) {
+        // The class only: the link, and an intent exception's message that quotes it, are user content.
+        Log.w(TAG, "could not open link: ${e.javaClass.simpleName}")
     }
 }
 

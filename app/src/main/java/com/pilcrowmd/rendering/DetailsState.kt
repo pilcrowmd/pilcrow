@@ -43,6 +43,13 @@ class DetailsState {
         }
     }
 
+    /** The sections as they are now, for work that goes on while they change. */
+    fun snapshot(): DetailsState = DetailsState().also {
+        it.content = content
+        it.sections = sections
+        it.expanded += expanded
+    }
+
     fun sectionAt(header: Int): DetailsSection? = sections.firstOrNull { it.header == header }
 
     fun isExpanded(header: Int): Boolean = header in expanded

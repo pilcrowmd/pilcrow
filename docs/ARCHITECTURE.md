@@ -130,6 +130,11 @@ no emulator.
   Jetpack **Preferences DataStore**, held as a process-level singleton so Activity recreation never
   spawns a duplicate store. Persists theme, font scales, the line-numbers flag, the recent-files
   list, and per-file scroll anchors (block index + intra-block offset for font-scale-stable restore).
+  Android's own phone backup can include these stores (`allowBackup` is on).
+- **`SavedCopyFiles`** ([SavedCopyFiles.kt](../app/src/main/java/com/pilcrowmd/repository/SavedCopyFiles.kt)) –
+  the saved copies of notes another app lent only once: files of their own, up to 1 MB each, outside
+  the phone backup. `SavedCopies` decides which are kept: a copy goes when its row leaves Recent or the
+  switch in Settings is turned off.
 - **`MarkwonRenderer`** ([MarkwonRenderer.kt](../app/src/main/java/com/pilcrowmd/rendering/MarkwonRenderer.kt))
   – a single configured Markwon instance reused across the reader, search highlighting, and PDF
   export. See the rendering pipeline below.

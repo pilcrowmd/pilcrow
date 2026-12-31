@@ -135,6 +135,8 @@ jobs:
     # can send it to its own runner by setting CI_RUNS_ON to a JSON label list, e.g.
     # ["self-hosted","linux","<label>"]. Fallback: delete CI_RUNS_ON -> ubuntu-24.04.
     runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-24.04' }}
+    # A run takes 10 to 25 minutes. Without a limit a hung one holds a self-hosted runner for hours.
+    timeout-minutes: 45
     steps:
       # Third-party actions are pinned to immutable commit SHAs (supply-chain hardening); the
       # trailing comment records the human-readable version each SHA corresponds to.

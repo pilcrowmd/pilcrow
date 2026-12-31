@@ -5,6 +5,7 @@ package com.pilcrowmd.repository
 
 import android.net.Uri
 import com.pilcrowmd.domain.folders.FolderEntry
+import com.pilcrowmd.domain.folders.ListedChild
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -50,7 +51,8 @@ sealed interface AddFolderResult {
 }
 
 sealed interface FolderListing {
-    data class Listed(val root: FolderEntry) : FolderListing
+    /** [answers]: what the provider said of each folder read, by its ID, for [NotesFolderRepository.isOutdated]. */
+    data class Listed(val root: FolderEntry, val answers: Map<String, List<ListedChild>> = emptyMap()) : FolderListing
 
     /** No grant, or the folder could not be read: never shown as an empty list (F4). */
     data object Unavailable : FolderListing
@@ -62,7 +64,7 @@ sealed interface FolderListing {
  * only when it is not the one asked for. Nothing here renames a file or deletes one the user has.
  */
 @Suppress("TooManyFunctions") // one abstraction for the added folders; splitting it would split the grant logic
-interface NotesFolderRepository {
+interface NotesFolderRepository : ReplacedFolders {
     /** The added folders in the order added, each with whether its grant still holds. */
     val folders: Flow<List<NotesFolder>>
 
@@ -73,9 +75,13 @@ interface NotesFolderRepository {
 
     /**
      * F4/P11: [picked] takes the place of [old] in the list, which keeps its position, and gets the
-     * tick. Refused when [picked] is another folder already in the list.
+     * tick. Refused when [picked] is another folder already in the list. S8-A197 (#58): what the app
+     * remembers of the files in [old] moves to the same path in [picked], where a file is there.
      */
     suspend fun findAgain(old: Uri, picked: Uri): AddFolderResult
+
+    /** S8-A197: moves the files of a [findAgain] the app did not finish (it was ended), if there is one. */
+    suspend fun finishFindAgain() {}
 
     /**
      * S8-A143 T7: look at each folder's grant again, so [folders] says at once which ones lost it.
@@ -97,6 +103,13 @@ interface NotesFolderRepository {
 
     /** L6: emits when any of the folders [folderIds] inside [treeUri] changes, while collected. */
     fun changes(treeUri: Uri, folderIds: Set<String>): Flow<Unit>
+
+    /**
+     * S8-A212: whether the folders [folderIds] of [treeUri] now hold something other than [listing] says.
+     * One query for each, for a folder nothing watched while it was closed. A folder that gives no answer is
+     * not outdated.
+     */
+    suspend fun isOutdated(treeUri: Uri, listing: FolderListing.Listed, folderIds: Set<String>): Boolean = false
 
     /** The document URI the reader opens for the note [documentId] of the folder [treeUri]. */
     fun noteUri(treeUri: Uri, documentId: String): Uri

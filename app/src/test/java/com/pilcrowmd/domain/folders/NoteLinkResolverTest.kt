@@ -187,6 +187,85 @@ class NoteLinkResolverTest {
         assertEquals(LinkTarget.NotFound("projects"), fromIndex("projects"))
     }
 
+    // --- K9: the user's own file first, then the web (S8-A213) ---
+
+    /** Notes/ with folders named like hosts; [asked] collects every folder the resolver lists. */
+    private fun webLike(asked: MutableList<String> = mutableListOf()) = NoteLinkResolver { id ->
+        asked += id
+        mapOf(
+            ROOT to listOf(file(ROOT, "index.md"), folder(ROOT, "example.com"), folder(ROOT, "www.example.com")),
+            SITE to listOf(
+                file(SITE, "page.md"),
+                file(SITE, MUSICA_NFD.replace(".md", ".txt")),
+                file(SITE, "Notes.TXT"),
+                file(SITE, "bare"),
+                file(SITE, "two.txt"),
+                file(SITE, "TWO.txt"),
+                folder(SITE, "deep"),
+            ),
+            "$ROOT/www.example.com" to listOf(file("$ROOT/www.example.com", "a.pdf")),
+            OTHER to listOf(file(OTHER, "secret.txt"), file(OTHER, "secret.md")),
+        )[id]
+    }
+
+    private fun k9(link: String) = webLike().resolve(ROOT, listOf(ROOT), link)
+
+    private fun siteFile(name: String) = LinkTarget.OtherFile("$SITE/$name", name)
+
+    @Test
+    fun k9_a_link_like_a_web_address_opens_the_note_or_file_that_exists() {
+        assertEquals("a note, extension added (K6)", note("example.com/page.md"), k9("example.com/page"))
+        assertEquals("with its heading", note("example.com/page.md", "top"), k9("example.com/page#top"))
+        assertEquals("another file (K8), any case (K5)", siteFile("Notes.TXT"), k9("example.com/notes.txt"))
+        assertEquals("accents (K15)", siteFile(MUSICA_NFD.replace(".md", ".txt")), k9("example.com/M%C3%BAsica.txt"))
+        assertEquals(LinkTarget.OtherFile("$ROOT/www.example.com/a.pdf", "a.pdf"), k9("www.example.com/a.pdf"))
+    }
+
+    @Test
+    fun k9_a_link_like_a_web_address_that_names_nothing_goes_to_the_web_as_written() {
+        val links = listOf(
+            "example.org/page",
+            "example.com/missing?x=1#top",
+            "example.com/deep", // a folder is not a note or file (P9)
+            "example.com/bare", // with no ending only a note is looked for (K6)
+            "example.com/Two.txt", // two matches count as none (K5)
+            "www.example.org",
+        )
+        for (link in links) assertEquals(link, LinkTarget.Web(link), k9(link))
+        val unreadable = NoteLinkResolver { null }
+        assertEquals(LinkTarget.Web("a.b/c"), unreadable.resolve(ROOT, listOf(ROOT), "a.b/c"))
+    }
+
+    @Test
+    fun k9_a_missing_note_name_is_never_a_web_address() {
+        assertEquals(LinkTarget.NotFound("page.md"), k9("example.org/page.md"))
+        assertEquals(LinkTarget.NotFound("Page.MARKDOWN"), k9("example.org/Page.MARKDOWN"))
+        assertEquals(LinkTarget.NotFound("photo.png"), k9("photo.png"))
+        assertEquals(LinkTarget.NotFound("example.org"), k9("example.org"))
+    }
+
+    @Test
+    fun k9_no_way_out_of_the_added_folder() {
+        val asked = mutableListOf<String>()
+        val resolver = webLike(asked)
+        val web = "example.com/../../Other/secret.txt"
+        assertEquals(LinkTarget.Web(web), resolver.resolve(ROOT, listOf(ROOT), web))
+        for (link in listOf("../Other/secret.txt", "example.com/../../Other/secret.md", "/../Other/secret.txt")) {
+            val target = resolver.resolve(ROOT, listOf(ROOT), link)
+            assertEquals(link, LinkTarget.NotFound(link.substringAfterLast('/')), target)
+        }
+        assertEquals("only the added folder was listed", emptySet<String>(), asked.toSet() - setOf(ROOT, SITE))
+    }
+
+    @Test
+    fun k9_a_link_with_a_scheme_is_never_looked_up() {
+        val asked = mutableListOf<String>()
+        for (link in listOf("https://example.com/page", "http://example.com/page", "mailto:a@example.com")) {
+            assertEquals(LinkTarget.Web(link), webLike(asked).resolve(ROOT, listOf(ROOT), link))
+        }
+        assertEquals(emptyList<String>(), asked)
+    }
+
     // --- extras ---
 
     private fun flat(vararg folders: Pair<String, List<DirEntry>>) = NoteLinkResolver(DirLister { folders.toMap()[it] })
@@ -263,7 +342,7 @@ class NoteLinkResolverTest {
     @Test
     fun trailing_slash_or_dot_not_found() {
         assertEquals(LinkTarget.NotFound("projects"), fromIndex("projects/"))
-        assertEquals(LinkTarget.NotFound("index.md"), fromIndex("index.md/."))
+        assertEquals(LinkTarget.NotFound("plan.md"), fromIndex("projects/plan.md/."))
     }
 
     @Test
@@ -299,6 +378,7 @@ class NoteLinkResolverTest {
     private companion object {
         const val ROOT = "Notes"
         const val PROJECTS = "Notes/projects"
+        const val SITE = "Notes/example.com"
         const val OTHER = "Other"
         const val MUSICA_NFD = "Música.md"
         const val MUSICA_NFC = "Música.md"

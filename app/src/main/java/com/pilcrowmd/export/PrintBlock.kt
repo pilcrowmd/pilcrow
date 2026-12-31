@@ -95,27 +95,27 @@ private fun keptWithHeadings(blocks: List<PrintBlock>, index: Int, pageStartY: I
  * block keeps the old rule and moves whole: safe for a short block.
  *
  * S8-A184: a code block, alone or inside a list, quote or note, counts as one drawn thing when it fits on a
- * page of [pageHeightPx], so it is not cut. A taller one is cut between its lines ([codeAtoms]).
+ * page of [pageHeightPx], so it is not cut. A taller one is cut between its lines ([codeAtoms]), except in a
+ * footnote, which has no place to cut at all (above).
+ *
+ * S8-A192: a table is cut between its rows, see [uncut].
  */
-internal fun lineBreaksOf(root: View, pageHeightPx: Int): IntArray {
-    val atoms = mutableListOf<Pair<Int, Int>>() // [top, bottom) spans a cut may not go through
-    val candidates = mutableListOf<Int>()
+internal fun lineBreaksOf(root: View, pageHeightPx: Int): IntArray =
+    BreakFinder(root, pageHeightPx).apply { walk(root, 0) }.breaks()
+
+private class BreakFinder(private val root: View, private val pageHeightPx: Int) {
+    private val atoms = mutableListOf<Pair<Int, Int>>() // [top, bottom) spans a cut may not go through
+    private val candidates = mutableListOf<Int>()
+
+    /** What a page has for a part of the block [heightPx] high: its height less everything round that part. */
+    private fun roomFor(heightPx: Int) = pageHeightPx - (root.height - heightPx)
 
     fun walk(view: View, y: Int) {
         if (view.visibility != View.VISIBLE || view.height <= 0) return
-        val layout = (view as? TextView)?.layout
+        val rows = view.tableRows(y)
         when {
-            view is TextView && layout != null -> {
-                val textTop = y + view.totalPaddingTop // includes the vertical gravity offset
-                for (line in 0 until layout.lineCount) {
-                    val lineTop = textTop + layout.getLineTop(line)
-                    val lineBottom = textTop + layout.getLineBottom(line)
-                    atoms += lineTop to lineBottom
-                    candidates += lineBottom
-                }
-                codeAtoms(view, pageHeightPx - (root.height - layout.height))
-                    .mapTo(atoms) { (top, bottom) -> textTop + top to textTop + bottom }
-            }
+            rows != null -> addRows(rows, pageHeightPx - y)
+            view is TextView && view.layout != null -> addText(view, y)
             view is ViewGroup -> for (i in 0 until view.childCount) {
                 val child = view.getChildAt(i)
                 walk(child, y + child.top - view.scrollY)
@@ -123,29 +123,52 @@ internal fun lineBreaksOf(root: View, pageHeightPx: Int): IntArray {
             else -> atoms += y to y + view.height
         }
     }
-    walk(root, 0)
 
-    // One sweep, so a block of many thousand lines costs n log n, not n²: a candidate is inside an
-    // atom exactly when some atom that starts above it ends below it.
-    atoms.sortBy { it.first }
-    val lastContent = atoms.maxOfOrNull { it.second } ?: return IntArray(0)
-    var next = 0
-    var furthestEnd = Int.MIN_VALUE
-    return candidates.distinct().sorted().filter { cut ->
-        while (next < atoms.size && atoms[next].first < cut) {
-            furthestEnd = maxOf(furthestEnd, atoms[next].second)
-            next++
+    private fun addText(view: TextView, y: Int) {
+        val layout = view.layout
+        val textTop = y + view.totalPaddingTop // includes the vertical gravity offset
+        val roomPx = roomFor(layout.height)
+        val rows = view.htmlTableRows(textTop)
+        addRows(rows, roomPx)
+        val lines = layout.linesFrom(textTop)
+        atoms += lines
+        lines.mapTo(candidates) { it.second }
+        codeAtoms(view, textTop, root.height, pageHeightPx).mapTo(atoms) { (top, bottom) ->
+            textTop + top to
+                textTop + bottom
         }
-        furthestEnd <= cut && cut < lastContent
-    }.toIntArray()
+    }
+
+    private fun addRows(rows: List<PrintRow>, roomPx: Int) {
+        atoms += rows.uncut(pageHeightPx, roomPx)
+        rows.mapTo(candidates) { it.bottom }
+        rows.filterNot { it.fits(pageHeightPx) }.flatMap { it.lines }.mapTo(candidates) { it.second }
+    }
+
+    fun breaks(): IntArray {
+        // One sweep, so a block of many thousand lines costs n log n, not n²: a candidate is inside an
+        // atom exactly when some atom that starts above it ends below it.
+        atoms.sortBy { it.first }
+        val lastContent = atoms.maxOfOrNull { it.second } ?: return IntArray(0)
+        var next = 0
+        var furthestEnd = Int.MIN_VALUE
+        return candidates.distinct().sorted().filter { cut ->
+            while (next < atoms.size && atoms[next].first < cut) {
+                furthestEnd = maxOf(furthestEnd, atoms[next].second)
+                next++
+            }
+            furthestEnd <= cut && cut < lastContent
+        }.toIntArray()
+    }
 }
 
 /**
- * S8-A184: the spans of [view]'s layout no page may end in because of its code blocks: the whole block when it
- * fits in [roomPx], a page less the padding round the text. Otherwise only its two ends, each the blank line
- * Markwon pads the code with and the code line next to it, so no page shows a strip of empty frame.
+ * S8-A184: the spans of [view]'s layout, whose top is [textTop] in a block [blockHeight] high, no page may end in
+ * because of its code blocks: the whole code block when it fits on a page, with the block's space above or below it
+ * when it is the first or last thing in the text. Otherwise only its two ends, each the blank line Markwon pads the
+ * code with and the code line next to it, so no page shows a strip of empty frame.
  */
-private fun codeAtoms(view: TextView, roomPx: Int): List<Pair<Int, Int>> {
+private fun codeAtoms(view: TextView, textTop: Int, blockHeight: Int, pageHeightPx: Int): List<Pair<Int, Int>> {
     val text = view.text as? Spanned ?: return emptyList()
     val layout = view.layout
     return text.getSpans(0, text.length, CodeBlockSpan::class.java).flatMap { span ->
@@ -153,7 +176,9 @@ private fun codeAtoms(view: TextView, roomPx: Int): List<Pair<Int, Int>> {
         val last = layout.getLineForOffset(text.getSpanEnd(span))
         val top = layout.getLineTop(first)
         val bottom = layout.getLineBottom(last)
-        if (bottom - top <= roomPx) {
+        val above = if (first == 0) textTop else 0
+        val below = if (last == layout.lineCount - 1) blockHeight - textTop - layout.height else 0
+        if (above + bottom - top + below <= pageHeightPx) {
             listOf(top to bottom)
         } else {
             listOf(top to layout.getLineBottom(first + 1), layout.getLineTop(last - 1) to bottom)

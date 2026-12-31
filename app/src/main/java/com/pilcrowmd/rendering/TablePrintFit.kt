@@ -52,7 +52,7 @@ internal class TableFit(val textScale: Float, val columnWidths: IntArray)
  * the same size on every page it runs over.
  */
 internal class TablePrintFit(
-    private val pageWidthPx: Int,
+    val pageWidthPx: Int,
     private val minTextSizePx: Float,
     private val fits: MutableMap<TableBlock, TableFit>,
 ) {

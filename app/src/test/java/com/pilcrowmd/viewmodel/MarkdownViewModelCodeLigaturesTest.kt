@@ -15,12 +15,12 @@ import com.pilcrowmd.export.PdfExporter
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -61,7 +61,7 @@ class MarkdownViewModelCodeLigaturesTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private class FakeRepo(private val readContent: String) : FileRepository {

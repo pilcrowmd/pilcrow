@@ -57,6 +57,7 @@ internal object QuoteSplitter {
         return listOf(quote) + rest
     }
 
-    private fun continuationOf(quote: Node): Node =
+    /** An empty piece for what follows in [quote]. */
+    internal fun continuationOf(quote: Node): Node =
         if (quote is CalloutBlock) CalloutContinuation(quote.kind) else BlockQuoteContinuation()
 }

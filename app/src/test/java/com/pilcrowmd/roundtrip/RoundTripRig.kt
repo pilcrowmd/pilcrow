@@ -17,6 +17,7 @@ import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.repository.LocalFileRepository
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.viewmodel.FileLoadState
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import io.mockk.every
@@ -24,7 +25,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.robolectric.Shadows.shadowOf
@@ -165,7 +165,7 @@ internal class RoundTripRig(context: Context, private val docsDir: File, walDir:
     /** Cancels every ViewModel scope and the DataStore scope. */
     fun close() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     companion object {

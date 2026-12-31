@@ -13,9 +13,10 @@ LaTeX that most note apps and AI assistants produce. PilcrowMD draws them on you
 - Wide formulas should scroll or fit; nothing should be cut off at the right edge.
 - Try both themes (**Settings → Theme**): formulas stay readable on both.
 
-**Known gaps in version 1.1.8** – we know about these, no need to report them:
+**Known gaps in version 1.1.9** – we know about these, no need to report them:
 
-- When a file is reopened, its formulas can show as source for a moment before they are drawn.
+- The first time a file is opened after the app starts, its formulas can show as source for a moment
+  before they are drawn.
 
 Found something not on this list? Please open an issue at
 <https://github.com/pilcrowmd/pilcrow/issues> and say which pack and which formula.

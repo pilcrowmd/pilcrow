@@ -12,6 +12,8 @@ import android.util.Base64
 import android.util.Log
 import android.util.LruCache
 import android.webkit.WebView
+import com.pilcrowmd.rendering.KnownPicture
+import com.pilcrowmd.rendering.PictureSizes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +48,8 @@ import kotlin.coroutines.resume
  *
  * Pictures are cached in memory by source, width, style and zoom, within a size budget; one larger than
  * a quarter of it, as the zoomed ones mostly are, is not kept. Failures are cached too, so a broken
- * diagram is not compiled again on every scroll. No document text is ever logged.
+ * diagram is not compiled again on every scroll. The size of each picture is kept longer than the picture, so
+ * the reader can hold its place (S8-A201). No document text is ever logged.
  *
  * [timeoutMs] is [RENDER_TIMEOUT_MS] in the app; tests only shorten it, to reach the timeout path
  * without a diagram that is slow on purpose.
@@ -61,6 +64,7 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
     private val mutex = Mutex()
     private val pictures = PictureCache()
     private val failures = LruCache<Key, Boolean>(MAX_FAILURES)
+    private val sizes = PictureSizes()
     private val trimScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // Main thread only.
@@ -123,9 +127,21 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
         zoom.coerceIn(1, MAX_ZOOM),
     )
 
-    /** Test seam: caches [bitmap] as the picture for these arguments, as a finished render would. */
-    internal fun cachePictureForTest(source: String, widthPx: Int, style: MermaidStyle, bitmap: Bitmap) =
-        pictures.keep(key(source, widthPx, style), bitmap)
+    override fun known(source: String, widthPx: Int, style: MermaidStyle): KnownPicture? =
+        sizes[key(source, widthPx, style).forSize()]
+
+    /** Without the colours: they move nothing in a diagram. */
+    private fun Key.forSize() = "$sha256 $widthPx $density $zoom"
+
+    /** Keeps what a render came to: [bitmap], or null for a diagram that cannot be drawn. */
+    private fun finished(key: Key, bitmap: Bitmap?) {
+        sizes[key.forSize()] = bitmap?.let { KnownPicture.Shown(it.width, it.height) } ?: NO_PICTURE
+        if (bitmap != null) pictures.keep(key, bitmap) else failures.put(key, true)
+    }
+
+    /** Test seam: a render that finished with [bitmap] for these arguments. */
+    internal fun finishedForTest(source: String, widthPx: Int, style: MermaidStyle, bitmap: Bitmap?) =
+        finished(key(source, widthPx, style), bitmap)
 
     /** Drops every cached picture and the WebView; the next render starts afresh. */
     override fun trim() {
@@ -156,8 +172,15 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
             Outcome.Failed
         }
         if (outcome == null) withContext(Dispatchers.Main.immediate) { destroyEngine(terminate = true) }
-        if (outcome == Outcome.Failed || (outcome == null && attributable)) failures.put(key, true)
-        return (outcome as? Outcome.Drawn)?.bitmap?.also { pictures.keep(key, it) }
+        val bitmap = (outcome as? Outcome.Drawn)?.bitmap
+        val cannotBeDrawn = outcome == Outcome.Failed || (outcome == null && attributable)
+        when {
+            bitmap != null || cannotBeDrawn -> finished(key, bitmap)
+            // A slow or missing engine: tried again next time, with the source showing meanwhile, not an empty
+            // panel. A WebView too old for Mermaid ends here every time, after the whole timeout.
+            sizes[key.forSize()] == null -> sizes[key.forSize()] = NO_PICTURE
+        }
+        return bitmap
     }
 
     private suspend fun drawOnPage(source: String, key: Key, onReady: () -> Unit): Outcome {
@@ -261,6 +284,7 @@ class WebViewMermaidRenderer internal constructor(appContext: Context, private v
 }
 
 private const val RENDER_TIMEOUT_MS = 8_000L
+private val NO_PICTURE = KnownPicture.Placeholder(tapToShow = false)
 private const val TIMING_TAG = "MermaidTiming"
 private const val POLL_MS = 50L
 private const val GONE_WAIT_MS = 1_000L

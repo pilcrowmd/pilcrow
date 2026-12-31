@@ -13,13 +13,17 @@ import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,9 +103,12 @@ class MarkdownViewModelLoadErrorResetTest {
     }
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
-    private fun vm(repo: FileRepository = FailingRepo()): MarkdownViewModel {
+    private fun vm(
+        repo: FileRepository = FailingRepo(),
+        fileMoves: Flow<List<FileMove>> = emptyFlow(),
+    ): MarkdownViewModel {
         val parse = ParseMarkdownHeadingsUseCase()
         return MarkdownViewModel(
             repository = repo,
@@ -113,6 +120,7 @@ class MarkdownViewModelLoadErrorResetTest {
                 override val versionName = "test"
             },
             cpuDispatcher = Dispatchers.Unconfined,
+            fileMoves = fileMoves,
         )
     }
 
@@ -252,5 +260,29 @@ class MarkdownViewModelLoadErrorResetTest {
             "creating a document must retire the message, or closing it later resurrects it",
             !viewModel.loadFailedWithNoDocument.value,
         )
+    }
+
+    // S8-A212: the message stays until the user moves on (another tab) or Find again worked. Both kinds of
+    // Find again count: one that moved a file's rows, and one of a folder with no remembered file in it.
+    @Test
+    fun theMessageGoesWhenTheUserMovesOnOrAFileIsFoundAgain() {
+        val gone = Uri.parse("content://test/gone.md")
+        val moves = MutableSharedFlow<List<FileMove>>(extraBufferCapacity = 1)
+        val viewModel = vm(fileMoves = moves)
+        val waysToGo = listOf<() -> Unit>(
+            { viewModel.dismissLoadFailure() },
+            { moves.tryEmit(listOf(FileMove(gone, Uri.parse("content://test/found.md"), "found.md"))) },
+            { moves.tryEmit(emptyList()) },
+        )
+        waysToGo.forEachIndexed { i, go ->
+            viewModel.loadFile(gone)
+            settle()
+            assertTrue("precondition $i: the message is up and stays", viewModel.loadFailedWithNoDocument.value)
+
+            go()
+            settle()
+
+            assertTrue("way $i must take the message away", !viewModel.loadFailedWithNoDocument.value)
+        }
     }
 }

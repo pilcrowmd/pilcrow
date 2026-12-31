@@ -16,11 +16,11 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -65,7 +65,7 @@ class MarkdownViewModelHeadingJumpTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private class FakeRepo(private val contents: Map<Uri, String>) : FileRepository {

@@ -188,6 +188,10 @@ fun MainScreen(
     // S8-A142: the panel's own state (Favorites). Null: nothing is starred and Add to Favorites does
     // nothing (tests).
     filePanelViewModel: FilePanelViewModel? = null,
+    // S8-A206: a document, or the message that it could not be opened, is laid out in the user's own theme.
+    onContentReady: () -> Unit = {},
+    // S8-A206: the system bars have the look of the theme; light: dark icons on pale bars.
+    onBarsStyled: (light: Boolean) -> Unit = {},
 ) {
     // Collect state from ViewModel (collectAsStateWithLifecycle returns State<T>)
     val currentDocument = viewModel.currentDocument.collectAsStateWithLifecycle()
@@ -372,20 +376,24 @@ fun MainScreen(
 
     // M-162b: the Files screen, opened from Welcome or from the reader's menu.
     var showFiles by rememberSaveable { mutableStateOf(false) }
-    // S8-A144 T11: the reader's Files button has the panel shown beside the document (tablet portrait).
-    var panelShown by rememberPanelShown()
+    // S8-A144 T11: the reader's Files button has the panel shown beside the document. Upright it is off at
+    // first and ends with the document; in landscape it is the stored choice (S8-A214).
+    var uprightPanelShown by rememberUprightPanelShown()
+    val landscapePanelShown = viewModel.landscapePanelShown.collectAsStateWithLifecycle()
+    val landscape = isLandscape(configuration.screenWidthDp, configuration.screenHeightDp)
+    val panelShown = if (landscape) landscapePanelShown.value else uprightPanelShown
     // Reset only when an open document closes. The previous state is plain `remember`, not saved: a cold
     // restore, where the document loads after the first frame, starts it equal to the first state, so
     // the saved flag stands; a rotation keeps the document open.
     val documentOpen = currentDocument.value != null
     val documentWasOpen = remember { mutableStateOf(documentOpen) }
     androidx.compose.runtime.LaunchedEffect(documentOpen) {
-        panelShown = panelShownAfter(documentWasOpen.value, documentOpen, panelShown)
+        uprightPanelShown = panelShownAfter(documentWasOpen.value, documentOpen, uprightPanelShown)
         documentWasOpen.value = documentOpen
     }
-    // S8-A144 T10: the file panel stands beside the document (tablet landscape, or portrait with the button
-    // on); Settings and Licenses are full screen, so while one shows the panel is not beside. The Files screen
-    // is never beside it: it shows the same folders and would fight the panel over the open one.
+    // S8-A144 T10: the file panel stands beside the document (a wide tablet with the button on, or in landscape
+    // with no document); Settings and Licenses are full screen, so while one shows the panel is not beside. The
+    // Files screen is never beside it: it shows the same folders and would fight the panel over the open one.
     // With the panel on, Settings and Licenses can open over a document (from the panel's gear) and cover
     // its bar, banners and search bar.
     val fullScreenModal = filePanelEnabled && (showSettings || showLicenses)
@@ -486,6 +494,7 @@ fun MainScreen(
         val scrim = systemBarColor.toArgb()
         val style = if (lightSystemBars) SystemBarStyle.light(scrim, scrim) else SystemBarStyle.dark(scrim)
         activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        onBarsStyled(lightSystemBars)
     }
 
     // Close the TOC drawer whenever the open file changes (e.g. a warm-intent open, which can
@@ -507,6 +516,19 @@ fun MainScreen(
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
             viewModel.onRestoredDocumentShown()
+        }
+    }
+
+    // S8-A206: what the splash of a file open waits for. The frames are laid out behind the splash
+    // but not drawn, so two of them after the settings have landed the first drawn one is complete.
+    val loadSettled = fileLoadState.value !is FileLoadState.Loading &&
+        (shownDocumentId != null || loadFailedWithNoDocument.value)
+    androidx.compose.runtime.LaunchedEffect(shownDocumentId, loadSettled) {
+        if (loadSettled) {
+            viewModel.awaitAppearance()
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            onContentReady()
         }
     }
 
@@ -585,7 +607,7 @@ fun MainScreen(
             }
             BackIntent.Exit -> (context as? android.app.Activity)?.finish()
             BackIntent.PanelFolderUp -> panelFolder = panelFolder?.let(::panelFolderUp)
-            BackIntent.HidePanel -> panelShown = false // S8-A144 T11
+            BackIntent.HidePanel -> uprightPanelShown = false // S8-A144 T11
         }
     }
 
@@ -598,8 +620,9 @@ fun MainScreen(
 
     // Drive editor to the current search match when in Editor mode and match changes.
     // Delegate offset math + editor internals to EditorController.
-    // matchStep: Next or Previous in edited text can land on the same match number at new letters (S8-A179).
-    androidx.compose.runtime.LaunchedEffect(currentMatchIndex.value, mode.value, matchStep.value) {
+    // matchStep: Next or Previous in edited text can land on the same match number at new letters (S8-A179), and
+    // Edit opens on the match found in Read. Not the mode: the caret comes back where the user left it.
+    androidx.compose.runtime.LaunchedEffect(currentMatchIndex.value, matchStep.value) {
         if (mode.value == ViewMode.EDITOR) {
             val matchOffset = viewModel.getCurrentMatchOffset()
             val match = searchMatches.value.getOrNull(currentMatchIndex.value)
@@ -789,6 +812,9 @@ fun MainScreen(
         if (uri != null) viewModel.openPickedFile(uri)
     }
 
+    // S8-A197 (#58): Find again on a lost Favorites or Recent row.
+    val fileFinder = filePanelViewModel?.let { rememberFileFinder(it::findAgain) }
+
     // PDF export launcher (launches ACTION_CREATE_DOCUMENT)
     val exportPdfLauncher = rememberLauncherForActivityResult(
         contract = remember(viewModel) { CreateDocumentFrom("application/pdf", viewModel::pickerStartUri) },
@@ -876,10 +902,12 @@ fun MainScreen(
         allowEditingLauncher.launchPicker(context, uri?.let { pickerStartFor(context, it) })
     }
     // Save on a read-only "Open with" document (transient, read as UTF-8, not a new one) asks first:
-    // allow editing, or save a copy. Every other document that cannot save in place goes to Save-As.
+    // allow editing, or save a copy. Every other document that cannot save in place goes to Save-As, a
+    // saved copy (S8-A210) among them.
     val saveReadOnly = {
         val doc = currentDocument.value
-        if (transient.value && doc?.isUnsaved != true && doc?.notUtf8 != true) showEditChoice = true else launchSaveAs()
+        val mayAllowEditing = doc?.isUnsaved != true && doc?.notUtf8 != true && doc?.savedCopy == null
+        if (transient.value && mayAllowEditing) showEditChoice = true else launchSaveAs()
     }
 
     // Documents that cannot be saved in place, so every Save routes to Save-As: a transient doc
@@ -972,13 +1000,15 @@ fun MainScreen(
         },
         modifier = modifier.fillMaxSize(),
     ) {
-        // S8-A144 T11: the toolbar's Files button, a tablet in portrait only.
+        // S8-A144 T11, S8-A214: the toolbar's Files button, a tablet only.
         val panelToggle = panelToggleAvailableFor(
             filePanelEnabled,
             configuration.smallestScreenWidthDp,
             configuration.screenWidthDp,
-            configuration.screenHeightDp,
         )
+        val togglePanel = {
+            if (landscape) viewModel.setLandscapePanelShown(!panelShown) else uprightPanelShown = !panelShown
+        }
         val toolbar: @Composable () -> Unit = {
             PilcrowToolbar(
                 currentMode = mode.value,
@@ -1052,15 +1082,16 @@ fun MainScreen(
                 undoRedo = undoRedo.value,
                 onMenuOpenChanged = { readingBars.onMenuOpenChanged(it) },
                 // S8-A142 T6: the Favorites star, file panel on only, for a file with a place on the device.
-                starred = currentDocument.value?.uri?.takeIf { filePanelEnabled && filePanelViewModel != null }
+                // Not for a saved copy: a favorite opens the file itself, which is out of reach (S8-A210).
+                starred = currentDocument.value?.saveTarget?.takeIf { filePanelEnabled && filePanelViewModel != null }
                     ?.let { it in (favoriteUris?.value ?: FavoriteSet.EMPTY) },
                 onToggleStar = {
                     currentDocument.value?.let { doc ->
-                        doc.uri?.let { filePanelViewModel?.toggleFavorite(it, doc.displayName) }
+                        doc.saveTarget?.let { filePanelViewModel?.toggleFavorite(it, doc.displayName) }
                     }
                 },
                 panelShown = panelShown,
-                onTogglePanel = if (panelToggle) ({ panelShown = !panelShown }) else null,
+                onTogglePanel = if (panelToggle) togglePanel else null,
             )
         }
 
@@ -1078,6 +1109,7 @@ fun MainScreen(
                 filePanelViewModel?.checkFiles(recentFiles.value.filter { it.available }.map { it.uri })
                 onPauseOrDispose {}
             }
+            val fileMessage = filePanelViewModel?.message?.collectAsStateWithLifecycle()
             // S8-A143 T7: My folders. The folders' note counts are worked out while the tab
             // shows, on every resume and when a folder is added or removed.
             val folders = notesFoldersViewModel?.uiState?.collectAsStateWithLifecycle()
@@ -1157,6 +1189,8 @@ fun MainScreen(
                 onSelect = {
                     // T8: My folders tapped again while it shows a folder: back to the list.
                     if (it.name == filePanelTabName && it == FilePanelTab.MY_FOLDERS) panelFolder = null
+                    // S8-A212: a failed open is said until the user moves on.
+                    if (it.name != filePanelTabName) viewModel.dismissLoadFailure()
                     chosenPanelTab = it.name
                 },
                 modifier = panelModifier,
@@ -1178,7 +1212,7 @@ fun MainScreen(
                     showUpdateNote = updateNoteVisible.value,
                     folderRows = folders?.value?.folders.orEmpty(),
                     folderCounts = folderCounts?.value.orEmpty(),
-                    folderMessage = folders?.value?.message,
+                    folderMessage = folders?.value?.message ?: fileMessage?.value,
                     openFolder = openFolder,
                     openFolderWritable = folderListing?.folders
                         ?.firstOrNull { it.treeUri == panelFolder?.treeUri }?.writable == true,
@@ -1192,10 +1226,11 @@ fun MainScreen(
                 // The same launchers and calls as Welcome's buttons below.
                 actions = FilePanelActions(
                     onOpenSettings = { showSettings = true },
-                    onOpenRecent = { uri -> viewModel.loadFile(uri) },
+                    onOpenRecent = { uri -> viewModel.openRecent(uri) },
                     onRemoveRecent = { uri -> viewModel.removeRecent(uri) },
                     onAddFavorite = { uri, name -> filePanelViewModel?.addFavorite(uri, name) },
                     onRemoveFavorite = { uri -> filePanelViewModel?.removeFavorite(uri) },
+                    onFindFileAgain = { uri -> fileFinder?.invoke(uri) },
                     onSwipeHintShown = { filePanelViewModel?.markSwipeHintShown() },
                     onButtonTapped = { filePanelViewModel?.markButtonTapped(it) },
                     onNewFile = {
@@ -1232,7 +1267,10 @@ fun MainScreen(
                     onAddFolder = { folderPicker?.add() },
                     onRemoveFolder = { uri -> notesFoldersViewModel?.remove(uri) },
                     onFindFolderAgain = { uri -> folderPicker?.findAgain(uri) },
-                    onFolderMessageShown = { notesFoldersViewModel?.messageShown() },
+                    onFolderMessageShown = {
+                        notesFoldersViewModel?.messageShown()
+                        filePanelViewModel?.messageShown()
+                    },
                     onOpenSubfolder = { id ->
                         panelFolder = panelFolder?.let { it.copy(path = it.path + id) }
                     },
@@ -1311,6 +1349,11 @@ fun MainScreen(
                         // Transient (read-only "Open with") banner: opened from another app, no
                         // persisted write grant → won't stay in Recents and can't save in place. Tapping
                         // it (or Save) routes to "Save a copy". Informational, never auto-pops the picker.
+                        // S8-A210: the app's own copy says so for as long as it is open, above any other line.
+                        val savedCopy = currentDocument.value?.savedCopy
+                        if (savedCopy != null) {
+                            SavedCopyBanner(savedCopy.savedAt, enabled = !writeInFlight.value, onClick = launchSaveAs)
+                        }
                         // NEW-12: a file that is not UTF-8 gets the same banner with its own reason, which
                         // takes precedence — it is the one that says why saving in place would harm the file.
                         if (currentDocument.value?.notUtf8 == true) {
@@ -1319,7 +1362,7 @@ fun MainScreen(
                                 enabled = !writeInFlight.value, // M-149: the CLAIM, never FileLoadState.Saving
                                 onClick = { launchSaveAs() },
                             )
-                        } else if (transient.value && !transientNoticeClosed.value) {
+                        } else if (savedCopy == null && transient.value && !transientNoticeClosed.value) {
                             TransientBanner(
                                 enabled = !writeInFlight.value, // M-149: the CLAIM, never FileLoadState.Saving
                                 onClick = { saveReadOnly() },
@@ -1444,6 +1487,9 @@ fun MainScreen(
                             showStartTab = filePanelEnabled,
                             startTab = startTab.value ?: StartTab.RECENT,
                             onStartTabSelected = { viewModel.setStartTab(it) },
+                            keepCopies = viewModel.keepCopies.collectAsStateWithLifecycle().value,
+                            hasSavedCopies = recentFiles.value.any { it.hasCopy },
+                            onKeepCopiesChanged = { viewModel.setKeepCopies(it) },
                             appLanguage = AppLanguage.fromTag(appLanguageTag.value),
                             onAppLanguageSelected = { viewModel.setAppLanguage(it.tag) },
                             appVersion = aboutVersion,
@@ -1540,8 +1586,9 @@ fun MainScreen(
                                         // same read-only load path — opening never writes to the file.
                                         openAnyFileLauncher.launchPicker(context, Unit)
                                     },
-                                    onOpenRecent = { uri -> viewModel.loadFile(uri) },
+                                    onOpenRecent = { uri -> viewModel.openRecent(uri) },
                                     onRemoveRecent = { uri -> viewModel.removeRecent(uri) },
+                                    onFindFileAgain = fileFinder,
                                     onClearRecents = { viewModel.clearRecents() },
                                     onOpenSettings = { showSettings = true },
                                     showRatingCard = ratingCardVisible.value,
@@ -1989,6 +2036,7 @@ internal fun TransientBanner(
     enabled: Boolean = true,
     text: String = stringResource(R.string.main_banner_transient),
     onClose: (() -> Unit)? = null,
+    onClickLabel: String? = null,
 ) {
     val c = mdColors()
     // Dim the icon + text while disabled (a save is in flight) so the temporarily-inert banner
@@ -2002,7 +2050,7 @@ internal fun TransientBanner(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(enabled = enabled, onClick = onClick)
+                    .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
                     .padding(start = 12.dp, end = if (onClose == null) 12.dp else 0.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

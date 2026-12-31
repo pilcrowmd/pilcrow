@@ -45,12 +45,12 @@ android {
         applicationId = "com.pilcrowmd"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.1.8"
+        versionCode = 28
+        versionName = "1.1.9"
         // M-174: the release-prep date, bumped in the same edit as versionName (docs/PUBLISHING.md
         // step 1). File content, never the build clock or git, so every builder produces the same
         // bytes (F-Droid). ReleasePrepDateTest fails if it is not later than the previous release.
-        val releasePrepDate = "2026-12-23"
+        val releasePrepDate = "2026-12-30"
         LocalDate.parse(releasePrepDate) // a malformed date fails the build
         buildConfigField("String", "RELEASE_PREP_DATE", "\"$releasePrepDate\"")
         // S8-A139: the file panel (spec cofounder/file-panel.md) replaces the Welcome screen. S8-A148 T13

@@ -22,12 +22,15 @@ import androidx.recyclerview.widget.RecyclerView
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.markdown.Details
 import com.pilcrowmd.domain.markdown.ReaderDocument
+import com.pilcrowmd.rendering.selection.ReaderSelectionSwitch
 import com.pilcrowmd.ui.components.beginPinchScaleGesture
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -59,6 +62,17 @@ class BlockSelectionTest {
 
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val markwon = buildPilcrowMarkwon(activity)
+
+    // M-163: this is the selection inside one block, which the reader has with the switch off.
+    @Before
+    fun insideOneBlock() {
+        ReaderSelectionSwitch.acrossBlocks = false
+    }
+
+    @After
+    fun acrossBlocksAgain() {
+        ReaderSelectionSwitch.acrossBlocks = true
+    }
 
     private class Reader(val list: RecyclerView, val details: DetailsState) {
         /** The note blocks marker taps asked for, by the handler the reader puts on its list (M-76). */

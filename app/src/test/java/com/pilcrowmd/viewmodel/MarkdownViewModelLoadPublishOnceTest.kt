@@ -20,12 +20,12 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.ScrollAnchor
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.commonmark.node.Node
@@ -137,7 +137,7 @@ class MarkdownViewModelLoadPublishOnceTest {
     @After
     fun tearDown() {
         recorders.forEach { it.cancel() }
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private val headingsUseCase = ParseMarkdownHeadingsUseCase()

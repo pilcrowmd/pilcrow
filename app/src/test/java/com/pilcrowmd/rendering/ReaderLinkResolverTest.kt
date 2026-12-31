@@ -140,12 +140,14 @@ class ReaderLinkResolverTest {
     }
 
     @Test
-    fun `a scheme-less web address goes to the delegate as written`() {
+    fun `a scheme-less web address goes to the delegate as https`() {
         val recording = Recording()
         val resolver = ReaderLinkResolver(recording)
         resolver.resolve(TextView(activity), "example.com/page")
         resolver.resolve(TextView(activity), "www.example.com")
-        assertEquals(listOf("example.com/page", "www.example.com"), recording.links)
+        resolver.resolve(TextView(activity), "example.com/robots.txt")
+        val opened = listOf("https://example.com/page", "https://www.example.com", "https://example.com/robots.txt")
+        assertEquals(opened, recording.links)
     }
 
     @Test
@@ -187,7 +189,7 @@ class ReaderLinkResolverTest {
             val view = inReader(handler)
             ReaderLinkResolver(recording).resolve(view, "other.md")
             ReaderLinkResolver(recording).resolve(view, "www.example.com")
-            assertEquals("a note path still does nothing", listOf("www.example.com"), recording.links)
+            assertEquals("a note path still does nothing", listOf("https://www.example.com"), recording.links)
         }
     }
 

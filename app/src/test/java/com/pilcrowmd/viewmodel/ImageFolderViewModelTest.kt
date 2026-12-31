@@ -18,10 +18,10 @@ import com.pilcrowmd.repository.ImageLookup
 import com.pilcrowmd.repository.NoteFolder
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -113,7 +113,7 @@ class ImageFolderViewModelTest {
 
     @After
     fun tearDown() {
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private fun vm() = ImageFolderViewModel(folders, storage, CountRelativeImagesUseCase())

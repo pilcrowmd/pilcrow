@@ -4,13 +4,12 @@
 package com.pilcrowmd.domain.markdown
 
 import com.pilcrowmd.domain.markdown.LongLineCut.MAX_BLOCK_CHARS
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
-import org.commonmark.node.BulletList
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
-import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.Text
@@ -24,14 +23,18 @@ import java.util.IdentityHashMap
  * piece answers false to both, so a document with no split paragraph needs nothing from this.
  */
 class ParagraphSeams internal constructor(
-    continuesPrevious: Collection<Node>,
-    continuesNext: Collection<Node>,
+    continuesPrevious: Collection<Node> = emptyList(),
+    continuesNext: Collection<Node> = emptyList(),
     separated: Collection<Node> = emptyList(),
     listDepths: Map<Node, Int> = emptyMap(),
 ) {
     private val separated: MutableSet<Node> = identitySet(separated)
 
-    private val listDepths: MutableMap<Node, Int> = IdentityHashMap(listDepths)
+    /** See [listDepth]. [NestedFences.liftAll] adds the export's to it. */
+    internal val listDepths: MutableMap<Node, Int> = IdentityHashMap(listDepths)
+
+    private val quotesAbove = IdentityHashMap<Node, List<Int>>()
+    private val quotesBelow = IdentityHashMap<Node, List<Int>>()
 
     private val continuesPrevious: MutableSet<Node> = identitySet(continuesPrevious)
     private val continuesNext: MutableSet<Node> = identitySet(continuesNext)
@@ -49,6 +52,33 @@ class ParagraphSeams internal constructor(
      */
     fun listDepth(block: Node): Int = listDepths[block] ?: 0
 
+    /**
+     * S8-A208: the quotes that [block] shares with a table lifted out of them right above it, each as the number
+     * of items and quotes around it; [quotesBelow] for a table right below. Their bars run on over that edge.
+     */
+    fun quotesAbove(block: Node): List<Int> = quotesAbove[block].orEmpty()
+
+    fun quotesBelow(block: Node): List<Int> = quotesBelow[block].orEmpty()
+
+    /** Finds the [quotesAbove] and [quotesBelow] of [document]'s blocks. Runs last: a cut makes new blocks. */
+    internal fun joinTables(document: Node) {
+        for (table in generateSequence(document.firstChild) { it.next }.filterIsInstance<TableBlock>()) {
+            val levels = table.place().levels
+            fun quotes(runsOn: (TableLevel) -> Boolean) = levels.indices.filter {
+                levels[it].isQuote &&
+                    runsOn(levels[it])
+            }
+            table.previous?.let { quotesBelow[it] = quotes(TableLevel::above) }
+            table.next?.let { quotesAbove[it] = quotes(TableLevel::below) }
+        }
+    }
+
+    /** Forgets everything, so no block of a finished export is kept. */
+    internal fun clear() {
+        listOf(continuesPrevious, continuesNext, separated).forEach { it.clear() }
+        listOf(listDepths, quotesAbove, quotesBelow).forEach { it.clear() }
+    }
+
     /** [CodeBlockSplitter] cut [whole] into [pieces]: each piece sits as deep in the list as [whole] did. */
     internal fun inherit(whole: Node, pieces: List<Node>) {
         val depth = listDepths.remove(whole) ?: return
@@ -63,7 +93,7 @@ class ParagraphSeams internal constructor(
     }
 
     companion object {
-        val NONE = ParagraphSeams(emptyList(), emptyList())
+        val NONE = ParagraphSeams()
 
         private fun identitySet(nodes: Collection<Node>): MutableSet<Node> =
             Collections.newSetFromMap(IdentityHashMap<Node, Boolean>()).also { it.addAll(nodes) }
@@ -162,12 +192,16 @@ object ParagraphSplitter {
             val next = block.next
             when (block) {
                 is Paragraph -> splitParagraph(block, inline, continuesPrevious, continuesNext)
-                // S8-A167: a fence in an item becomes a block of its own first; each list piece is then cut to
-                // the budget.
-                is BulletList, is OrderedList -> NestedFences.lift(block, listDepths).filterIsInstance<ListBlock>()
-                    .forEach { markSeams(ListSplitter.split(it, inline), continuesPrevious, continuesNext) }
-                is BlockQuote, is CalloutBlock ->
-                    markSeams(QuoteSplitter.split(block, inline, separated), continuesPrevious, continuesNext)
+                // S8-A167: a fence in an item becomes a block of its own first, and a table in an item or a quote
+                // (S8-A208); each piece is then cut to the budget.
+                is ListBlock, is BlockQuote, is CalloutBlock ->
+                    NestedFences.lift(block, listDepths)
+                        .map {
+                            ListSplitter.split(it, inline).flatMap { piece ->
+                                QuoteSplitter.split(piece, inline, separated)
+                            }
+                        }
+                        .forEach { markSeams(it, continuesPrevious, continuesNext) }
             }
             block = next
         }

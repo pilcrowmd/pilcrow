@@ -86,6 +86,16 @@ class PanelLayoutScreenshotTest {
     @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
     fun goldenTabletLandscapeTwoPaneLight() = capture(LightColorScheme, "tablet_landscape_two_pane_light")
 
+    /** S8-A214: a tablet sideways, a document open, the Files button hiding the panel. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-night-xhdpi")
+    fun goldenTabletLandscapePanelHiddenDark() = capture(DarkColorScheme, "tablet_landscape_panel_hidden_dark", false)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun goldenTabletLandscapePanelHiddenLight() =
+        capture(LightColorScheme, "tablet_landscape_panel_hidden_light", false)
+
     /** An S24+ turned sideways: smallest width 384, so one pane and no panel. */
     @Test
     @Config(qualifiers = "w832dp-h384dp-land-night-xxhdpi")

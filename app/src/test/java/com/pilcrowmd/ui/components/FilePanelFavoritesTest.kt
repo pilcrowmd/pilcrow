@@ -49,6 +49,7 @@ class FilePanelFavoritesTest {
     private val actions = FilePanelActions(
         onOpenRecent = { calls += "open $it" },
         onRemoveFavorite = { calls += "unstar $it" },
+        onFindFileAgain = { calls += "find $it" },
     )
 
     private fun show(rows: List<PanelFavoriteRow>, isLoading: Boolean = false) {
@@ -131,7 +132,7 @@ class FilePanelFavoritesTest {
         composeRule.onNodeWithContentDescription("Remove from Favorites").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("unstar $trip"), calls)
-        composeRule.onNodeWithText("This only removes it from the list. The file stays on your device.")
+        composeRule.onNodeWithText(REMOVE_NOTE)
             .assertDoesNotExist()
     }
 
@@ -142,6 +143,7 @@ class FilePanelFavoritesTest {
         composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
         composeRule.onNodeWithText("Remove from Favorites").performClick()
         composeRule.onNodeWithText("Remove trip.md from Favorites?").assertExists()
+        composeRule.onNodeWithText(REMOVE_NOTE).assertExists()
         assertEquals(emptyList<String>(), calls)
     }
 
@@ -292,10 +294,39 @@ class FilePanelFavoritesTest {
     }
 
     @Test
+    fun `S8-A197 - a missing favorite can be found again from the sheet`() {
+        show(listOf(row(missing = true)))
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("Find again").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("find $trip"), calls)
+        composeRule.onNodeWithText("Find again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `S8-A197 - so can one that needs reopening`() {
+        show(listOf(row(available = false)))
+        composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText("Find again").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("find $trip"), calls)
+    }
+
+    @Test
+    fun `S8-A197 - a favorite that opens is not offered Find again`() {
+        show(listOf(row()))
+        composeRule.onNodeWithText("trip.md").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Remove from Favorites").performClick()
+        composeRule.onNodeWithText("Remove trip.md from Favorites?").assertExists()
+        composeRule.onNodeWithText("Find again").assertDoesNotExist()
+    }
+
+    @Test
     fun aMissingFavoriteSaysSoAndATapOffersRemove() {
         show(listOf(row(missing = true)))
         composeRule.onNodeWithText("Can't find this file").assertExists()
         composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText(REMOVE_LOST_NOTE).assertExists()
         composeRule.onNode(hasText("Remove from Favorites")).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("unstar $trip"), calls)
@@ -305,6 +336,7 @@ class FilePanelFavoritesTest {
     fun aFavoriteThatLostItsGrantOffersRemoveOnATap() {
         show(listOf(row(available = false)))
         composeRule.onNodeWithText("trip.md").performClick()
+        composeRule.onNodeWithText(REMOVE_LOST_NOTE).assertExists()
         composeRule.onNodeWithText("Remove trip.md from Favorites?").assertExists()
         assertEquals(emptyList<String>(), calls)
         composeRule.onNode(hasText("Remove from Favorites")).performClick()
@@ -332,6 +364,8 @@ class FilePanelFavoritesTest {
 
     private companion object {
         const val HOUR = 3_600_000L
+        const val REMOVE_NOTE = "This only removes it from the list. The file stays on your device."
+        const val REMOVE_LOST_NOTE = "This only removes it from the list. No file is deleted."
 
         /** Long enough for a swipe's slide to end. */
         const val SETTLE_MS = 1_000L

@@ -5,6 +5,7 @@ package com.pilcrowmd.rendering
 
 import android.content.Context
 import android.graphics.Typeface
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.FontRes
 import androidx.annotation.VisibleForTesting
@@ -13,6 +14,8 @@ import com.pilcrowmd.domain.markdown.AdmonitionFences
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
 import com.pilcrowmd.domain.markdown.ReaderWords
+import com.pilcrowmd.rendering.selection.CopyMarkersPlugin
+import com.pilcrowmd.rendering.selection.ReaderSelectionSwitch
 import com.pilcrowmd.repository.RelativeImageResolver
 import com.pilcrowmd.ui.theme.AmoledColorScheme
 import com.pilcrowmd.ui.theme.DarkColorScheme
@@ -42,7 +45,6 @@ import io.noties.prism4j.GrammarLocator
 import io.noties.prism4j.Prism4j
 import org.commonmark.node.Code
 import org.commonmark.node.Node
-import java.util.concurrent.ForkJoinPool
 
 /**
  * Singleton Markwon renderer configured with all rendering plugins.
@@ -99,7 +101,14 @@ class MarkwonRenderer(
     // matching the active scheme through [markwonFor]; nothing is shared or mutated between them, so
     // a theme toggle only switches which instance the adapter is built with.
     val markwon: Markwon by lazy {
-        buildPilcrowMarkwon(context, DarkColorScheme, images = images, emoji = emoji, words = words)
+        buildPilcrowMarkwon(
+            context,
+            DarkColorScheme,
+            images = images,
+            emoji = emoji,
+            words = words,
+            formulaSizes = formulaSizes,
+        )
     }
 
     /**
@@ -114,18 +123,45 @@ class MarkwonRenderer(
      */
     val prism4jHighlighter: Prism4jCodeHighlighter by lazy { Prism4jCodeHighlighter() }
     private val lightMarkwon: Markwon by lazy {
-        buildPilcrowMarkwon(context, LightColorScheme, images = images, emoji = emoji, words = words)
+        buildPilcrowMarkwon(
+            context,
+            LightColorScheme,
+            images = images,
+            emoji = emoji,
+            words = words,
+            formulaSizes = formulaSizes,
+        )
     }
 
     // M-92: AMOLED's own instance, since its page (the task-list tick) differs from Dark's.
     private val amoledMarkwon: Markwon by lazy {
-        buildPilcrowMarkwon(context, AmoledColorScheme, images = images, emoji = emoji, words = words)
+        buildPilcrowMarkwon(
+            context,
+            AmoledColorScheme,
+            images = images,
+            emoji = emoji,
+            words = words,
+            formulaSizes = formulaSizes,
+        )
     }
 
     // M-93: one image loader for every screen instance, so its memory cap covers them all. The PDF
     // export's instances get none and keep the alt text, as before.
     private val images: ReaderImages by lazy {
         ReaderImages(MarkdownImageLoader.createImageLoader(context, relativeImages = relativeImages), imageBase)
+    }
+
+    /** S8-A200: reads the sizes of a note's pictures ([destinations]) before the reader comes to them. */
+    suspend fun measurePictures(noteUri: Uri?, destinations: List<String>) {
+        if (destinations.isNotEmpty()) images.measure(context, noteUri, destinations)
+    }
+
+    // S8-A201: one for every screen instance, so a change of theme or text size keeps every formula's height.
+    private val formulaSizes = FormulaSizes()
+
+    /** S8-A201: measures a note's [formulas] at the reading scale [fontScale] before the reader comes to them. */
+    suspend fun measureFormulas(formulas: List<String>, fontScale: Float) {
+        if (formulas.isNotEmpty()) formulaSizes.measure(formulas, mathTextSizePx(context, fontScale))
     }
 
     // The PDF export's instance: code in Light's code colours, whatever the app theme (M-178; see
@@ -246,6 +282,7 @@ class MarkwonRenderer(
                     words = words,
                     codeFont = codeFont,
                     codeLigatures = codeLigatures,
+                    formulaSizes = formulaSizes,
                 )
             }
         }
@@ -376,12 +413,17 @@ internal fun buildPrintMarkwon(
  * The source of a formula of the reader's tree ([MarkwonRenderer.parseForReader]), inline or display, without
  * its delimiters; null for any other node. The reader draws a formula as a picture, so search counts no text
  * in it (S8-A94, it walks this tree). The Statistics count reads it too (issue #51): a formula is no words,
- * its characters add to the reading time.
+ * its characters add to the reading time. It is the text of the note also after the formula was drawn, which
+ * rewrites some in the tree ([CeMacroShimPlugin]); search finds the formula in the note by it (S8-A209).
  */
-fun readerFormulaSource(node: Node): String? = when (node) {
-    is JLatexMathNode -> node.latex()
-    is JLatexMathBlock -> node.latex()
-    else -> null
+fun readerFormulaSource(node: Node): String? {
+    // Read before asking for what was written: that is kept before the node changes.
+    val latex = when (node) {
+        is JLatexMathNode -> node.latex()
+        is JLatexMathBlock -> node.latex()
+        else -> null
+    }
+    return latex?.let { CeMacroShimPlugin.sourceOf(node) ?: it }
 }
 
 /**
@@ -419,14 +461,14 @@ internal fun buildPilcrowMarkwon(
     @FontRes codeFont: Int = FontSets.DEFAULT.monoRegular,
     // S8-A176: false sets the code's font features to none, so `->` is drawn as typed. True sets nothing.
     codeLigatures: Boolean = true,
+    // S8-A201: the sizes of the formulas seen, for the reader to keep their place. Null keeps none (the PDF).
+    formulaSizes: FormulaSizes? = null,
 ): Markwon {
     // Prism4j over the kapt-generated grammars, plus the diff/patch aliases unless told otherwise
     val prism4j = Prism4j(grammarLocator)
 
     // JLatexMath's text size in pixels: the 17sp body size at the reading scale (M-121)
-    val baseFontSizePx = with(context.resources.displayMetrics) {
-        (PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * density * mathScale)
-    }
+    val baseFontSizePx = mathTextSizePx(context, mathScale)
 
     val builder = Markwon.builder(context)
         // NEW-11: passed first so its post-processor is the parser's first and sees the tree before any
@@ -475,12 +517,15 @@ internal fun buildPilcrowMarkwon(
         .usePlugin(TableCellRenderPlugin(TablePlugin.create(context)))
         .usePlugin(StrikethroughPlugin.create())
         .usePlugin(taskListPlugin(colorScheme))
+        // M-163: what a copy across blocks writes for a list item's marker. The PDF copies nothing.
+        .apply { if (ReaderSelectionSwitch.acrossBlocks && !forPrint) usePlugin(CopyMarkersPlugin()) }
         // Autolinks (GitHub #35): bare web and e-mail addresses only, never a link's own text.
         .usePlugin(BareUrlLinkPlugin())
         // M-93: local images. After CorePlugin, whose image visitor it replaces.
         .apply {
             if (images != null) {
-                val loader = MarkdownImageLoader(context, images.loader, colorScheme, mathScale, images.base)
+                val loader =
+                    MarkdownImageLoader(context, images.loader, colorScheme, mathScale, images.base, images.sizes)
                 usePlugin(MarkdownImagesPlugin(loader))
             }
         }
@@ -527,16 +572,17 @@ internal fun buildPilcrowMarkwon(
                         // Graceful fallback (Safeguard 3): return null to render raw $…$ text
                         // instead of crashing the adapter. The error is logged in the span layer.
                         Log.w("JLatexMath", mathRejectedLog(latex, error))
+                        formulaSizes?.forget(latex) // its source shows again, not an empty place
                         null
                     }
-                    // Async rendering: use a background executor (ForkJoinPool) to avoid ANR on main thread
+                    // Async rendering: use a background executor (the common pool) to avoid ANR on main thread
                     // This prevents the app from freezing while JLatexMath renders math bitmaps.
-                    .executorService(ForkJoinPool.commonPool())
+                    .executorService(MathLibraryLock.executor)
                 // Color: JLatexMath text must be primaryText, not default (black)
                 // Use JLatexMathTheme or equivalent to set the color token
                 // (theme API will be integrated when the plugin is called)
             }
-        builder.usePlugin(MathSourceFallbackPlugin(mathPlugin))
+        builder.usePlugin(MathSourceFallbackPlugin(mathPlugin, formulaSizes?.let { FormulaRoom(it, baseFontSizePx) }))
     } catch (e: Exception) {
         // If ext-latex is missing or incompatible, log and skip it
         Log.e("MarkwonRenderer", "failed to load JLatexMathPlugin: ${e.message}")
@@ -583,9 +629,13 @@ private class CappedPrism4jHighlight(prism4j: Prism4j, theme: Prism4jTheme) :
 
 internal const val MAX_HIGHLIGHT_CHARS = com.pilcrowmd.domain.markdown.CodeBlockSplitter.LONG_BLOCK_CHARS
 
-/** HtmlPlugin with its default handlers, plus `<code>` (M-246) and `<kbd>` (M-245) drawn as inline code. */
+/**
+ * HtmlPlugin with its default handlers, plus `<code>` (M-246) and `<kbd>` (M-245) drawn as inline code, and the
+ * rows of a table marked for the PDF (S8-A192).
+ */
 private fun htmlPlugin(): HtmlPlugin = HtmlPlugin.create {
     it.addHandler(InlineCodeTagHandler("code")).addHandler(InlineCodeTagHandler("kbd"))
+        .addHandler(HtmlTableRowTagHandler())
 }
 
 /**
@@ -600,5 +650,12 @@ private class InlineCodeTagHandler(private val tagName: String) : SimpleTagHandl
     override fun supportedTags(): Collection<String> = listOf(tagName)
 }
 
+/** JLatexMath's text size: the body size at the reading scale [mathScale] (M-121). */
+private fun mathTextSizePx(context: Context, mathScale: Float) =
+    PilcrowTypography.PROSE_BODY_FONT_SIZE_SP * context.resources.displayMetrics.density * mathScale
+
 /** M-93: what the reader's images need — the shared Coil instance, and the note they are relative to. */
-class ReaderImages(val loader: coil.ImageLoader, val base: ImageBase)
+class ReaderImages(val loader: coil.ImageLoader, val base: ImageBase) {
+    /** S8-A200: shared too, so a change of theme or text size keeps every picture's height. */
+    internal val sizes = PictureSizes()
+}

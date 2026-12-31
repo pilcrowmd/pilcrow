@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -232,5 +233,81 @@ class FilePanelFolderViewTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("b0.md").assertIsDisplayed()
+    }
+
+    // S8-A212: the list updates while it is on screen.
+    private fun notesNamed(vararg names: String) =
+        names.map { PanelFolderRow.Note(it, it, Uri.parse("content://p/doc/$it"), null, marked = false) }
+
+    private val many = (10..49).map { "n$it.md" }.toTypedArray()
+
+    private fun top(name: String) = composeRule.onNodeWithText(name).getUnclippedBoundsInRoot().top
+
+    @Test
+    fun aNewFirstRowIsShownWhenTheListIsAtItsTop() {
+        var folder by mutableStateOf(shown("Notes", rows = notesNamed(*many)))
+        showLive { folder }
+        val first = top("n10.md")
+
+        folder = shown("Notes", rows = notesNamed("aaa.md", *many))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("aaa.md").assertIsDisplayed()
+        assertEquals("the new row is the first one", first, top("aaa.md"))
+    }
+
+    // A provider could give a folder and a file one ID.
+    @Test
+    fun aNewFirstFolderWithTheIdOfTheFirstNoteIsShownToo() {
+        var folder by mutableStateOf(shown("Notes", rows = notesNamed(*many)))
+        showLive { folder }
+
+        folder = shown("Notes", rows = listOf(PanelFolderRow.Folder("n10.md", "Work", 1, false)) + notesNamed(*many))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Work").assertIsDisplayed()
+    }
+
+    @Test
+    fun rowsThatComeAndGoAboveDoNotMoveAScrolledList() {
+        var folder by mutableStateOf(shown("Notes", rows = notesNamed(*many)))
+        showLive { folder }
+        composeRule.onNode(hasScrollAction()).performScrollToIndex(20)
+        val before = top("n32.md")
+
+        folder = shown("Notes", rows = notesNamed("aaa.md", *many))
+        composeRule.waitForIdle()
+        assertEquals("a row came above", before, top("n32.md"))
+
+        folder = shown("Notes", rows = notesNamed(*many.drop(5).toTypedArray()))
+        composeRule.waitForIdle()
+        assertEquals("rows went above", before, top("n32.md"))
+    }
+
+    // The place at the top is looked at when the rows change, not remembered from the time before.
+    @Test
+    fun aListScrolledSinceItsRowsLastChangedStaysWhereItIs() {
+        var folder by mutableStateOf(shown("Notes", rows = notesNamed(*many)))
+        showLive { folder }
+        folder = shown("Notes", rows = notesNamed("aaa.md", *many))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollAction()).performScrollToIndex(20)
+        val before = top("n32.md")
+
+        folder = shown("Notes", rows = notesNamed("aa.md", "aaa.md", *many))
+        composeRule.waitForIdle()
+
+        assertEquals(before, top("n32.md"))
+    }
+
+    private fun showLive(folder: () -> PanelFolderUi) = composeRule.setContent {
+        CompositionLocalProvider(LocalMDColors provides DarkColorScheme) {
+            FilePanel(
+                selected = FilePanelTab.MY_FOLDERS,
+                onSelect = {},
+                state = FilePanelState(openFolder = folder(), openFolderName = "Notes", nowMillis = now),
+                actions = actions,
+            )
+        }
     }
 }

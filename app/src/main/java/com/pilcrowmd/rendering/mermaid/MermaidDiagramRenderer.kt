@@ -4,6 +4,7 @@
 package com.pilcrowmd.rendering.mermaid
 
 import android.graphics.Bitmap
+import com.pilcrowmd.rendering.KnownPicture
 
 /**
  * Draws Mermaid diagram source into a picture, on the device and offline (M-70).
@@ -32,6 +33,13 @@ interface MermaidDiagramRenderer {
      */
     suspend fun render(source: String, widthPx: Int, style: MermaidStyle, zoom: Int): Bitmap? =
         render(source, widthPx, style)
+
+    /**
+     * S8-A201: what the last [render] of this diagram came to, in any colours: the picture's size, or a
+     * placeholder when there was none. Answers at once, also when the picture has left the
+     * cache; null if no render has ended yet.
+     */
+    fun known(source: String, widthPx: Int, style: MermaidStyle): KnownPicture? = null
 
     /** Releases cached pictures and the engine, e.g. on `onTrimMemory`. Renders keep working after. */
     fun trim() {}

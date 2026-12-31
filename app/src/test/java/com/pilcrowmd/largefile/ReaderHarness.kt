@@ -30,6 +30,7 @@ import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.repository.FolderAccessRepository
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.ui.screen.MainScreen
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import com.pilcrowmd.viewmodel.WelcomePromptsViewModel
@@ -37,7 +38,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import org.junit.rules.TemporaryFolder
 import org.robolectric.Shadows.shadowOf
 import java.io.File
@@ -67,7 +67,7 @@ internal class ReaderHarness(
     var mainThreadBusyMs = 0L
         private set
 
-    fun close() = storageScope.cancel()
+    fun close() = storageScope.cancelAndWait()
 
     /**
      * The ViewModel as `provideFactory` builds it, over a repository that serves [content]. Built
@@ -83,6 +83,12 @@ internal class ReaderHarness(
             override val notesFolderRepository: com.pilcrowmd.repository.NotesFolderRepository = mockk(relaxed = true)
             override val notesFolderStore: com.pilcrowmd.storage.NotesFolderStore = mockk(relaxed = true)
             override val favoritesStore: com.pilcrowmd.storage.FavoritesStore = mockk(relaxed = true)
+            override val keptFiles = com.pilcrowmd.repository.KeptFiles(
+                favoritesStore,
+                storageManager,
+                fileRepository,
+                draftRepository,
+            )
             override val fileAliases = com.pilcrowmd.storage.FileAliases.NONE
             override val noteMarksStore: com.pilcrowmd.storage.NoteMarksStore = mockk(relaxed = true)
             override val noteLinkRepository: com.pilcrowmd.repository.NoteLinkRepository = mockk(relaxed = true)

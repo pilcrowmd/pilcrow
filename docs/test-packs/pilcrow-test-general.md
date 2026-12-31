@@ -24,11 +24,11 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
 - The very last line of the file says **End of the General pack**. If you can read it, nothing
   was lost on the way.
 
-**Known gaps in version 1.1.8** – we know about these, no need to report them:
+**Known gaps in version 1.1.9** – we know about these, no need to report them:
 
 - Task boxes cannot be ticked in reading mode (by design: reading mode never changes your file).
 - Gantt charts (Mermaid) are drawn very small.
-- A link in a note that is not inside a folder you added does nothing, with no message.
+- A link to another note, in a note that is not inside a folder you added, does nothing, with no message.
 - In a cloud folder such as Google Drive, a change made on another device in the 2 minutes after
   you save a note is not marked in My folders if the file size stays exactly the same. This also
   holds when you reopen the note in those 2 minutes.
@@ -36,10 +36,10 @@ few minutes how it looks on your phone. Open it, read it top to bottom in readin
   back to My folders within 2 minutes, your own save can mark that note as updated.
 - A file in Downloads that another app changes is reloaded only after Android scans it again; file
   managers and sync apps do that, a raw write from a computer does not.
-- If another app replaces the file with a new copy instead of changing it, PilcrowMD says the file
-  was deleted.
+- If you picked the file under Downloads and another app replaces it with a new copy instead of
+  changing it, PilcrowMD can keep showing the old one or say that the file was deleted.
 - A single list item over 8,000 characters breaks its line early, at the cut.
-- A table or a code block inside a very long quote stays whole, even when the quote is cut.
+- A code block inside a very long quote stays whole, even when the quote is cut.
 
 Found something not on this list? Please open an issue at
 <https://github.com/pilcrowmd/pilcrow/issues> and say which pack and which section.

@@ -22,6 +22,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.model.ThemeMode
 import com.pilcrowmd.ui.screen.ChangedFileBanner
+import com.pilcrowmd.ui.screen.SavedCopyBanner
 import com.pilcrowmd.ui.screen.TransientBanner
 import com.pilcrowmd.ui.theme.DarkColorScheme
 import com.pilcrowmd.ui.theme.LightColorScheme
@@ -40,6 +41,7 @@ import org.robolectric.annotation.GraphicsMode
  *
  *  - `transient_banner_temporary_*`: "Read-only: opened from another app" (S8-A54 wording), with the close button.
  *  - `transient_banner_not_utf8_*`: the not-UTF-8 explanation, with NO close button.
+ *  - `transient_banner_saved_copy_*`: S8-A210, the app's own copy of a lent note, with NO close button.
  *  - `transient_banner_changed_*`: S8-A46, the file changed on another device, no unsaved edits.
  *  - `transient_banner_changed_edits_*`: the same with unsaved edits: Reload and Keep mine.
  *
@@ -62,6 +64,11 @@ class TransientBannerScreenshotTest(private val themeMode: ThemeMode, private va
 
     @Test
     fun notUtf8() = capture(R.string.main_banner_not_utf8, closable = false, kind = "not_utf8")
+
+    @Test
+    fun savedCopy() = shoot("saved_copy") {
+        SavedCopyBanner(savedAt = 1_798_459_200_000L, enabled = true, onClick = {}) // 28 Dec 2026, noon UTC
+    }
 
     @Test
     fun changedFile() = shoot("changed") { ChangedFileBanner(hasEdits = false, onReload = {}, onKeepMine = {}) }

@@ -7,41 +7,45 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** M-160: the reader takes a scheme-less link as a note link only when it is a path. */
+/** M-160, K9: which links without a scheme look like a web address, and which hold a path at all. */
 class NoteLinkPathsTest {
 
     @Test
-    fun paths_to_notes_and_files_are_taken() {
-        for (link in listOf("plan.md", "../a", "/index.md#top", "projects/img.png", "<Note 2.md>", "a?x=1")) {
-            assertTrue(link, NoteLinkPaths.isNotePath(link))
-        }
+    fun a_host_with_a_path_or_www_looks_like_a_web_address() {
+        val links = listOf(
+            "example.com/page",
+            "docs.example.org/a/b.html",
+            "Example.COM/x?y=a.md",
+            "<v1.2/notes.txt>",
+            "www.example.com",
+            "WWW.Example.com/page.md",
+        )
+        for (link in links) assertTrue(link, NoteLinkPaths.looksLikeWeb(link))
     }
 
     @Test
-    fun a_host_with_a_path_is_a_web_address_and_a_note_or_file_name_is_not() {
-        // First segment with a dot, a path after it, and not a .md/.markdown note: the browser, as before.
-        for (link in listOf("example.com/page", "docs.example.org/a/b.html", "Example.COM/x?y=1")) {
-            assertFalse(link, NoteLinkPaths.isNotePath(link))
-        }
-        // Notes, files and relative paths stay note paths, whatever dots are in their names.
-        val names = listOf(
+    fun notes_files_and_relative_paths_do_not_whatever_dots_are_in_their_names() {
+        val links = listOf(
+            "plan.md",
             "Note 2.md",
             "sub/Note.md",
-            "my.folder/Note.md",
+            "my.folder/Note.md#top",
+            "my.folder/Note.Markdown?x=1",
+            "projects/img.png",
             "photo.png",
+            "example.com",
             "./a.b/c",
             "../a.b/c",
             "/a.b/c",
         )
-        for (link in names) {
-            assertTrue(link, NoteLinkPaths.isNotePath(link))
-        }
+        for (link in links) assertFalse(link, NoteLinkPaths.looksLikeWeb(link))
     }
 
     @Test
-    fun web_addresses_and_links_with_no_path_keep_todays_behaviour() {
-        for (link in listOf("www.example.com", "WWW.Example.com/page.md", "?q=1", "#top", "", "  ")) {
-            assertFalse(link, NoteLinkPaths.isNotePath(link))
+    fun a_link_with_no_path_is_told_apart() {
+        for (link in listOf("?q=1", "#top", "", "  ")) assertFalse(link, NoteLinkPaths.hasPath(link))
+        for (link in listOf("plan.md", "/index.md#top", "a?x=1", "<Note 2.md>", "example.com/page")) {
+            assertTrue(link, NoteLinkPaths.hasPath(link))
         }
     }
 }

@@ -21,6 +21,7 @@ import com.pilcrowmd.repository.LocalDraftRepository
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.testing.MainDispatcherSuite
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -121,7 +121,7 @@ class MarkdownViewModelDraftRecoveryTest {
     @After
     fun tearDown() {
         vmStore.clear() // cancels every viewModelScope BEFORE the global is released
-        storageScope.cancel()
+        storageScope.cancelAndWait()
         Dispatchers.resetMain()
         realMain?.shutdownNow()
     }
@@ -753,7 +753,8 @@ class MarkdownViewModelDraftRecoveryTest {
 
     /**
      * A process whose last open file is [gone]: the file is in the recents and is the remembered last file, so
-     * the startup restore tries it and fails. Waits for that failure, which is false until it has happened.
+     * the startup restore tries it and fails, without a word (S8-A212). The user then taps its row, which fails
+     * too. Waits for that failure, which is false until it has happened.
      */
     private suspend fun startedVmWithDeletedLastFile(): Pair<MarkdownViewModel, LocalStorageManager> {
         val storage = newStorage()
@@ -763,6 +764,7 @@ class MarkdownViewModelDraftRecoveryTest {
         keepDraft(gone, "original\ntyped\n")
         files.missing += gone
         val vm = newVm(storage = storage).also { it.evaluateStrandedSlotsOnStart(openingFileFromIntent = false) }
+        vm.loadFile(gone)
         vm.loadFailedWithNoDocument.first { it }
         vm.orphanDrafts.first { it.isNotEmpty() }
         return vm to storage

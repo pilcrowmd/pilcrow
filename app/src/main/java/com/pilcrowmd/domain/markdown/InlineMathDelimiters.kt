@@ -180,40 +180,39 @@ object InlineMathDelimiters {
     }
 
     /**
-     * The range of the `$$` formula on lines of its own whose fence opens at [start], or null when none does.
-     * [latex] is what the parser read, one line break per line from the fence's own on, so it says where the
-     * formula ends when no fence closes it: with its quote or list item, not at a `$$` further on. Only a
-     * `\ce` over several lines may have lost line breaks since (the reader rewrites it), so a formula that
-     * holds one and has no fence after its lines runs to the next `$$`.
+     * The range of the `$$` formula on lines of its own whose fence opens at [start], or null when that is not
+     * the formula [latex]. [latex] is what the parser read: a line break for the fence, then each line without
+     * the signs and spaces of its quote or list item. So the lines themselves say which formula it is and where
+     * it ends, also when no fence closes it (S8-A209).
      */
-    fun fencedAt(content: String, start: Int, latex: String, inListItem: Boolean): IntRange? {
-        if (!content.startsWith("$$", start)) return null
-        var end = start
-        repeat(latex.count { it == '\n' }) { end = lineEnd(content, end) + 1 }
-        end = minOf(end, content.length)
-        val lastLine = content.substring(end, lineEnd(content, end))
-        val inQuote = '>' in content.substring(content.lastIndexOf('\n', start) + 1, start)
-        return when {
-            closesFence(lastLine, inQuote, inListItem) -> start until end + lastLine.length
-            "\\ce" in content.substring(start, end) -> mathAt(content, start)
-            else -> start until end
+    fun fencedAt(content: String, start: Int, latex: String): IntRange? {
+        if (!FenceLines.opensFormula(content, start) || !latex.startsWith('\n')) return null
+        var end = lineEnd(content, start)
+        for (line in latex.split('\n').drop(1).dropLast(1)) {
+            val next = lineEnd(content, end + 1)
+            if (end >= content.length || bare(content.substring(end + 1, next)) != bare(line)) return null
+            end = next
         }
-    }
-
-    /** Whether [line] is a `$$` fence in the same quote or list item, not one that opens the next formula. */
-    private fun closesFence(line: String, inQuote: Boolean, inListItem: Boolean): Boolean {
-        val isFence = "$$" in line && line.all { it in " \t\r>$" }
-        return isFence && (!inQuote || '>' in line) && (!inListItem || line[0] != '$')
+        return start until (FenceLines.closingEnd(content, start, end + 1) ?: end)
     }
 
     private fun lineEnd(content: String, from: Int): Int =
         content.indexOf('\n', minOf(from, content.length)).let { if (it < 0) content.length else it }
 
-    /** Whether the formula at [range] of [content] is [latex] between its signs. */
+    /**
+     * Whether the formula at [range] of [content] is [latex], the text the parser read between its signs. It
+     * reads a formula over several lines without the signs of its quote, and `\|` in a table cell as `|`.
+     */
     fun holds(content: String, range: IntRange, latex: String): Boolean {
         val signs = if (content[range.first] == '\\' || content[range.first + 1] == '$') 2 else 1
-        return content.substring(range).drop(signs).dropLast(signs).trim() == latex.trim()
+        return bare(content.substring(range).drop(signs).dropLast(signs)) == bare(latex)
     }
+
+    /** [formula] without what the parser may take off its lines, so that both sides of a comparison are alike. */
+    private fun bare(formula: String): String = formula.lineSequence()
+        .joinToString("\n") { it.trimStart { sign -> sign in SourceAlignment.LINE_PREFIX }.trimEnd() }
+        .trim()
+        .replace("\\|", "|")
 
     /** The math range that STARTS at [i], with any of the four pairs of signs, or null if none does. */
     fun mathAt(content: String, i: Int): IntRange? {
@@ -222,8 +221,8 @@ object InlineMathDelimiters {
         }
         if (content[i] != '$' || isEscaped(content, i)) return null
         if (i + 1 < content.length && content[i + 1] == '$') {
-            // Display `$$…$$`: close at the next `$$` (mirrors ext-latex's (\${2})([\s\S]+?)\1).
-            val close = content.indexOf("$$", i + 2)
+            // Display `$$…$$`: close at the next `$$` past one character (ext-latex's (\${2})([\s\S]+?)\1).
+            val close = content.indexOf("$$", i + FIRST_CLOSER)
             return if (close >= 0) i..(close + 1) else null
         }
         return singleDollarCloser(content, i)?.let { i..it }
@@ -239,6 +238,9 @@ object InlineMathDelimiters {
         }
         return backslashes % 2 == 1
     }
+
+    // A closing `$$` comes after the opening one and at least one character.
+    private const val FIRST_CLOSER = 3
 
     // Hebrew, the first alphabet after Latin, Greek and Cyrillic, which all put spaces between words.
     private const val FIRST_UNSPACED_LETTER = '\u0590'

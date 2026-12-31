@@ -5,6 +5,9 @@ package com.pilcrowmd.repository
 
 import android.net.Uri
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 /**
  * The largest file [FileRepository.readFile] will read: 20 MiB.
@@ -37,8 +40,45 @@ data class StrandedSlot(val key: String, val uri: Uri, val displayName: String)
  * encoding?". When it is false, [content] was decoded leniently for display only — each invalid
  * sequence became U+FFFD — and writing it over the original would replace the user's bytes
  * (Safeguards 1 and 2). The repository only reports this; refusing the save is the ViewModel's job.
+ *
+ * [rawBytes] are the bytes of a file that is not UTF-8, which [content] cannot give back (S8-A210); null for
+ * one over [MAX_SAVED_COPY_BYTES]. [savedCopy] is set when this is the app's own copy of a note, not a file.
  */
-data class FileText(val content: String, val isUtf8: Boolean)
+data class FileText(
+    val content: String,
+    val isUtf8: Boolean,
+    val rawBytes: ByteArray? = null,
+    val savedCopy: SavedCopy? = null,
+)
+
+/** The largest note the app keeps a copy of (S8-A210): 1 MiB. */
+const val MAX_SAVED_COPY_BYTES: Int = 1024 * 1024
+
+/** The file's bytes exactly as they were read, or null when there are more than [MAX_SAVED_COPY_BYTES]. */
+internal fun FileText.bytesForCopy(): ByteArray? = when {
+    !isUtf8 -> rawBytes
+    content.length > MAX_SAVED_COPY_BYTES -> null // a character is one byte or more: not worth encoding
+    else -> content.toByteArray(Charsets.UTF_8).takeIf { it.size <= MAX_SAVED_COPY_BYTES }
+}
+
+/**
+ * Decode [bytes] as UTF-8 STRICTLY, so an invalid sequence is detected instead of silently
+ * becoming U+FFFD (NEW-12). Valid UTF-8 — a UTF-8 BOM included, which decodes to U+FEFF — encodes
+ * back to exactly the same bytes, so it is safe to save. Anything else is still shown, decoded
+ * leniently as before, but reported as not UTF-8 so the ViewModel refuses to save over it.
+ */
+internal fun decodeUtf8(bytes: ByteArray): FileText = try {
+    val strict = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    FileText(strict.decode(ByteBuffer.wrap(bytes)).toString(), isUtf8 = true)
+} catch (_: CharacterCodingException) {
+    FileText(
+        bytes.toString(Charsets.UTF_8),
+        isUtf8 = false,
+        rawBytes = bytes.takeIf { it.size <= MAX_SAVED_COPY_BYTES },
+    )
+}
 
 /**
  * S8-A142 T5: what asking the provider about a file found. [Missing] is the provider saying the
@@ -46,7 +86,8 @@ data class FileText(val content: String, val isUtf8: Boolean)
  * (no grant, a provider error), which is NOT a reason to call the file missing.
  */
 sealed interface FileCheck {
-    data class Present(val lastModified: Long?) : FileCheck
+    /** [name] is what the file is called now (S8-A197); null when the provider does not say. */
+    data class Present(val lastModified: Long?, val name: String? = null) : FileCheck
     data object Missing : FileCheck
     data object Unknown : FileCheck
 }

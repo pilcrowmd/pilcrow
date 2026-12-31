@@ -3,6 +3,7 @@
 
 package com.pilcrowmd.domain.markdown
 
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.CustomBlock
@@ -69,10 +70,13 @@ object Callouts {
         var node = document.firstChild
         while (node != null) {
             val next = node.next
-            // A piece of a cut callout follows its callout; one of a plain quote stays a quote.
+            // A piece of a cut callout follows its callout; one of a plain quote stays a quote. Tables lifted out
+            // of the callout stand between its pieces.
             val before = node.previous
-            if (node is BlockQuoteContinuation && before is CalloutBlock) {
-                val rest = CalloutContinuation(before.kind).also { moveChildren(node, it) }
+            val kind = (before as? CalloutBlock)?.kind ?: (before as? TableBlock)?.place()?.callout
+            if (node is TableBlock && node.runsOnFromAbove()) node.place().callout = kind
+            if (node is BlockQuoteContinuation && kind != null) {
+                val rest = CalloutContinuation(kind).also { moveChildren(node, it) }
                 node.insertBefore(rest)
                 node.unlink()
                 // The title line is no block of the callout: nothing but the title above it, no blank line.
@@ -84,6 +88,9 @@ object Callouts {
         }
         return document
     }
+
+    /** Whether this table was lifted out of a top-level quote or callout that has something above the table. */
+    private fun TableBlock.runsOnFromAbove() = place().levels.firstOrNull()?.let { it.isQuote && it.above } == true
 
     private fun convert(quote: BlockQuote, inlineSource: (Node) -> String?): CalloutBlock? {
         val paragraph = quote.firstChild as? Paragraph ?: return null

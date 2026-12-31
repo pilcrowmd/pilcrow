@@ -17,6 +17,13 @@ import com.pilcrowmd.domain.model.RenderMode
 import com.pilcrowmd.rendering.PlainTextBlocks
 import com.pilcrowmd.rendering.calloutTitleSource
 import com.pilcrowmd.rendering.linkBareNotes
+import com.pilcrowmd.rendering.readerFormulaSource
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.CustomBlock
+import org.commonmark.node.CustomNode
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
 import org.commonmark.node.Node
 
 /**
@@ -99,7 +106,52 @@ class PrepareReaderModelUseCase(
         // so the blocks, search and the TOC read the links.
         linkBareNotes(document, bareLinks)
         val blocks = detach(document)
-        return ReaderModel.Markdown(content, blocks, details, anchors, headings.headingsOf(blocks, inlineText), seams)
+        return ReaderModel.Markdown(
+            content,
+            blocks,
+            details,
+            anchors,
+            headings.headingsOf(blocks, inlineText),
+            seams,
+            picturesOf(blocks),
+            formulasOf(blocks),
+        )
+    }
+
+    /** S8-A200: Markdown images and raw `<img>` tags, which the reader draws alike. */
+    private fun picturesOf(blocks: List<Node>): List<String> {
+        val pictures = LinkedHashSet<String>()
+        val visitor = object : AbstractVisitor() {
+            override fun visit(image: Image) {
+                pictures += image.destination
+            }
+
+            override fun visit(htmlBlock: HtmlBlock) = addTags(htmlBlock.literal)
+
+            override fun visit(htmlInline: HtmlInline) = addTags(htmlInline.literal)
+
+            private fun addTags(html: String) = IMG_SOURCE.findAll(html).forEach { pictures += it.groupValues[1] }
+        }
+        blocks.forEach { it.accept(visitor) }
+        return pictures.toList()
+    }
+
+    /** S8-A201: formulas of every notation, inline and display. */
+    private fun formulasOf(blocks: List<Node>): List<String> {
+        val formulas = LinkedHashSet<String>()
+        val visitor = object : AbstractVisitor() {
+            override fun visit(customNode: CustomNode) {
+                readerFormulaSource(customNode)?.let { formulas += it }
+                visitChildren(customNode)
+            }
+
+            override fun visit(customBlock: CustomBlock) {
+                readerFormulaSource(customBlock)?.let { formulas += it }
+                visitChildren(customBlock)
+            }
+        }
+        blocks.forEach { it.accept(visitor) }
+        return formulas.toList()
     }
 
     private fun plain(content: String, renderMode: RenderMode, reason: PlainReason): ReaderModel.Plain {
@@ -117,6 +169,9 @@ class PrepareReaderModelUseCase(
     private fun detach(document: Node): List<Node> = AdapterBlocks.of(document).onEach { it.unlink() }
 
     companion object {
+        // Stops at the next `<` too, or every `<img` of a block with no `>` would be read to its end.
+        private val IMG_SOURCE = Regex("""<img\b[^<>]*?\ssrc\s*=\s*["']([^"']+)""", RegexOption.IGNORE_CASE)
+
         /**
          * PROPOSED, to be calibrated on a release build of the phone. 10 M chars keeps one
          * reader tree + one transient search tree + the text under half of a 256 MB heap at the

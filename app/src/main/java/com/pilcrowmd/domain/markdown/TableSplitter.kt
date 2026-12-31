@@ -20,8 +20,8 @@ import org.commonmark.node.Text
 class TablePiece internal constructor(
     val head: TableHead,
     val index: Int,
-    /** S8-A173: the [ListTable.listDepth] of the table this was cut from, or 0. */
-    val listDepth: Int = 0,
+    /** S8-A173: where the table this was cut from sat ([NestedTable.place]). */
+    val place: TablePlace = TablePlace.TOP,
 ) : TableBlock() {
     /** True when the header is not this piece's own child, so the reader must draw it above the rows. */
     val repeatsHeader: Boolean get() = index > 0
@@ -102,8 +102,13 @@ object TableSplitter {
         val perPiece = rowsPerPiece(columnsOf(headRow))
         if (rows.size <= perPiece) return
         var anchor: Node = table
-        rows.chunked(perPiece).forEachIndexed { index, chunk ->
-            val piece = TablePiece(head, index, table.listDepth())
+        val chunks = rows.chunked(perPiece)
+        chunks.forEachIndexed { index, chunk ->
+            // A quote's bar runs on from piece to piece.
+            val levels = table.place().levels.map {
+                TableLevel(it.isQuote, it.above || index > 0, it.below || index < chunks.lastIndex)
+            }
+            val piece = TablePiece(head, index, TablePlace(levels))
             val pieceBody = TableBody()
             chunk.forEach { pieceBody.appendChild(it) }
             if (index == 0) piece.appendChild(head)

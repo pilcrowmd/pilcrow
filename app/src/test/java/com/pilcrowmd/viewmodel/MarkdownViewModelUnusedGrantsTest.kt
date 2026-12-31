@@ -13,23 +13,32 @@ import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.di.AppInfo
 import com.pilcrowmd.domain.usecase.ParseMarkdownHeadingsUseCase
 import com.pilcrowmd.domain.usecase.SearchMarkdownUseCase
+import com.pilcrowmd.repository.ByteFingerprint
+import com.pilcrowmd.repository.Draft
 import com.pilcrowmd.repository.DraftInfo
 import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
+import com.pilcrowmd.repository.LocalDraftRepository
+import com.pilcrowmd.repository.ReplacedFolders
 import com.pilcrowmd.repository.StrandedSlot
+import com.pilcrowmd.repository.isInTree
 import com.pilcrowmd.storage.DEFAULT_MAX_RECENTS
 import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoritesStore
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.RecentFile
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -75,7 +84,7 @@ class MarkdownViewModelUnusedGrantsTest {
     @After
     fun tearDown() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
     }
 
     private class MemoryFavorites : FavoritesStore {
@@ -88,6 +97,8 @@ class MarkdownViewModelUnusedGrantsTest {
         override suspend fun remove(uri: Uri) {
             favorites.value = favorites.value.filterNot { it.uri == uri }
         }
+
+        override suspend fun move(moves: List<FileMove>) = error("unused")
     }
 
     private inner class FakeRepo : FileRepository {
@@ -109,6 +120,8 @@ class MarkdownViewModelUnusedGrantsTest {
     private fun newViewModel(
         drafts: DraftRepository = DraftRepository.None,
         storage: StorageManager = this.storage,
+        folders: ReplacedFolders = ReplacedFolders.None,
+        fileMoves: Flow<List<FileMove>> = emptyFlow(),
     ): MarkdownViewModel {
         val parseHeadings = ParseMarkdownHeadingsUseCase()
         val vm = MarkdownViewModel(
@@ -122,6 +135,8 @@ class MarkdownViewModelUnusedGrantsTest {
             },
             drafts = drafts,
             favorites = favorites,
+            replacedFolders = folders,
+            fileMoves = fileMoves,
         )
         vmStore.put("vm", vm)
         return vm
@@ -297,6 +312,66 @@ class MarkdownViewModelUnusedGrantsTest {
 
         vm.setLinkBackNotes(emptySet())
         assertReleased("given back", note)
+    }
+
+    // S8-A197 (#58)
+
+    /** The replaced folder [tree], asked about with the documents in use; it goes when none is in it. */
+    private class OneReplaced(val tree: Uri) : ReplacedFolders {
+        val asked = CopyOnWriteArrayList<Set<Uri>>()
+        val left = MutableStateFlow(setOf(tree))
+        override val replacedFolders = left
+        override suspend fun giveBackIfUnused(treeUri: Uri, open: Set<Uri>) {
+            asked += open
+            if (open.none { isInTree(it, treeUri) }) left.value = emptySet()
+        }
+    }
+
+    @Test
+    fun aReplacedFolderIsGivenBackOnceTheDocumentOfItIsClosed() = runBlocking {
+        val tree = DocumentsContract.buildTreeDocumentUri("test", "Old")
+        val inOld = DocumentsContract.buildDocumentUriUsingTree(tree, "Old/a.md")
+        favorites.add(DocumentsContract.buildDocumentUriUsingTree(tree, "Old/gone.md"), "gone.md", 1L)
+        val folders = OneReplaced(tree)
+        val vm = newViewModel(folders = folders)
+        vm.loadFile(inOld)
+        awaitValue(inOld, "open") { vm.currentDocument.value?.uri }
+        letSettle()
+        assertEquals("kept while its document is open", setOf(tree), folders.left.value)
+        assertEquals("a favorite is not a document in use", setOf(inOld), folders.asked.last())
+
+        vm.closeAndAwait()
+
+        awaitValue(emptySet<Uri>(), "given back") { folders.left.value }
+    }
+
+    @Test
+    fun aReplacedFolderIsKeptWhileASaveIsKeptForAFileOfIt() {
+        val tree = DocumentsContract.buildTreeDocumentUri("test", "Old")
+        val inOld = DocumentsContract.buildDocumentUriUsingTree(tree, "Old/a.md")
+        stranded = listOf(StrandedSlot("slot", inOld, "a.md"))
+        val folders = OneReplaced(tree)
+
+        newViewModel(folders = folders)
+
+        awaitValue(true, "asked") {
+            letSettle()
+            folders.asked.isNotEmpty()
+        }
+        assertEquals(setOf(tree), folders.left.value)
+    }
+
+    @Test
+    fun keptTextGoesAlongWithItsFile() = runBlocking {
+        val drafts = LocalDraftRepository(tempFolder.newFolder("kept"))
+        drafts.write(Draft(note, "typed", "LF", ByteFingerprint.of("# note\n"), 1L)).getOrThrow()
+        val moves = MutableSharedFlow<List<FileMove>>()
+        newViewModel(drafts, fileMoves = moves)
+        awaitValue(1, "the ViewModel listens") { moves.subscriptionCount.value }
+
+        moves.emit(listOf(FileMove(note, other, "other.md")))
+
+        awaitValue(listOf(other), "kept under the new URI") { runBlocking { drafts.list() }.map { it.uri } }
     }
 
     private companion object {

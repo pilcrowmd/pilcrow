@@ -5,18 +5,24 @@ package com.pilcrowmd.viewmodel
 
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
+import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileCheck
 import com.pilcrowmd.repository.FileRepository
+import com.pilcrowmd.repository.KeptFiles
 import com.pilcrowmd.storage.Favorite
 import com.pilcrowmd.storage.FavoriteSet
 import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.FileAliases
+import com.pilcrowmd.storage.FileMove
 import com.pilcrowmd.storage.PanelButton
 import com.pilcrowmd.storage.PanelHintStore
 import com.pilcrowmd.storage.ProviderLabels
+import com.pilcrowmd.storage.StorageManager
 import com.pilcrowmd.storage.fileKey
 import com.pilcrowmd.storage.mediaRowKey
+import com.pilcrowmd.storage.withMoved
 import com.pilcrowmd.testing.MainDispatcherSuite
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +30,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -69,6 +76,13 @@ class FilePanelViewModelTest {
             state.update { it.filter { f -> fileKey(f.uri) != fileKey(uri) } }
             ops.update { it + "remove" }
         }
+        override suspend fun move(moves: List<FileMove>) {
+            yield()
+            state.update { list ->
+                list.withMoved(moves, { it.uri }) { row, move -> row.copy(uri = move.to, name = move.name) }
+            }
+            ops.update { it + "move" }
+        }
     }
 
     /** Answers [checkFile] from [answers] after a suspension, like the real repository on IO. */
@@ -93,13 +107,20 @@ class FilePanelViewModelTest {
         }
     }
 
+    private val storage =
+        mockk<StorageManager>(relaxed = true) { every { recentFiles } returns flowOf(emptyList()) }
+
+    private fun kept(store: FavoritesStore, files: FileRepository) =
+        KeptFiles(store, storage, files, DraftRepository.None)
+
     private fun vm(
         store: FavoritesStore = FakeStore(),
         files: FileRepository = FakeFiles(emptyMap()),
         aliases: FileAliases = FileAliases.NONE,
         hints: PanelHintStore = PanelHintStore.NONE,
         labels: ProviderLabels = ProviderLabels.NONE,
-    ) = FilePanelViewModel(store, files, aliases, hints, labels).also { vmStore.put("vm-${vmStore.keys().size}", it) }
+    ) = FilePanelViewModel(store, files, kept(store, files), aliases, hints, labels)
+        .also { vmStore.put("vm-${vmStore.keys().size}", it) }
 
     // Every ViewModel built here, so tearDown can cancel each viewModelScope before releasing Main: the
     // starred set is worked out on IO and kept 5 s after its last collector, and a scope left running
@@ -163,6 +184,69 @@ class FilePanelViewModelTest {
             checks,
         )
         assertEquals(listOf(true, false), rows.map { it.missing })
+    }
+
+    // S8-A197 (#58)
+
+    /** A favorite [name] under [uri], its access held, whose provider gives [check]. */
+    private fun checkedFavorite(uri: Uri, name: String, check: FileCheck): Pair<FakeStore, FilePanelViewModel> {
+        val store = FakeStore().apply { state.value = listOf(Favorite(uri, name, 7L)) }
+        val vm = vm(store, FakeFiles(mapOf(uri to check), granted = mutableSetOf(uri)))
+        vm.checkFiles(emptyList())
+        return store to vm
+    }
+
+    @Test
+    fun `a favorite whose file answers under another name takes that name`() = runBlocking {
+        val uri = Uri.parse("content://p/1")
+        val (store, vm) = checkedFavorite(uri, "old.md", FileCheck.Present(5L, "new.md"))
+
+        val row = withTimeout(5_000) { vm.favoriteRows.first { r -> r.any { it.name == "new.md" } } }.single()
+
+        assertEquals(uri, row.uri)
+        assertEquals("stored, with its star date", listOf(Favorite(uri, "new.md", 7L)), store.state.value)
+    }
+
+    @Test
+    fun `a favorite that gives no answer, or no name, keeps the name it has`() = runBlocking {
+        for (check in listOf(FileCheck.Unknown, FileCheck.Missing, FileCheck.Present(5L, null))) {
+            val (store, vm) = checkedFavorite(Uri.parse("content://p/1"), "old.md", check)
+            withTimeout(5_000) { vm.fileChecks.first { it.isNotEmpty() } }
+            yield()
+            assertEquals("$check", listOf("old.md"), store.state.value.map { it.name })
+            assertEquals("$check: nothing written", emptyList<String>(), store.ops.value)
+        }
+    }
+
+    @Test
+    fun `Find again puts the picked file in the row's place, and a refused one is said`() = runBlocking {
+        val old = Uri.parse("content://p/old")
+        val picked = Uri.parse("content://p/picked")
+        val rows = listOf(Favorite(Uri.parse("content://p/a"), "a.md", 9L), Favorite(old, "old.md", 7L))
+        val store = FakeStore().apply { state.value = rows }
+        var refuse = true
+        val granted: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
+        val files = object : FileRepository by FakeFiles(emptyMap(), granted) {
+            override suspend fun takePersistableUriPermission(uri: Uri): Result<Unit> {
+                yield()
+                if (refuse) return Result.failure(SecurityException("no"))
+                granted += uri
+                return Result.success(Unit)
+            }
+            override suspend fun displayName(uri: Uri) = "picked.md"
+        }
+        val vm = vm(store, files)
+
+        vm.findAgain(old, picked)
+        withTimeout(5_000) { vm.message.first { it == FolderMessage.FILE_REFUSED } }
+        assertEquals("nothing changed", rows, store.state.value)
+        vm.messageShown()
+        assertNull(vm.message.value)
+
+        refuse = false
+        vm.findAgain(old, picked)
+        withTimeout(5_000) { store.state.first { it != rows } }
+        assertEquals(listOf(rows[0], Favorite(picked, "picked.md", 7L)), store.state.value)
     }
 
     // S8-A142 T6

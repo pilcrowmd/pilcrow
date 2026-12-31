@@ -15,6 +15,7 @@ import com.pilcrowmd.repository.NoteFolderContext
 import com.pilcrowmd.repository.NoteLinkRepository
 import com.pilcrowmd.repository.ResolvedLink
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the screen does with a followed link. One-shot. */
 sealed interface NoteLinkEvent {
@@ -33,6 +35,9 @@ sealed interface NoteLinkEvent {
 
     /** K7: "Note not found: [name]". */
     data class NotFound(val name: String) : NoteLinkEvent
+
+    /** K9: open the web address [link], which may have no scheme, as any web link in a note. */
+    data class OpenWeb(val link: String) : NoteLinkEvent
 
     /** Not a note link after all: today's behaviour, which for a relative path is nothing. */
     data object Fallback : NoteLinkEvent
@@ -104,15 +109,18 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
     private var shownContent: String? = null
     private var folderJob: Job? = null
     private var bareJob: Job? = null
+    private var followJob: Job? = null
 
     /**
      * A tap on a scheme-less link in the note [currentUri]. True when it is taken here: the note is in
-     * an added folder and the link is a path ([NoteLinkPaths.isNotePath]); false keeps today's behaviour.
+     * an added folder and the link has a path; false keeps today's behaviour.
      */
     fun follow(currentUri: Uri, destination: String): Boolean {
-        if (_folder.value == null || !NoteLinkPaths.isNotePath(destination)) return false
-        viewModelScope.launch {
-            val link = repo.resolve(currentUri, destination)
+        if (_folder.value == null || !NoteLinkPaths.hasPath(destination)) return false
+        // Only the last tap counts, and only while its note is shown (see documentChanged).
+        followJob?.cancel()
+        followJob = viewModelScope.launch {
+            val link = lookUp(currentUri, destination)
             val event = when {
                 // The note already shown: no reopen, just its heading, or the top (K3).
                 link is ResolvedLink.OpenNote && repo.sameDocument(currentUri, link.uri) -> {
@@ -124,12 +132,30 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
                     NoteLinkEvent.Open(link.uri, link.heading)
                 }
                 link is ResolvedLink.OpenFile -> NoteLinkEvent.OpenExternal(link.uri, link.mimeType)
+                link is ResolvedLink.Web -> NoteLinkEvent.OpenWeb(link.url)
                 link is ResolvedLink.NotFound -> NoteLinkEvent.NotFound(link.name)
                 else -> NoteLinkEvent.Fallback
             }
             event?.let { _events.send(it) }
         }
         return true
+    }
+
+    /**
+     * Where [destination] goes. What looks like a web address waits at most [WEB_LOOKUP_LIMIT_MS] for the
+     * folder: a cloud folder that does not answer must not hold up a web link, nor one the app has lost
+     * its access to since the note was opened (S8-A213). The limit is long, because giving up on a folder
+     * that is only slow opens the web page although the user's own note is there.
+     */
+    private suspend fun lookUp(currentUri: Uri, destination: String): ResolvedLink {
+        if (!NoteLinkPaths.looksLikeWeb(destination)) return repo.resolve(currentUri, destination)
+        val lookup = viewModelScope.async { repo.resolve(currentUri, destination) }
+        val found = try {
+            withTimeoutOrNull(WEB_LOOKUP_LIMIT_MS) { lookup.await() }
+        } finally {
+            lookup.cancel() // no effect once it has answered
+        }
+        return found?.takeIf { it != ResolvedLink.Unhandled } ?: ResolvedLink.Web(NoteLinkPaths.clean(destination))
     }
 
     /** K10: the note Back returns to from [currentUri], or null when Back is not a link Back. */
@@ -176,6 +202,7 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
         _folder.value = null
         _folderPath.value = NoteFolderPath(uri, emptyList())
         _bareLinks.value = NoteBareLinks(uri, emptySet())
+        followJob?.cancel()
         folderJob?.cancel()
         folderJob = uri?.let {
             viewModelScope.launch {
@@ -203,6 +230,8 @@ class NoteLinksViewModel(private val repo: NoteLinkRepository) : ViewModel() {
     private data class Pending(val from: Uri, val to: Uri, val heading: String?, val back: Boolean)
 
     companion object {
+        internal const val WEB_LOOKUP_LIMIT_MS = 5_000L
+
         fun provideFactory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =

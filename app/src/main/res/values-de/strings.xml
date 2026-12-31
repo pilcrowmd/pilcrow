@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">Export fehlgeschlagen</string>
     <string name="main_banner_not_utf8">Diese Datei ist nicht UTF-8, daher würde Speichern sie verändern.\nTippen Sie, um eine Kopie zu speichern…</string>
     <string name="main_banner_transient">Schreibgeschützt: in einer anderen App geöffnet.\nTippen Sie, um das Bearbeiten zu erlauben oder eine Kopie zu speichern…</string>
+    <string name="main_banner_saved_copy">Gespeicherte Kopie (%1$s). Das Original ist vielleicht neuer.</string>
     <string name="main_banner_changed">Diese Datei wurde gerade außerhalb von PilcrowMD geändert. Tippen Sie zum Neuladen.</string>
     <string name="main_banner_changed_edits">Diese Datei wurde gerade außerhalb von PilcrowMD geändert.</string>
     <string name="main_action_reload">Neu laden</string>
@@ -62,8 +63,8 @@
     <string name="main_view_as_markdown">Als Markdown anzeigen</string>
     <string name="main_view_as_plain_text">Als reinen Text anzeigen</string>
     <string name="main_draft_title">Nicht gespeicherte Änderungen in %1$s</string>
-    <string name="main_draft_text">PilcrowMD hat um %1$s eine Kopie Ihrer Eingabe aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.</string>
-    <string name="main_draft_text_file_changed">Diese Datei hat sich geändert, nachdem diese Änderungen um %1$s vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.</string>
+    <string name="main_draft_text">PilcrowMD hat eine Kopie Ihrer Eingabe (%1$s) aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.</string>
+    <string name="main_draft_text_file_changed">Diese Datei hat sich geändert, nachdem diese Änderungen (%1$s) vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.</string>
     <string name="main_draft_restore">Wiederherstellen</string>
     <string name="main_recover_title">Nicht gespeicherte Dateien wiederherstellen</string>
     <string name="main_recover_text">Diese Speichervorgänge konnten nicht an ihrem ursprünglichen Ort geschrieben werden. Speichern Sie jeweils eine Kopie, um sie zu behalten, oder verwerfen Sie sie.</string>
@@ -223,7 +224,7 @@
     <string name="settings_credit_prism4j">Prism4j: Syntaxhervorhebung (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor: Code-Editor (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath: Formeldarstellung (GPL mit Classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (basierend auf Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">Open-Source-Lizenzen</string>
     <string name="licenses_title">Open-Source-Lizenzen</string>
     <string name="licenses_pane_title">Open-Source-Lizenzen</string>
@@ -242,6 +243,9 @@
     <string name="render_code_copy">Kopieren</string>
     <string name="render_code_copied">Kopiert</string>
     <string name="render_code_too_large_to_copy">Zu groß zum Kopieren</string>
+    <string name="selection_share">Teilen</string>
+    <string name="selection_copy_paragraph">Absatz kopieren</string>
+    <string name="selection_copy_note">Ganze Notiz kopieren</string>
     <string name="render_code_block_failed">[Codeblock konnte nicht dargestellt werden]</string>
     <string name="render_latex_failed">[LaTeX-Block konnte nicht dargestellt werden]</string>
     <string name="render_table_failed">[Tabelle konnte nicht dargestellt werden]</string>
@@ -307,7 +311,7 @@
     </plurals>
     <plurals name="files_days_long">
         <item quantity="one">%d Tag</item>
-        <item quantity="other">%d Tage</item>
+        <item quantity="other">%d Tagen</item>
     </plurals>
     <string name="files_note_new_ago">%1$s, neu, vor %2$s hinzugefügt</string>
     <string name="files_note_updated_ago">%1$s, aktualisiert, vor %2$s</string>
@@ -329,6 +333,12 @@
     <string name="settings_start_tab">Tab beim Start</string>
     <string name="settings_confirm_exit">Vor dem Beenden bestätigen</string>
     <string name="settings_confirm_exit_summary">Auf dem Startbildschirm zweimal Zurück drücken, um die App zu verlassen</string>
+    <string name="settings_keep_copies">Kopien von Notizen aus anderen Apps behalten</string>
+    <string name="settings_keep_copies_summary">So lassen sie sich unter „Kürzlich geöffnet“ wieder öffnen. Die Kopien bleiben auf diesem Gerät und sind nicht im Backup des Telefons.</string>
+    <string name="settings_delete_copies_title">Gespeicherte Kopien löschen?</string>
+    <string name="settings_delete_copies_confirm">Löschen</string>
+    <string name="recent_lost_note">PilcrowMD hat keinen Zugriff mehr auf diese Datei, oft weil eine andere App sie nur einmal geteilt hat.</string>
+    <string name="recent_saved_copy">Gespeicherte Kopie</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">Favoriten</string>
@@ -343,8 +353,11 @@
     <string name="file_panel_add_favorite">Zu Favoriten hinzufügen</string>
     <string name="file_panel_remove_recent_title">%1$s aus Kürzlich geöffnet entfernen?</string>
     <string name="file_panel_remove_note">Sie wird nur aus der Liste entfernt. Die Datei bleibt auf Ihrem Gerät.</string>
+    <string name="file_panel_remove_copy_note">Sie wird aus der Liste entfernt, und die gespeicherte Kopie wird gelöscht. Das Original bleibt unverändert.</string>
+    <string name="file_panel_remove_lost_note">Sie wird nur aus der Liste entfernt. Es wird keine Datei gelöscht.</string>
     <string name="file_panel_cancel">Abbrechen</string>
     <string name="file_panel_file_missing">Datei nicht gefunden</string>
+    <string name="file_panel_on_date">am %1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · bearbeitet %2$s</string>
     <string name="file_panel_favorite_line">Bearbeitet %1$s</string>
     <string name="file_panel_favorite_added">Hinzugefügt %1$s</string>

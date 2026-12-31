@@ -1,0 +1,40 @@
+vor 1 Min. hinzugefügt | a.md, neu, vor 1 Minute hinzugefügt
+vor 2 Min. hinzugefügt | a.md, neu, vor 2 Minuten hinzugefügt
+vor 5 Min. hinzugefügt | a.md, neu, vor 5 Minuten hinzugefügt
+vor 21 Min. hinzugefügt | a.md, neu, vor 21 Minuten hinzugefügt
+vor 1 Std. hinzugefügt | a.md, neu, vor 1 Stunde hinzugefügt
+vor 2 Std. hinzugefügt | a.md, neu, vor 2 Stunden hinzugefügt
+vor 5 Std. hinzugefügt | a.md, neu, vor 5 Stunden hinzugefügt
+vor 21 Std. hinzugefügt | a.md, neu, vor 21 Stunden hinzugefügt
+vor 1 T. hinzugefügt | a.md, neu, vor 1 Tag hinzugefügt
+vor 2 T. hinzugefügt | a.md, neu, vor 2 Tagen hinzugefügt
+vor 5 T. hinzugefügt | a.md, neu, vor 5 Tagen hinzugefügt
+vor 21 T. hinzugefügt | a.md, neu, vor 21 Tagen hinzugefügt
+vor 1 Min. aktualisiert | a.md, aktualisiert, vor 1 Minute
+vor 2 Min. aktualisiert | a.md, aktualisiert, vor 2 Minuten
+vor 5 Min. aktualisiert | a.md, aktualisiert, vor 5 Minuten
+vor 21 Min. aktualisiert | a.md, aktualisiert, vor 21 Minuten
+vor 1 Std. aktualisiert | a.md, aktualisiert, vor 1 Stunde
+vor 2 Std. aktualisiert | a.md, aktualisiert, vor 2 Stunden
+vor 5 Std. aktualisiert | a.md, aktualisiert, vor 5 Stunden
+vor 21 Std. aktualisiert | a.md, aktualisiert, vor 21 Stunden
+vor 1 T. aktualisiert | a.md, aktualisiert, vor 1 Tag
+vor 2 T. aktualisiert | a.md, aktualisiert, vor 2 Tagen
+vor 5 T. aktualisiert | a.md, aktualisiert, vor 5 Tagen
+vor 21 T. aktualisiert | a.md, aktualisiert, vor 21 Tagen
+
+Geöffnet vor 5 Min. | Work · geöffnet vor 5 Min. | Bearbeitet vor 5 Min. | Work · bearbeitet vor 5 Min. | Hinzugefügt vor 5 Min.
+Geöffnet vor 2 Std. | Work · geöffnet vor 2 Std. | Bearbeitet vor 2 Std. | Work · bearbeitet vor 2 Std. | Hinzugefügt vor 2 Std.
+Geöffnet gestern | Work · geöffnet gestern | Bearbeitet gestern | Work · bearbeitet gestern | Hinzugefügt gestern
+Geöffnet vorgestern | Work · geöffnet vorgestern | Bearbeitet vorgestern | Work · bearbeitet vorgestern | Hinzugefügt vorgestern
+Geöffnet vor 5 Tagen | Work · geöffnet vor 5 Tagen | Bearbeitet vor 5 Tagen | Work · bearbeitet vor 5 Tagen | Hinzugefügt vor 5 Tagen
+Geöffnet am 3. Dezember | Work · geöffnet am 3. Dezember | Bearbeitet am 3. Dezember | Work · bearbeitet am 3. Dezember | Hinzugefügt am 3. Dezember
+
+PilcrowMD hat eine Kopie Ihrer Eingabe (14:05) aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.
+PilcrowMD hat eine Kopie Ihrer Eingabe (01:05) aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.
+PilcrowMD hat eine Kopie Ihrer Eingabe (11:05) aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.
+PilcrowMD hat eine Kopie Ihrer Eingabe (16. Dez., 14:05) aufbewahrt. „Wiederherstellen“ legt sie zurück in den Editor. Ihre Datei bleibt unverändert, bis Sie speichern.
+Diese Datei hat sich geändert, nachdem diese Änderungen (14:05) vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.
+Diese Datei hat sich geändert, nachdem diese Änderungen (01:05) vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.
+Diese Datei hat sich geändert, nachdem diese Änderungen (11:05) vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.
+Diese Datei hat sich geändert, nachdem diese Änderungen (16. Dez., 14:05) vorgenommen wurden. „Wiederherstellen“ legt den aufbewahrten Text in den Editor; Ihre Datei bleibt unverändert, bis Sie speichern. Oder speichern Sie den aufbewahrten Text als Kopie.

@@ -41,7 +41,7 @@ class DeepStackTest {
 
     @Suppress("SwallowedException") // The overflow is the measurement.
     @Test
-    fun `the thread holds a much deeper recursion than a 512 KB one`() {
+    fun `the thread holds a much deeper recursion than a small one`() {
         fun depth(calls: Int = 0): Int = try {
             depth(calls + 1)
         } catch (e: StackOverflowError) {
@@ -107,7 +107,10 @@ class DeepStackTest {
 
     private companion object {
         const val DEEP = "deep-stack"
-        const val SMALL_KB = 512
+
+        // Not 512: glibc may give a new thread the stack of one that just ended, if that is at most four times
+        // what was asked for. Then the small thread ran on [DeepStack]'s old 2 MB, and was as deep (S8-A187).
+        const val SMALL_KB = 448
         const val ROUNDS = 20
     }
 }

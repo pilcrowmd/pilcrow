@@ -49,7 +49,11 @@ import kotlin.random.Random
  *
  * A second one since S8-A185: the old search took text from one `$$` to the next for a formula also where the
  * reader draws none, and did not find it. New matches in such text are taken out likewise
- * ([withoutTextOldTookForFormula]); `SearchPaintedParityTest` shows the reader paints them. Anything else fails.
+ * ([withoutTextOldTookForFormula]); `SearchPaintedParityTest` shows the reader paints them.
+ *
+ * A third since S8-A209: the old search gave a match in a code block inside a quote or list item a place some
+ * characters off. A match may stand elsewhere now if, in its block, an old place did not hold the match and
+ * the new one does ([sameButForWrongPlaces]). Anything else fails.
  */
 @RunWith(RobolectricTestRunner::class)
 class SearchReaderBlocksDifferentialTest {
@@ -153,11 +157,22 @@ class SearchReaderBlocksDifferentialTest {
         val kept = withoutTaskMarkers(markdown, old)
         val expected = kept.take(SearchMatches.MAX_MATCHES)
         val cappedRight = new.capped == (kept.size > SearchMatches.MAX_MATCHES)
-        if (expected == new && cappedRight) return null
+        if (cappedRight && (expected == new || sameButForWrongPlaces(markdown, expected, new))) return null
         val at = expected.indices.firstOrNull { it >= new.size || expected[it] != new[it] } ?: new.size
         return "$name / \"$query\": old ${old.size}, new ${new.size} (capped ${new.capped}); " +
             "first difference at $at: " +
             "old ${expected.getOrNull(at)}, new ${new.getOrNull(at)}"
+    }
+
+    private fun sameButForWrongPlaces(markdown: String, old: List<SearchMatch>, new: SearchMatches): Boolean {
+        fun SearchMatch.isInPlace() = markdown.startsWith(content, startIndex)
+        val wrongBlocks = old.filterNot { it.isInPlace() }.mapTo(HashSet()) { it.adapterPosition }
+        if (old.size != new.size) return false
+        return old.indices.all { i ->
+            val inOrder = (maxOf(i, 1)..minOf(i + 1, new.size - 1)).all { new[it - 1].startIndex < new[it].startIndex }
+            val mayMove = old[i].adapterPosition in wrongBlocks && new[i].isInPlace() && inOrder
+            old[i] == if (mayMove) new[i].copy(startIndex = old[i].startIndex) else new[i]
+        }
     }
 
     private fun corpus(): List<Pair<String, String>> = cachedCorpus
@@ -166,10 +181,11 @@ class SearchReaderBlocksDifferentialTest {
         val samples = MarkdownSampleProvider().values
             .filter { it.renderMode == com.pilcrowmd.domain.model.RenderMode.MARKDOWN }
             // S8-A107: the frozen oracle paints a title on the rest of a cut callout, which the reader does not
-            // (a phantom match); LongQuoteCutTest covers the callout cut instead.
+            // (a phantom match); LongQuoteCutTest covers the callout cut instead, and SearchPaintedParityTest a
+            // callout cut around a table (S8-A208).
             // S8-A181: the reader keeps the line breaks beside a `\[…\]` formula, the old search read them as
             // spaces; SearchPaintedParityTest covers these formulas instead.
-            .filter { it.name != "cut_callout" && it.name != "latex_brackets" }
+            .filter { it.name !in setOf("cut_callout", "table_in_quotes", "latex_brackets") }
             .map { "sample:${it.name}" to it.markdown }
         val packs = File("../docs/test-packs").walkTopDown().filter { it.isFile && it.extension == "md" }
             .sortedBy { it.path }

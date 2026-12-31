@@ -40,6 +40,7 @@ import com.pilcrowmd.repository.NotesFolderRepository
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.NoteMarksStore
 import com.pilcrowmd.storage.NotesFolderStore
+import com.pilcrowmd.storage.ReplacedFolder
 import com.pilcrowmd.storage.StoredFolder
 import com.pilcrowmd.viewmodel.FileLoadState
 import com.pilcrowmd.viewmodel.MarkdownViewModel
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -151,6 +153,10 @@ class MainScreenFilesReturnTest {
         override val selectedFolder = MutableStateFlow<Uri?>(tree)
         override val expanded = MutableStateFlow<Set<String>>(emptySet())
         override suspend fun setFolders(folders: List<StoredFolder>) = Unit
+        override val replaced = MutableStateFlow<List<ReplacedFolder>>(emptyList())
+        override suspend fun setReplaced(replaced: List<ReplacedFolder>) = Unit
+        override suspend fun replaceFolder(folders: List<StoredFolder>, found: Uri, replaced: List<ReplacedFolder>) =
+            Unit
         override suspend fun setSelectedFolder(uri: Uri?) = Unit
         override suspend fun setExpanded(keys: Set<String>) = Unit
     }
@@ -490,6 +496,23 @@ class MainScreenFilesReturnTest {
         compose.onNodeWithContentDescription("Close file").performClick()
         awaitNoteClosed(vm)
         assertMyFoldersShown(false)
+    }
+
+    @Test
+    fun `S8-A212 - a failed open is said on the panel until another tab is chosen`() {
+        otherUnreadable = true
+        val vm = viewModel()
+        showMainScreen(vm, filePanel = true)
+        vm.loadFile(other)
+        awaitTrue("the open never failed") { vm.loadFailedWithNoDocument.value }
+
+        compose.onNodeWithText("Recent").performClick()
+        compose.waitForIdle()
+        assertTrue("the tab that is shown already is no move", vm.loadFailedWithNoDocument.value)
+
+        compose.onNodeWithText("Favorites").performClick()
+        compose.waitForIdle()
+        assertFalse("another tab takes the message away", vm.loadFailedWithNoDocument.value)
     }
 
     private companion object {

@@ -13,8 +13,10 @@ import com.pilcrowmd.rendering.mermaid.MermaidDiagramRenderer
 import com.pilcrowmd.repository.DraftRepository
 import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FolderAccessRepository
+import com.pilcrowmd.repository.KeptFiles
 import com.pilcrowmd.repository.NoteLinkRepository
 import com.pilcrowmd.repository.NotesFolderRepository
+import com.pilcrowmd.repository.SavedCopies
 import com.pilcrowmd.storage.AppLanguageStore
 import com.pilcrowmd.storage.FavoritesStore
 import com.pilcrowmd.storage.FileAliases
@@ -44,6 +46,9 @@ interface AppContainer {
     /** Unsaved edits kept between a keystroke and a save, for recovery after a kill or crash. */
     val draftRepository: DraftRepository
 
+    /** S8-A210: the app's copies of notes other apps lent once. Null in a test container: none are kept. */
+    val savedCopies: SavedCopies? get() = null
+
     /** M-93: folder grants and the relative-picture resolver. */
     val folderAccessRepository: FolderAccessRepository
 
@@ -58,6 +63,9 @@ interface AppContainer {
 
     /** S8-A139 T2: the files the user starred (its own preferences file, apart from recents). */
     val favoritesStore: FavoritesStore
+
+    /** S8-A197: what the app remembers per file, and moving it to where a file is now. */
+    val keptFiles: KeptFiles
 
     /** S8-A149: the same file under another provider's URI, so a favorite matches either. */
     val fileAliases: FileAliases

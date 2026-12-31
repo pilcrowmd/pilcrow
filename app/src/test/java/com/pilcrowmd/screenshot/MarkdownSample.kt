@@ -372,6 +372,19 @@ class MarkdownSampleProvider : PreviewParameterProvider<MarkdownSample> {
                 "    | Key | Description |\n    |-----|-------------|\n    | k1 | a short description |\n\n" +
                 "    After the deep table.",
         ),
+        // S8-A208: so is a table in a quote or a callout, with every column on the page and the bar or the box
+        // running on beside it, and one that is the first thing in its item, under the item's marker.
+        MarkdownSample(
+            name = "table_in_quotes",
+            markdown = "> Text above the table.\n>\n" +
+                "> | Name | Value |\n> |------|-------|\n> | alpha | 1 |\n>\n" +
+                "> Text below it.\n>\n" +
+                "> > | Quote | In a quote |\n> > |---|---|\n> > | a | b |\n\n" +
+                "> [!TIP]\n>\n> | A | B |\n> |---|---|\n> | one | two |\n>\n> In a callout.\n\n" +
+                "- | First | In its item |\n  |---|---|\n  | a | b |\n" +
+                "- An item with a quote:\n\n" +
+                "  > | Key | Description |\n  > |-----|-------------|\n  > | k1 | a short description |\n",
+        ),
         // S8-A107: a quote and a callout over the block budget are drawn as several blocks. A bold-italic
         // word is two spans, so six paragraphs of 170 words are 2,040 spans: two paragraphs to a block,
         // three blocks, two seams that must not show (the bar and the box run on, the gap is the paragraph gap).

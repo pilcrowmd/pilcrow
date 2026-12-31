@@ -16,11 +16,11 @@ import com.pilcrowmd.repository.FileRepository
 import com.pilcrowmd.repository.FileText
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.testing.MainDispatcherSuite
+import com.pilcrowmd.testing.cancelAndWait
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -81,7 +81,7 @@ class MarkdownViewModelPlainSplitRoundTripTest {
     @After
     fun tearDown() {
         vmStore.clear()
-        storageScope.cancel()
+        storageScope.cancelAndWait()
         Dispatchers.resetMain()
     }
 

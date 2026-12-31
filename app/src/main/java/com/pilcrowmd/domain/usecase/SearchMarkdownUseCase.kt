@@ -12,19 +12,23 @@ import com.pilcrowmd.domain.markdown.Details
 import com.pilcrowmd.domain.markdown.EmojiShortcode
 import com.pilcrowmd.domain.markdown.EmojiShortcodeMatch
 import com.pilcrowmd.domain.markdown.EmojiShortcodes
+import com.pilcrowmd.domain.markdown.FenceLines
 import com.pilcrowmd.domain.markdown.FootnoteReference
 import com.pilcrowmd.domain.markdown.InlineMathDelimiters
+import com.pilcrowmd.domain.markdown.LinkMarkup
 import com.pilcrowmd.domain.markdown.ListContinuationItem
 import com.pilcrowmd.domain.markdown.MERMAID_LANGUAGE
 import com.pilcrowmd.domain.markdown.ReaderWords
 import com.pilcrowmd.domain.markdown.SourceAlignment
 import com.pilcrowmd.domain.markdown.fenceLanguage
+import com.pilcrowmd.domain.markdown.isFrontmatter
 import com.pilcrowmd.domain.model.SearchMatches
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableBody
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TableRow
+import org.commonmark.internal.util.Escaping
 import org.commonmark.node.Block
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
@@ -36,7 +40,6 @@ import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
 import org.commonmark.node.ListBlock
-import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
@@ -196,6 +199,9 @@ class SearchMarkdownUseCase(
         // line break is interior to a multi-line display formula and keeps the run open.
         private var inMath = false
 
+        // Where the fence of the code block being walked opens, also while its pieces are.
+        private var fenceOpener: Int? = null
+
         // What inline HTML paints depends on the tags before it in the same render (block or cell).
         private var html = InlineHtmlPaint()
 
@@ -348,14 +354,9 @@ class SearchMarkdownUseCase(
         @Suppress("CyclomaticComplexMethod")
         private fun appendVisible(node: Node, sb: StringBuilder, offsets: IntList) {
             when (node) {
-                // Alt text is not rendered into the TextView. The early return skips appendLiteral /
-                // appendBreak, so it must end the math run itself — otherwise two formulas separated
-                // only by an image would merge into one placeholder (a leak the pre-hoist local
-                // `inMath` could not have).
-                is Image -> {
-                    inMath = false
-                    return
-                }
+                // Alt text is not rendered into the TextView.
+                is Image -> passImage(node)
+                is Link -> appendLink(node, sb, offsets)
                 // S8-A61: a capped cell's "…" stands where its dropped text is. S8-A62: the cursor goes
                 // on to the cell's end in the source, since the dropped text's markup has no length here.
                 is CellEllipsis -> {
@@ -373,17 +374,24 @@ class SearchMarkdownUseCase(
                     appendLiteral(node.literal, sb, offsets, kind, skipMath = true)
                 }
                 is Code -> {
-                    val opensInMath = codeOpensInMath(content, mathMask, locate(node.literal, Source.CODE_SPAN))
+                    val opensInMath = formulaSource == null &&
+                        codeOpensInMath(content, mathMask, locate(node.literal, Source.CODE_SPAN))
                     appendLiteral(node.literal, sb, offsets, Source.CODE_SPAN, skipMath = opensInMath)
                 }
                 // A top-level Mermaid fence is drawn as a picture, so its source is not on screen (M-228).
                 // One left inside a quote, or first in its list item (the reader lifts any other out of its list
                 // into a top-level block, S8-A167), is painted as text inside that block, so it still counts, and so
                 // does a piece of a fence cut for being too long to draw (S8-A31): that is shown as source.
-                is FencedCodeBlock -> if (!isDrawnAsPicture(node, topLevel = node === topBlock)) {
-                    appendLiteral(node.literal, sb, offsets)
+                is FencedCodeBlock -> {
+                    passOpeningFence(node)
+                    if (isDrawnAsPicture(node, topLevel = node === topBlock)) {
+                        cursor = placeLiteral(content, node.literal, cursor, Source.CODE_BLOCK).end
+                    } else {
+                        appendLiteral(node.literal, sb, offsets, Source.CODE_BLOCK)
+                    }
+                    passClosingFence(node)
                 }
-                is IndentedCodeBlock -> appendLiteral(node.literal, sb, offsets)
+                is IndentedCodeBlock -> appendLiteral(node.literal, sb, offsets, Source.CODE_BLOCK)
                 is HtmlBlock -> appendHtmlBlock(node, sb, offsets)
                 // M-161: a callout paints its title where its marker was, then its content. M-227 /
                 // M-251: the title is its own when it has one, and nothing else on the header line is
@@ -397,7 +405,7 @@ class SearchMarkdownUseCase(
                 }
                 // M-33: a tag opens with '<' and a formula with '$', so the tag is inside a formula
                 // exactly when its first character is, and then joins the formula's placeholder.
-                is HtmlInline -> if (mathMask.contains(locate(node.literal))) {
+                is HtmlInline -> if (formulaSource == null && mathMask.contains(locate(node.literal))) {
                     appendLiteral(node.literal, sb, offsets, skipMath = true)
                 } else {
                     appendAnchored(html.paint(node.literal, sb), node.literal, sb, offsets)
@@ -426,11 +434,10 @@ class SearchMarkdownUseCase(
         /**
          * A formula node of the reader's tree, with its [source]. It paints one picture, so it joins the
          * maths run as one U+FFFC, as the masked source of the same formula does in a tree without maths
-         * nodes; then the cursor goes past the formula's place in the content. When it is not found, the
-         * cursor stays and the next literal is placed from it.
+         * nodes; then the cursor goes past the formula's place in the content.
          */
         private fun appendFormula(node: Node, source: String, sb: StringBuilder, offsets: IntList) {
-            val range = locateFormula(node, source)
+            val range = locateFormula(source, isBlock = node is Block)
             if (!inMath) {
                 sb.append('\uFFFC')
                 offsets.add(range?.first ?: cursor)
@@ -440,23 +447,79 @@ class SearchMarkdownUseCase(
         }
 
         /**
-         * Where the formula [node] with this [source] stands: the first one from the cursor with no letter
-         * before it, only markup or a list number, or else the first that holds exactly [source], past a
-         * link's address. So the cursor never jumps over text to a later formula.
+         * Where the formula with this [source] stands: the first one from the cursor that holds exactly this
+         * text (S8-A209). Null when none does; then the cursor stays, and the next literal is placed from it.
          */
-        private fun locateFormula(node: Node, source: String): IntRange? {
-            var onlyMarkupBefore = true
+        private fun locateFormula(source: String, isBlock: Boolean): IntRange? {
             for (at in cursor..minOf(cursor + LOOKAHEAD, content.lastIndex)) {
-                val range = if (node is Block && content[at] == '$') {
-                    InlineMathDelimiters.fencedAt(content, at, source, inListItem = node.parent is ListItem)
+                val range = if (isBlock && content[at] == '$') {
+                    InlineMathDelimiters.fencedAt(content, at, source)
                 } else {
-                    InlineMathDelimiters.mathAt(content, at)
+                    InlineMathDelimiters.mathAt(content, at)?.takeIf { InlineMathDelimiters.holds(content, it, source) }
                 }
-                val isIt = range != null && (onlyMarkupBefore || InlineMathDelimiters.holds(content, range, source))
-                if (isIt) return range
-                if (content[at].isLetter()) onlyMarkupBefore = false
+                if (range != null) return range
             }
             return null
+        }
+
+        // S8-A209: the walk steps over what the reader does not paint. The next text is looked for from the
+        // cursor on, so left before an address, a picture or a diagram it would be found inside that.
+
+        private fun appendLink(link: Link, sb: StringBuilder, offsets: IntList) {
+            if (link.firstChild == null) passSign("[")
+            appendChildren(link, sb, offsets)
+            cursor = LinkMarkup.afterText(content, cursor, link.destination)
+        }
+
+        private fun passSign(sign: String): Boolean {
+            val start = SourceAlignment.verbatim(content, sign, cursor, LOOKAHEAD) ?: return false
+            cursor = start + sign.length
+            return true
+        }
+
+        /** Past a whole `![alt](address)`. The alt text is walked as any text is, into nothing. */
+        private fun passImage(image: Image) {
+            if (passSign("![")) {
+                val htmlAround = html
+                html = InlineHtmlPaint()
+                appendChildren(image, StringBuilder(), IntList())
+                cursor = LinkMarkup.afterText(content, cursor, image.destination)
+                html = htmlAround
+            }
+            inMath = false // or two formulas with only a picture between them would be one placeholder
+        }
+
+        /**
+         * Past the line that opens the fenced code [block], so its language is not taken for its first line. A
+         * fence with another language after it is not this block's: it closed the block before.
+         */
+        private fun passOpeningFence(block: FencedCodeBlock) {
+            if (block is CodeBlockPiece && !block.isFirst) return
+            val fence = block.fenceChar.toString().repeat(block.fenceLength)
+            fenceOpener = null
+            val limit = cursor + LOOKAHEAD
+            var from = cursor
+            while (from <= limit) {
+                val start = SourceAlignment.verbatim(content, fence, from, limit - from) ?: return
+                val next = minOf(lineEnd(content, start) + 1, content.length)
+                val info = content.substring(start + fence.length, next)
+                if (FenceLines.mayOpen(content, start) && isInfo(block, info)) {
+                    fenceOpener = start
+                    cursor = next
+                    return
+                }
+                from = next
+            }
+        }
+
+        /** Whether [info] is what stands after [block]'s opening signs. Frontmatter's `yaml` is not in the note. */
+        private fun isInfo(block: FencedCodeBlock, info: String): Boolean =
+            Escaping.unescapeString(info.trim()) == if (block.isFrontmatter()) "" else block.info.orEmpty()
+
+        /** Past the line that closes [block], whose opening one was passed. */
+        private fun passClosingFence(block: FencedCodeBlock) {
+            if (block is CodeBlockPiece && !block.isLast) return
+            fenceOpener?.let { FenceLines.closingEnd(content, it, cursor) }?.let { cursor = it }
         }
 
         /**
@@ -493,11 +556,12 @@ class SearchMarkdownUseCase(
                         header.summary + "\n" +
                             header.inlineBody
                     }
-                    appendAnchored(painted, node.literal, sb, offsets)
+                    appendAnchored(painted, node.literal, sb, offsets, Source.HTML_BLOCK)
                 }
                 // Nothing painted; only the cursor moves past the tag.
-                Details.isCloseBlock(node.literal) -> cursor = locate(node.literal) + node.literal.length
-                else -> appendLiteral(node.literal, sb, offsets)
+                Details.isCloseBlock(node.literal) ->
+                    cursor = placeLiteral(content, node.literal, cursor, Source.HTML_BLOCK).end
+                else -> appendLiteral(node.literal, sb, offsets, Source.HTML_BLOCK)
             }
         }
 
@@ -506,14 +570,20 @@ class SearchMarkdownUseCase(
          * anchored on [source]'s raw start, then move the cursor past [source]. The same anchoring
          * [appendFootnoteMarker] uses: painted characters that have no source position of their own.
          */
-        private fun appendAnchored(painted: String, source: String, sb: StringBuilder, offsets: IntList) {
-            val base = locate(source)
+        private fun appendAnchored(
+            painted: String,
+            source: String,
+            sb: StringBuilder,
+            offsets: IntList,
+            kind: Source = Source.VERBATIM,
+        ) {
+            val placed = placeLiteral(content, source, cursor, kind)
             inMath = false
             for (char in painted) {
                 sb.append(char)
-                offsets.add(base)
+                offsets.add(placed.start)
             }
-            cursor = base + source.length
+            cursor = placed.end
         }
 
         private fun locate(source: String, kind: Source = Source.VERBATIM): Int =
@@ -710,8 +780,14 @@ internal fun codeOpensInMath(content: String, mathMask: MathMask, codeStart: Int
 
 /** What the parser may have changed in a literal, so where to look for it in the source (M-401). */
 private enum class Source {
-    /** Copied unchanged: code blocks, HTML. */
+    /** Copied unchanged: inline HTML, markers. */
     VERBATIM,
+
+    /** A code block: the signs and spaces of its quote or list item are off its lines, and a line may be cut. */
+    CODE_BLOCK,
+
+    /** An HTML block: as code, with whole lines only. */
+    HTML_BLOCK,
 
     /** Prose [Text]: escapes and entities are decoded, and `:name:`s may paint as emoji. */
     TEXT,
@@ -723,8 +799,8 @@ private enum class Source {
     CODE_SPAN,
 }
 
-/** A literal's raw [start], and each char's raw offset when they are not simply consecutive from it. */
-private class Placed(val start: Int, val raws: IntArray?, val verbatim: Boolean)
+/** A literal's raw [start] and [end], and each char's raw offset when they are not simply consecutive. */
+private class Placed(val start: Int, val end: Int, val raws: IntArray?, val verbatim: Boolean)
 
 /**
  * Where [literal] starts in [content], searching forward from [cursor]. Bounded: a match is accepted
@@ -738,17 +814,23 @@ private class Placed(val start: Int, val raws: IntArray?, val verbatim: Boolean)
  * the first one from the cursor whose source produces it, so that is tried first.
  */
 private fun placeLiteral(content: String, literal: String, cursor: Int, kind: Source): Placed {
+    val isBlock = kind == Source.CODE_BLOCK || kind == Source.HTML_BLOCK
+    if (isBlock && !content.startsWith(literal, cursor)) {
+        // Line by line first: a `>` of the quote can look like the block's own.
+        SourceAlignment.alignLines(content, literal, cursor, LOOKAHEAD, mayBeCut = kind == Source.CODE_BLOCK)
+            ?.let { return Placed(it.first(), it.last(), it, verbatim = false) }
+    }
     val found = SourceAlignment.verbatim(content, literal, cursor, LOOKAHEAD)
     val window = if (found != null) found - cursor - 1 else LOOKAHEAD
     val aligned = when {
-        found == cursor || kind == Source.VERBATIM -> null
+        found == cursor || isBlock || kind == Source.VERBATIM -> null
         kind == Source.CODE_SPAN -> SourceAlignment.alignCodeSpan(content, literal, cursor, window)
         else -> SourceAlignment.align(content, literal, cursor, window)
     }
     return when {
-        aligned != null -> Placed(aligned.first(), aligned, verbatim = false)
-        found != null -> Placed(found, null, verbatim = true)
-        else -> Placed(cursor, null, verbatim = false)
+        aligned != null -> Placed(aligned.first(), aligned.last(), aligned, verbatim = false)
+        found != null -> Placed(found, found + literal.length, null, verbatim = true)
+        else -> Placed(cursor, cursor + literal.length, null, verbatim = false)
     }
 }
 

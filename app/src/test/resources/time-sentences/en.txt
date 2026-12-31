@@ -1,0 +1,40 @@
+added 1 min ago | a.md, new, added 1 minute ago
+added 2 min ago | a.md, new, added 2 minutes ago
+added 5 min ago | a.md, new, added 5 minutes ago
+added 21 min ago | a.md, new, added 21 minutes ago
+added 1 h ago | a.md, new, added 1 hour ago
+added 2 h ago | a.md, new, added 2 hours ago
+added 5 h ago | a.md, new, added 5 hours ago
+added 21 h ago | a.md, new, added 21 hours ago
+added 1 d ago | a.md, new, added 1 day ago
+added 2 d ago | a.md, new, added 2 days ago
+added 5 d ago | a.md, new, added 5 days ago
+added 21 d ago | a.md, new, added 21 days ago
+updated 1 min ago | a.md, updated, 1 minute ago
+updated 2 min ago | a.md, updated, 2 minutes ago
+updated 5 min ago | a.md, updated, 5 minutes ago
+updated 21 min ago | a.md, updated, 21 minutes ago
+updated 1 h ago | a.md, updated, 1 hour ago
+updated 2 h ago | a.md, updated, 2 hours ago
+updated 5 h ago | a.md, updated, 5 hours ago
+updated 21 h ago | a.md, updated, 21 hours ago
+updated 1 d ago | a.md, updated, 1 day ago
+updated 2 d ago | a.md, updated, 2 days ago
+updated 5 d ago | a.md, updated, 5 days ago
+updated 21 d ago | a.md, updated, 21 days ago
+
+Opened 5 min. ago | Work · opened 5 min. ago | Edited 5 min. ago | Work · edited 5 min. ago | Added 5 min. ago
+Opened 2 hr. ago | Work · opened 2 hr. ago | Edited 2 hr. ago | Work · edited 2 hr. ago | Added 2 hr. ago
+Opened yesterday | Work · opened yesterday | Edited yesterday | Work · edited yesterday | Added yesterday
+Opened 2 days ago | Work · opened 2 days ago | Edited 2 days ago | Work · edited 2 days ago | Added 2 days ago
+Opened 5 days ago | Work · opened 5 days ago | Edited 5 days ago | Work · edited 5 days ago | Added 5 days ago
+Opened December 3 | Work · opened December 3 | Edited December 3 | Work · edited December 3 | Added December 3
+
+PilcrowMD kept a copy of what you typed (2:05 PM). Restore puts it back in the editor. Your file stays as it is until you save.
+PilcrowMD kept a copy of what you typed (1:05 AM). Restore puts it back in the editor. Your file stays as it is until you save.
+PilcrowMD kept a copy of what you typed (11:05 AM). Restore puts it back in the editor. Your file stays as it is until you save.
+PilcrowMD kept a copy of what you typed (Dec 16, 2:05 PM). Restore puts it back in the editor. Your file stays as it is until you save.
+This file changed after these edits (2:05 PM) were made. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.
+This file changed after these edits (1:05 AM) were made. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.
+This file changed after these edits (11:05 AM) were made. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.
+This file changed after these edits (Dec 16, 2:05 PM) were made. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.

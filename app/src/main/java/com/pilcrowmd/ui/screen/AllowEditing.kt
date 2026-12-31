@@ -19,8 +19,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.pilcrowmd.R
+import com.pilcrowmd.ui.components.launchPicker
 import com.pilcrowmd.ui.theme.mdColors
 
 /**
@@ -65,6 +72,29 @@ private fun mediaStoreFolder(context: Context, uri: Uri): Uri? = try {
 } catch (_: Exception) {
     null
 }
+
+/**
+ * S8-A197 (#58): the folder the file [uri] was in, for a picker to start at; null when its ID does not say.
+ * The folder, not the file: at a file that is gone the picker opens somewhere else (measured, S8-A193). A
+ * Downloads path (`raw:/storage/emulated/0/Download/a.md`) is named as the external-storage provider does.
+ */
+internal fun folderToStartAt(uri: Uri): Uri? {
+    val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+    val path = when (uri.authority) {
+        EXTERNAL_STORAGE_AUTHORITY -> id
+        DOWNLOADS_AUTHORITY -> RAW_PATH.matchEntire(id)?.let { match ->
+            val (volume, path) = match.destructured
+            (if (volume.startsWith("emulated/")) "primary" else volume) + ":" + path
+        }
+        else -> null
+    }
+    val volume = path?.substringBefore(':', missingDelimiterValue = "")?.ifEmpty { null } ?: return null
+    val folder = path.substringAfter(':').substringBeforeLast('/', missingDelimiterValue = "")
+    return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "$volume:$folder")
+}
+
+private val RAW_PATH = Regex("raw:/storage/(emulated/\\d+|[^/]+)/(.+)")
+private const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
 
 /** The external-storage provider's document URI for a folder MediaStore names by [volume] and [relativePath]. */
 internal fun externalStorageFolder(volume: String, relativePath: String): Uri {
@@ -147,3 +177,25 @@ private fun TwoButtonDialog(
 @Composable
 internal fun rememberAllowEditingLauncher(onResult: (Uri?) -> Unit): ManagedActivityResultLauncher<Uri?, Uri?> =
     rememberLauncherForActivityResult(OpenDocumentAt(), onResult)
+
+/**
+ * S8-A197 (#58): the picker of Find again on a lost file. The result opens it for the row of the given
+ * file, in that file's folder; [onFound] gets that file and the one picked, and nothing on a cancel. The row
+ * is saved, so the answer still finds it after Android ended the app behind the picker.
+ */
+@Composable
+internal fun rememberFileFinder(onFound: (old: Uri, picked: Uri) -> Unit): (Uri) -> Unit {
+    var lost by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberAllowEditingLauncher { picked ->
+        val old = lost
+        lost = null
+        if (old != null && picked != null) onFound(Uri.parse(old), picked)
+    }
+    val context = LocalContext.current
+    return remember(picker) {
+        { uri ->
+            lost = uri.toString()
+            picker.launchPicker(context, folderToStartAt(uri))
+        }
+    }
+}

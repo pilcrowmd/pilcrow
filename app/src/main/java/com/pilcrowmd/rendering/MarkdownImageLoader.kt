@@ -17,13 +17,9 @@ import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.memory.MemoryCache
 import coil.request.Disposable
-import coil.request.ImageRequest
 import coil.request.Options
-import coil.size.Precision
-import coil.size.Scale
 import com.pilcrowmd.R
 import com.pilcrowmd.domain.markdown.ImageDestination
-import com.pilcrowmd.repository.ImageLookup
 import com.pilcrowmd.repository.RelativeImageResolver
 import com.pilcrowmd.ui.theme.PilcrowColorScheme
 import io.noties.markwon.image.AsyncDrawable
@@ -31,9 +27,6 @@ import io.noties.markwon.image.AsyncDrawableLoader
 import okhttp3.Call
 import okhttp3.Request
 import okio.Buffer
-import okio.buffer
-import okio.source
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.Base64
 
@@ -48,7 +41,8 @@ import java.util.Base64
  * tall; any failure — missing file, no grant, corrupt bytes, an unsupported format, out of memory —
  * ends as the placeholder, never as a crash (Safeguard 3).
  *
- * Called on the main thread only (Markwon's scheduler), so [requests] needs no lock.
+ * Called on the main thread only (Markwon's scheduler), so [requests] needs no lock. [sizes] is filled from
+ * other threads too, and has its own.
  */
 internal class MarkdownImageLoader(
     private val context: Context,
@@ -56,38 +50,31 @@ internal class MarkdownImageLoader(
     private val colorScheme: PilcrowColorScheme,
     private val scale: Float,
     private val imageBase: ImageBase = ImageBase(),
+    private val sizes: PictureSizes = PictureSizes(),
 ) : AsyncDrawableLoader() {
 
     private val requests = HashMap<AsyncDrawable, Disposable>()
 
     override fun load(drawable: AsyncDrawable) {
-        val data: Any = when (val destination = ImageDestination.classify(drawable.destination)) {
-            is ImageDestination.Content -> Uri.parse(destination.uri)
-            is ImageDestination.Embedded -> destination
-            is ImageDestination.Relative -> imageBase.noteUri?.let { RelativeImage(it, destination.path) }
-                ?: return drawable.setResult(placeholderFor(drawable))
-            else -> return drawable.setResult(placeholderFor(drawable))
-        }
-        val metrics = context.resources.displayMetrics
-        val request = ImageRequest.Builder(context)
-            .data(data)
-            .size(metrics.widthPixels, MAX_DECODE_HEIGHT_PX)
-            .scale(Scale.FIT)
-            .precision(Precision.INEXACT)
+        val key = PictureSizes.key(imageBase.noteUri, drawable.destination)
+        val data = pictureData(imageBase.noteUri, drawable.destination)
+            ?: return drawable.setResult(remembered(key, KnownPicture.Placeholder(tapToShow = false), drawable))
+        val request = pictureRequest(context, data)
             .target(
                 onSuccess = { result ->
                     requests.remove(drawable)
-                    drawable.setResult(sized(result, metrics.density))
+                    drawable.setResult(sized(result, key))
                 },
             )
             .listener(
                 onError = { _, error ->
                     requests.remove(drawable)
-                    drawable.setResult(placeholderFor(drawable, tapToShow = error.throwable is NeedsFolderAccess))
+                    val known = KnownPicture.Placeholder(tapToShow = error.throwable is NeedsFolderAccess)
+                    drawable.setResult(remembered(key, known, drawable))
                 },
             )
             .build()
-        // A memory-cache hit completes inside enqueue, and then there is nothing left to cancel.
+        // A request that ended inside enqueue has nothing left to cancel.
         imageLoader.enqueue(request).takeUnless { it.isDisposed }?.let { requests[drawable] = it }
     }
 
@@ -97,10 +84,27 @@ internal class MarkdownImageLoader(
 
     override fun placeholder(drawable: AsyncDrawable): Drawable? = null
 
-    private fun placeholderFor(drawable: AsyncDrawable, tapToShow: Boolean = false): Drawable {
+    /** S8-A200: gives [picture] the room it took the last time, until [load] has it again. */
+    fun hold(picture: ReaderPicture) {
+        when (val known = sizes[PictureSizes.key(imageBase.noteUri, picture.destination)]) {
+            is KnownPicture.Shown -> {
+                val density = context.resources.displayMetrics.density
+                picture.hold(blankDrawable(toDp(known.width, density), toDp(known.height, density)))
+            }
+            is KnownPicture.Placeholder -> picture.hold(placeholderFor(picture, known.tapToShow))
+            null -> Unit
+        }
+    }
+
+    private fun remembered(key: String, known: KnownPicture.Placeholder, drawable: AsyncDrawable): Drawable {
+        sizes[key] = known
+        return placeholderFor(drawable, known.tapToShow)
+    }
+
+    private fun placeholderFor(drawable: AsyncDrawable, tapToShow: Boolean): Drawable {
         val metrics = context.resources.displayMetrics
         val maxWidth = drawable.lastKnownCanvasWidth.takeIf { it > 0 } ?: metrics.widthPixels
-        val alt = (drawable as? AltTextAsyncDrawable)?.altText.orEmpty()
+        val alt = (drawable as? ReaderPicture)?.altText.orEmpty()
             .ifBlank { context.getString(R.string.render_image_label_no_alt) }
         val action = if (tapToShow) context.getString(R.string.render_image_tap_to_show) else null
         return ImagePlaceholderDrawable(alt, colorScheme, metrics, scale, maxWidth, action)
@@ -108,14 +112,19 @@ internal class MarkdownImageLoader(
 
     /**
      * An image's pixels are read as dp, the way a browser reads them as CSS pixels, so a small icon
-     * keeps its size on a dense screen. Markwon then narrows anything wider than the text column.
+     * keeps its size on a dense screen. Markwon then narrows anything wider than the text column. A size
+     * already known for [key] stays, to the pixel, so the picture takes exactly the room held for it.
      */
-    private fun sized(result: Drawable, density: Float): Drawable = result.apply {
+    private fun sized(result: Drawable, key: String): Drawable = result.apply {
+        val density = context.resources.displayMetrics.density
         val bitmap = (this as? BitmapDrawable)?.bitmap
-        val w = bitmap?.width ?: intrinsicWidth
-        val h = bitmap?.height ?: intrinsicHeight
-        setBounds(0, 0, (w * density).toInt().coerceAtLeast(1), (h * density).toInt().coerceAtLeast(1))
+        val decoded = KnownPicture.Shown(bitmap?.width ?: intrinsicWidth, bitmap?.height ?: intrinsicHeight)
+        val size = (sizes[key] as? KnownPicture.Shown)?.takeIf { it.isAbout(decoded) }
+            ?: decoded.also { sizes[key] = it }
+        setBounds(0, 0, toDp(size.width, density), toDp(size.height, density))
     }
+
+    private fun toDp(pixels: Int, density: Float) = (pixels * density).toInt().coerceAtLeast(1)
 
     internal companion object {
         /**
@@ -124,7 +133,11 @@ internal class MarkdownImageLoader(
          */
         const val MAX_DECODE_HEIGHT_PX = 4096
 
-        /** All decoded markdown images together, kept for re-binds and scrolling back. */
+        /**
+         * All decoded markdown images together, kept for re-binds and scrolling back (found again by
+         * [PictureVersions]' keys). One tall picture can take half of it; a picture that has left it keeps
+         * its height through [PictureSizes].
+         */
         const val MEMORY_CACHE_BYTES = 32 * 1024 * 1024
 
         /**
@@ -144,8 +157,8 @@ internal class MarkdownImageLoader(
                 .callFactory(callFactory)
                 .eventListener(eventListener)
                 .components {
+                    add(PictureVersions(relativeImages))
                     add(EmbeddedImageFetcher.Factory())
-                    if (relativeImages != null) add(RelativeImageFetcher.Factory(relativeImages))
                 }
                 .memoryCache { MemoryCache.Builder(context).maxSizeBytes(MEMORY_CACHE_BYTES).build() }
                 .diskCache(null as DiskCache?)
@@ -179,35 +192,4 @@ internal class EmbeddedImageFetcher(private val data: ImageDestination.Embedded,
 /** The note the reader is showing, which relative image paths are read against. Main thread only. */
 class ImageBase {
     var noteUri: Uri? = null
-}
-
-/** A relative image path, with the note it is relative to. */
-internal data class RelativeImage(val noteUri: Uri, val path: String)
-
-/** The picture is next to the note, and a folder grant would show it. */
-internal class NeedsFolderAccess : IOException("The note's folder has not been granted")
-
-/**
- * Resolves a relative path through the granted folder, then reads it, all on Coil's fetcher
- * dispatcher. Missing, outside the grant, or unreadable: an error, so the placeholder shows.
- */
-internal class RelativeImageFetcher(
-    private val data: RelativeImage,
-    private val options: Options,
-    private val resolver: RelativeImageResolver,
-) : Fetcher {
-    override suspend fun fetch(): FetchResult = when (val lookup = resolver.resolve(data.noteUri, data.path)) {
-        is ImageLookup.Found -> {
-            val stream = options.context.contentResolver.openInputStream(lookup.uri)
-                ?: throw FileNotFoundException("Could not open ${data.path}")
-            SourceResult(ImageSource(stream.source().buffer(), options.context), null, DataSource.DISK)
-        }
-        ImageLookup.NeedsFolder -> throw NeedsFolderAccess()
-        ImageLookup.Unavailable -> throw FileNotFoundException("No picture at ${data.path}")
-    }
-
-    class Factory(private val resolver: RelativeImageResolver) : Fetcher.Factory<RelativeImage> {
-        override fun create(data: RelativeImage, options: Options, imageLoader: ImageLoader): Fetcher =
-            RelativeImageFetcher(data, options, resolver)
-    }
 }

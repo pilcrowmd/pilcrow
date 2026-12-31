@@ -6,9 +6,11 @@ package com.pilcrowmd.rendering
 import android.content.Context
 import android.text.Selection
 import android.text.Spannable
+import android.text.Spanned
 import android.text.method.ArrowKeyMovementMethod
 import android.text.style.ClickableSpan
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -19,6 +21,10 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.pilcrowmd.R
+import com.pilcrowmd.rendering.selection.ReaderSelectionController
+import com.pilcrowmd.rendering.selection.ReaderSelectionSwitch
+import com.pilcrowmd.rendering.selection.offerCopyToScreenReaders
+import com.pilcrowmd.storage.ScrollAnchor
 
 /**
  * M-157: long-press selects text inside ONE reader block, with the platform's handles and copy menu.
@@ -36,14 +42,25 @@ import com.pilcrowmd.R
  * paragraph would be announced "double-tap to activate" although a tap on it does nothing (its links
  * are spans, which TalkBack lists on their own). The delegate drops that action from any block with
  * no click listener. A `<details>` header has one, is not selectable, and keeps its click.
+ *
+ * M-163: with [ReaderSelectionSwitch] on, the selection is the reader's own and runs across blocks
+ * ([ReaderSelectionController], on the list), so the block is NOT selectable in Android's sense: it keeps the
+ * taps, and offers TalkBack its copy actions.
  */
 fun TextView.enableBlockSelection() {
-    setTextIsSelectable(true)
-    movementMethod = ReaderMovementMethod
-    setOnLongClickListener(NearestWordOnEmptySpace)
     // A prose block already has FootnoteMarkerAccessibility, which applies the same rule; replacing it
     // here would silently take away every marker's TalkBack button (M-76).
     if (!ViewCompat.hasAccessibilityDelegate(this)) ViewCompat.setAccessibilityDelegate(this, NoClickWithoutListener)
+    if (ReaderSelectionSwitch.acrossBlocks) {
+        movementMethod = ReaderMovementMethod
+        isLongClickable = false // the hold belongs to the list, so TalkBack must not offer one here
+        pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_TEXT) // the mouse can select, as before
+        offerCopyToScreenReaders() // after the delegate above: it would put in one of its own
+    } else {
+        setTextIsSelectable(true)
+        movementMethod = ReaderMovementMethod
+        setOnLongClickListener(NearestWordOnEmptySpace)
+    }
 }
 
 /** Drops the click action a selectable block would announce, unless [host] really has a click. */
@@ -132,7 +149,7 @@ object ReaderMovementMethod : ArrowKeyMovementMethod() {
             widget.setTag(R.id.reader_down_point, null)
         }
         if (plainTap) {
-            val span = clickableSpanUnder(widget, buffer, event)
+            val span = widget.clickableSpanAt(event.x, event.y)
             if (span != null) {
                 span.onClick(widget)
                 return true
@@ -140,14 +157,14 @@ object ReaderMovementMethod : ArrowKeyMovementMethod() {
         }
         return super.onTouchEvent(widget, buffer, event)
     }
+}
 
-    private fun clickableSpanUnder(widget: TextView, buffer: Spannable, event: MotionEvent): ClickableSpan? {
-        val layout = widget.layout ?: return null
-        val x = event.x.toInt() - widget.totalPaddingLeft + widget.scrollX
-        val y = event.y.toInt() - widget.totalPaddingTop + widget.scrollY
-        val offset = layout.getOffsetForHorizontal(layout.getLineForVertical(y), x.toFloat())
-        return buffer.getSpans(offset, offset, ClickableSpan::class.java).firstOrNull()
-    }
+/** What a tap at ([x], [y]), in this view's own coordinates, opens. */
+internal fun TextView.clickableSpanAt(x: Float, y: Float): ClickableSpan? {
+    val layout = layout ?: return null
+    val line = layout.getLineForVertical(y.toInt() - totalPaddingTop + scrollY)
+    val offset = layout.getOffsetForHorizontal(line, (x.toInt() - totalPaddingLeft + scrollX).toFloat())
+    return (text as? Spanned)?.getSpans(offset, offset, ClickableSpan::class.java)?.firstOrNull()
 }
 
 /**
@@ -158,6 +175,7 @@ object ReaderMovementMethod : ArrowKeyMovementMethod() {
  * left mid-selection is a view carrying gesture state into the pinch's re-bind (see M-106).
  */
 internal fun endBlockSelection(root: View) {
+    (root.getTag(R.id.reader_selection) as? ReaderSelectionController)?.end()
     if (root is TextView) {
         root.cancelLongPress()
         if (root.hasSelection()) {
@@ -191,6 +209,24 @@ object SecondFingerEndsSelection : RecyclerView.SimpleOnItemTouchListener() {
  * or selection handle still brings its own line into view; that path is a rectangle request, not this.
  */
 class ReaderLayoutManager(context: Context) : LinearLayoutManager(context) {
+
+    /**
+     * S8-A219: the place last asked for, by whoever asked, until the list has laid out blocks from it. Until
+     * then the blocks on it, if it has any, do not say where the reader is (see `currentScrollAnchor`).
+     */
+    var asked: ScrollAnchor? = null
+        private set
+
+    override fun scrollToPositionWithOffset(position: Int, offset: Int) {
+        asked = ScrollAnchor(position, offset)
+        super.scrollToPositionWithOffset(position, offset)
+    }
+
+    override fun onLayoutCompleted(state: RecyclerView.State?) {
+        super.onLayoutCompleted(state)
+        if (childCount > 0) asked = null
+    }
+
     override fun onRequestChildFocus(
         parent: RecyclerView,
         state: RecyclerView.State,

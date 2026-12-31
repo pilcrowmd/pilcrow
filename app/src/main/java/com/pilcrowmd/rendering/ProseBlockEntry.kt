@@ -9,6 +9,7 @@ import android.text.SpannableStringBuilder
 import android.util.Log
 import android.util.TypedValue
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
@@ -52,7 +53,7 @@ class ProseBlockEntry(
     private val colorScheme: PilcrowColorScheme = DarkColorScheme,
     /** M-161: which `<details>` sections are open. Null (the PDF) draws every header open, untappable. */
     private val details: DetailsState? = null,
-    /** M-328: where a split paragraph's pieces meet. Null (the PDF keeps the paragraph whole) means no seams. */
+    /** M-328: where the pieces of a split block meet, and the quotes a lifted table shares with this one (S8-A208). */
     private val seams: ParagraphSeamState? = null,
 ) : MarkwonAdapter.Entry<Node, ProseBlockEntry.Holder>() {
 
@@ -156,6 +157,9 @@ class ProseBlockEntry(
             holder.textView.text = context.getString(R.string.render_content_failed)
             holder.textView.setTextColor(colorScheme.secondaryText.toArgb())
         }
+        // S8-A208: a line that holds only a marker, above the table that starts the item, has nothing to read out.
+        holder.textView.importantForAccessibility =
+            if (isMarkerOnly(holder.textView.text)) View.IMPORTANT_FOR_ACCESSIBILITY_NO else holder.accessibility
         // M-157: last, after the text and the tap target are in place. A header takes a tap instead.
         if (detailsHeader == null) holder.textView.enableBlockSelection()
     }
@@ -223,6 +227,9 @@ class ProseBlockEntry(
         val density = context.resources.displayMetrics.density
         holder.textView.background = null
         holder.textView.clearDetailsToggle()
+        // S8-A208: the quotes a table lifted out of them shares with this block.
+        val barsAbove = seams?.seams?.quotesAbove(node).orEmpty()
+        val barsBelow = seams?.seams?.quotesBelow(node).orEmpty()
         when {
             callout != null ->
                 CalloutStyle.applyBox(
@@ -231,8 +238,8 @@ class ProseBlockEntry(
                     holder.pageMargin,
                     top,
                     bottom,
-                    joinedAbove = continuesPrevious(callout),
-                    joinedBelow = seams?.seams?.continuesNext(callout) == true,
+                    joinedAbove = continuesPrevious(callout) || barsAbove.isNotEmpty(),
+                    joinedBelow = seams?.seams?.continuesNext(callout) == true || barsBelow.isNotEmpty(),
                 )
             detailsHeader != null -> {
                 val inner = (DETAILS_HEADER_INNER_DP * density).toInt()
@@ -248,15 +255,18 @@ class ProseBlockEntry(
         }
         // S8-A107: a quote's bar is a text span, drawn only inside the lines, so the padding at a seam would
         // cut it; draw the bar through that padding.
-        if (node is BlockQuote && (continuesPrevious(node) || seams?.seams?.continuesNext(node) == true)) {
-            holder.textView.background = QuoteSeamBar(
-                theme = markwon.configuration().theme(),
-                view = holder.textView,
-                start = holder.pageMargin,
-                top = if (continuesPrevious(node)) top else 0,
-                bottom = if (seams?.seams?.continuesNext(node) == true) bottom else 0,
-            )
-        }
+        val ownBar = if (node is BlockQuote) listOf(0) else emptyList()
+        val topBars = if (continuesPrevious(node)) ownBar else barsAbove
+        val bottomBars = if (seams?.seams?.continuesNext(node) == true) ownBar else barsBelow
+        if (topBars.isEmpty() && bottomBars.isEmpty()) return
+        val theme = markwon.configuration().theme()
+        val start = holder.textView.paddingStart
+        val topLefts = topBars.quoteBarsFrom(start, theme, inCallout = callout != null)
+        val bottomLefts = bottomBars.quoteBarsFrom(start, theme, inCallout = callout != null)
+        if (topLefts.isEmpty() && bottomLefts.isEmpty()) return
+        holder.textView.setBackgroundOver(
+            QuoteSeamBar(theme, holder.textView, top, topLefts, bottom, bottomLefts),
+        )
     }
 
     /** M-161: the summary row of a `<details>` section. A tap opens or closes the section. */
@@ -284,6 +294,9 @@ class ProseBlockEntry(
 
         /** M-76: each footnote marker in this block as its own "Footnote N, button" for TalkBack. */
         val footnoteAccessibility: FootnoteMarkerAccessibility = FootnoteMarkerAccessibility.install(textView)
+
+        /** What TalkBack is told of an ordinary block, for a recycled holder to go back to. */
+        internal val accessibility: Int = textView.importantForAccessibility
     }
 
     internal companion object {

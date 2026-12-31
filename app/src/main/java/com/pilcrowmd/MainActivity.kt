@@ -5,6 +5,7 @@ package com.pilcrowmd
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -16,6 +17,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pilcrowmd.BuildConfig
 import com.pilcrowmd.ui.screen.MainScreen
@@ -26,8 +28,8 @@ import com.pilcrowmd.viewmodel.NoteLinksViewModel
 import com.pilcrowmd.viewmodel.NotesFoldersViewModel
 import com.pilcrowmd.viewmodel.WelcomePromptsViewModel
 
-/** Bounded minimum the branded splash stays up so its lines→¶ morph plays. */
-private const val SPLASH_MIN_DISPLAY_MS = 900L
+/** How long the branded splash stays up so its lines→¶ morph plays, and the most it may ever stay. */
+private const val SPLASH_DISPLAY_MS = 900L
 
 /** Saved-state key: the Activity's current intent has already been handed to the app (M-139). */
 private const val KEY_INTENT_HANDLED = "com.pilcrowmd.INTENT_HANDLED"
@@ -68,18 +70,35 @@ class MainActivity : AppCompatActivity() {
         // no save-path contact.
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        // Hold the splash for a brief, BOUNDED minimum so the lines→¶ morph actually plays before it
-        // dismisses. On a fast device first-frame-ready is near-instant, so without this the animation
-        // was imperceptible ("too quick / unfinished"). This is a fixed *upper bound*, not an
-        // indefinite gate: the condition becomes false after SPLASH_MIN_DISPLAY_MS regardless of app
-        // state, so the splash can never hang.
-        val splashStart = SystemClock.uptimeMillis()
-        splashScreen.setKeepOnScreenCondition {
-            SystemClock.uptimeMillis() - splashStart < SPLASH_MIN_DISPLAY_MS
-        }
         // Whether this process was launched to open a specific file (vs a plain launcher start).
         // Gates the stranded-WAL-slot dialog: auto-pop only on a launcher start, never on a file open.
         val launchedToOpenFile = isFileOpenIntent(intent)
+        // Hold the splash so the lines→¶ morph actually plays before it dismisses. On a fast device
+        // first-frame-ready is near-instant, so without this the animation was imperceptible ("too
+        // quick / unfinished"). Whoever opens a note from another app wants the note, not the morph:
+        // there the splash goes as soon as MainScreen has something to show (S8-A206). SPLASH_DISPLAY_MS
+        // is an *upper bound* in both cases, regardless of app state, so the splash can never hang.
+        // A return after the system ended the app opens no file, so it keeps the whole time. A rotation
+        // has no splash: there the hold only leaves the screen black, so it ends with the content too.
+        val alreadyHandled = savedInstanceState?.getBoolean(KEY_INTENT_HANDLED) == true
+        val rotated = lastNonConfigurationInstance != null
+        val endsWithContent = launchedToOpenFile && (rotated || !alreadyHandled)
+        val splashStart = SystemClock.uptimeMillis()
+        var contentReady = false
+        var lightBars = false
+        splashScreen.setKeepOnScreenCondition {
+            !(endsWithContent && contentReady) && SystemClock.uptimeMillis() - splashStart < SPLASH_DISPLAY_MS
+        }
+        // Without this Android 12 and later play the logo for a minimum time of their own, then fade to the note.
+        if (endsWithContent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splash ->
+                splash.remove()
+                // The splash leaves the bars with white icons, which cannot be read on Light's pale bars.
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = lightBars
+                bars.isAppearanceLightNavigationBars = lightBars
+            }
+        }
         setContent {
             PilcrowApp(
                 context = this,
@@ -87,12 +106,14 @@ class MainActivity : AppCompatActivity() {
                 onIntentConsumed = ::consumeIntentFileUri,
                 sharedText = intentSharedText,
                 launchedToOpenFile = launchedToOpenFile,
+                onContentReady = { contentReady = true },
+                onBarsStyled = { light -> lightBars = light },
             )
         }
 
         // Handle intent-opened file (ACTION_VIEW from file manager, ACTION_SEND from share sheet),
         // unless a previous instance of this Activity already consumed it (M-139).
-        if (savedInstanceState?.getBoolean(KEY_INTENT_HANDLED) == true) {
+        if (alreadyHandled) {
             intentHandled = true
         } else {
             handleIntentFile(intent)
@@ -195,6 +216,7 @@ class MainActivity : AppCompatActivity() {
  * Wires up MainScreen with full state management and SAF integration.
  * Handles intent-opened files via PilcrowApp initialization.
  */
+@Suppress("LongParameterList") // what the Activity hands over, and what it hears back
 @Composable
 fun PilcrowApp(
     context: android.content.Context,
@@ -202,6 +224,8 @@ fun PilcrowApp(
     onIntentConsumed: () -> Unit,
     launchedToOpenFile: Boolean = false,
     sharedText: androidx.compose.runtime.State<String?> = androidx.compose.runtime.mutableStateOf(null),
+    onContentReady: () -> Unit = {},
+    onBarsStyled: (light: Boolean) -> Unit = {},
 ) {
     MaterialTheme {
         // Obtain the composition root (AppContainer) from the Application instance.
@@ -254,6 +278,8 @@ fun PilcrowApp(
             viewModel = viewModel,
             prompts = prompts,
             context = context,
+            onContentReady = onContentReady,
+            onBarsStyled = onBarsStyled,
             renderer = container.markwonRenderer,
             mermaidRenderer = container.mermaidRenderer,
             // M-93: the banner and folder picker for a note's pictures.

@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Description
@@ -25,7 +27,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -138,11 +142,31 @@ private fun PathBar(names: List<String>, actions: FilePanelActions) {
     }
 }
 
+/** Keyed by kind too: a provider could give a folder and a file one ID. */
+private val PanelFolderRow.key: String
+    get() = (if (this is PanelFolderRow.Folder) "f:" else "n:") + documentId
+
+/**
+ * S8-A212: when rows come or go, [list] keeps the row it shows first in its place. Right at the top that would
+ * put a new first row ([firstKey]) out of sight, so there it stays at the top. Runs before the new rows are laid
+ * out, so [list] still says where it was.
+ */
+@Composable
+private fun StayAtTop(list: LazyListState, firstKey: String) {
+    val shown = remember { arrayOf(firstKey) }
+    SideEffect {
+        val atTop = !list.canScrollBackward && !list.isScrollInProgress
+        if (shown[0] != firstKey && atTop) list.requestScrollToItem(0)
+        shown[0] = firstKey
+    }
+}
+
 @Composable
 private fun FolderRows(rows: List<PanelFolderRow>, state: FilePanelState, actions: FilePanelActions, clearance: Dp) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = clearance)) {
-        // Keyed by kind too: a provider could give a folder and a file one ID.
-        items(rows, key = { (if (it is PanelFolderRow.Folder) "f:" else "n:") + it.documentId }) { row ->
+    val list = rememberLazyListState()
+    StayAtTop(list, rows.first().key)
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = clearance)) {
+        items(rows, key = { it.key }) { row ->
             when (row) {
                 is PanelFolderRow.Folder -> PanelRow(
                     icon = Icons.Outlined.Folder,
@@ -176,11 +200,11 @@ private fun FolderRows(rows: List<PanelFolderRow>, state: FilePanelState, action
 private fun noteSecondLine(row: PanelFolderRow.Note, state: FilePanelState): String {
     val opened = state.lastOpenedOf(row.uri)
     return when {
-        opened != null -> stringResource(R.string.file_panel_recent_line, panelAgo(opened, state.nowMillis))
+        opened != null -> stringResource(R.string.file_panel_recent_line, panelWhen(opened, state.nowMillis))
         else -> row.lastModified?.let { editedLine(it, state.nowMillis) }.orEmpty()
     }
 }
 
 @Composable
 private fun editedLine(lastModified: Long, nowMillis: Long): String =
-    stringResource(R.string.file_panel_favorite_line, panelAgo(lastModified, nowMillis))
+    stringResource(R.string.file_panel_favorite_line, panelWhen(lastModified, nowMillis))

@@ -37,10 +37,11 @@ internal val MIN_DOCUMENT_PANE_WIDTH = 400.dp
 private fun fitsBesidePanel(widthDp: Int): Boolean = widthDp.dp >= PANEL_PANE_WIDTH + 1.dp + MIN_DOCUMENT_PANE_WIDTH
 
 /**
- * S8-A144 T10, T11: two panes only with the file panel on and on a tablet ([smallestWidthDp] at least
- * 600): always in landscape, and in portrait only while the reader's Files button has the panel
- * [panelShown], a document is open ([documentOpen]) and the document keeps its [MIN_DOCUMENT_PANE_WIDTH].
- * Without a document a tablet in portrait shows the panel alone, full screen, as a phone does.
+ * S8-A144 T10, T11, S8-A194: two panes only with the file panel on, on a tablet ([smallestWidthDp] at
+ * least 600) and in a window wide enough that the document keeps its [MIN_DOCUMENT_PANE_WIDTH] beside the
+ * panel (761 dp). Then beside an open document ([documentOpen]) while the reader's Files button has the
+ * panel [panelShown] (S8-A214: in landscape too), and with no document always in landscape. With one pane
+ * and no document the panel shows alone, full screen, as on a phone.
  */
 @Suppress("LongParameterList") // the window's three sizes, the flag and the two T11 inputs
 fun panelLayoutFor(
@@ -51,22 +52,25 @@ fun panelLayoutFor(
     panelShown: Boolean = false,
     documentOpen: Boolean = false,
 ): PanelLayout {
-    val tablet = enabled && smallestWidthDp >= TABLET_SMALLEST_WIDTH_DP
-    val shownBesideDocument = panelShown && documentOpen && fitsBesidePanel(widthDp)
-    return if (tablet && (widthDp > heightDp || shownBesideDocument)) PanelLayout.TWO_PANE else PanelLayout.ONE_PANE
+    val roomForTwo = enabled && smallestWidthDp >= TABLET_SMALLEST_WIDTH_DP && fitsBesidePanel(widthDp)
+    val besideNow = if (documentOpen) panelShown else isLandscape(widthDp, heightDp)
+    return if (roomForTwo && besideNow) PanelLayout.TWO_PANE else PanelLayout.ONE_PANE
 }
 
-/**
- * S8-A144 T11: whether the reader's toolbar has the Files button: the file panel on, a tablet, not in
- * landscape (where the panel always stands beside the document), and wide enough that the document keeps
- * its [MIN_DOCUMENT_PANE_WIDTH] beside the panel (761 dp). A narrower tablet behaves as a phone does.
- */
-fun panelToggleAvailableFor(enabled: Boolean, smallestWidthDp: Int, widthDp: Int, heightDp: Int): Boolean =
-    enabled && smallestWidthDp >= TABLET_SMALLEST_WIDTH_DP && widthDp <= heightDp && fitsBesidePanel(widthDp)
+/** S8-A214: a square window counts as upright. */
+internal fun isLandscape(widthDp: Int, heightDp: Int): Boolean = widthDp > heightDp
 
 /**
- * S8-A144 T11: whether the panel stands beside the document only because the button showed it, so Back
- * may hide it again. In landscape it is always there and Back leaves it.
+ * S8-A144 T11, S8-A214: whether the reader's toolbar has the Files button: the file panel on, a tablet, and
+ * wide enough that the document keeps its [MIN_DOCUMENT_PANE_WIDTH] beside the panel (761 dp), upright or
+ * in landscape. A narrower tablet behaves as a phone does.
+ */
+fun panelToggleAvailableFor(enabled: Boolean, smallestWidthDp: Int, widthDp: Int): Boolean =
+    enabled && smallestWidthDp >= TABLET_SMALLEST_WIDTH_DP && fitsBesidePanel(widthDp)
+
+/**
+ * S8-A144 T11: whether Back hides the panel beside the document: upright, where the button brought it up
+ * for this document. In landscape it is the user's lasting choice (S8-A214) and Back leaves it.
  */
 @Suppress("LongParameterList") // the window's three sizes, the flag and the two inputs of the layout
 fun panelHideableFor(
@@ -76,10 +80,13 @@ fun panelHideableFor(
     heightDp: Int,
     panelShown: Boolean,
     documentOpen: Boolean,
-): Boolean = panelToggleAvailableFor(enabled, smallestWidthDp, widthDp, heightDp) && panelShown && documentOpen
+): Boolean = panelToggleAvailableFor(enabled, smallestWidthDp, widthDp) &&
+    !isLandscape(widthDp, heightDp) &&
+    panelShown &&
+    documentOpen
 
 /**
- * S8-A144 T11: the Files button's state after the document went from [wasOpen] to [isOpen]: it ends only
+ * S8-A144 T11: the Files button's upright state after the document went from [wasOpen] to [isOpen]: it ends only
  * when an open document closes, so the next file opened from the full-screen panel starts with the panel
  * hidden. A file opened from the shown panel replaces the document (never closes it), and a cold restore
  * that has no document yet (open, then closed, never seen) is not a close: the saved state stands.
@@ -119,12 +126,12 @@ internal fun currentPanelLayout(
 }
 
 /**
- * S8-A144 T11: whether the reader's Files button has the panel shown, kept across the Activity being
- * recreated (a rotation or a process restart). Off at first; [panelShownAfter] resets it when an open
- * document closes.
+ * S8-A144 T11: whether the reader's Files button has the panel shown in an upright window, kept across the
+ * Activity being recreated (a rotation or a process restart). Off at first; [panelShownAfter] resets it
+ * when an open document closes. Landscape has a stored choice of its own (S8-A214).
  */
 @Composable
-fun rememberPanelShown(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+fun rememberUprightPanelShown(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
 
 /**
  * S8-A144 T10: the screen's panes. In [PanelLayout.TWO_PANE] the [panel] stands at the left at 360 dp,

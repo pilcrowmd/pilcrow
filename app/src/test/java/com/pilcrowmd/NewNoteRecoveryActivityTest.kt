@@ -20,11 +20,12 @@ import com.pilcrowmd.repository.NewNoteDraft
 import com.pilcrowmd.repository.StrandedSlot
 import com.pilcrowmd.storage.LocalStorageManager
 import com.pilcrowmd.storage.StorageManager
+import com.pilcrowmd.testing.MainActivityRule
+import com.pilcrowmd.testing.cancelAndWait
 import com.pilcrowmd.viewmodel.MarkdownViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,7 +36,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
@@ -44,15 +44,16 @@ import java.time.Duration
 
 /**
  * S8-A178: the real Activity asks about a note an earlier run left; a rotation keeps the question, and a
- * file another app hands over opens first. No Compose rule here, and the Activity is not closed at the end:
- * either one leaves Compose busy for the tests that run after it in the same process. The dialog's buttons
- * are pressed in `NewNoteQuestionTest`.
+ * file another app hands over opens first. The dialog's buttons are pressed in `NewNoteQuestionTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 class NewNoteRecoveryActivityTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val mainActivity = MainActivityRule()
 
     private val theirs = Uri.parse("content://a178/theirs.md")
     private val note = NewNoteDraft.newAddress()
@@ -91,10 +92,10 @@ class NewNoteRecoveryActivityTest {
         }
     }
 
-    private fun launch(intent: Intent) = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
+    private fun launch(intent: Intent) = mainActivity.build(intent).setup()
 
     @After
-    fun tearDown() = storageScope.cancel()
+    fun tearDown() = storageScope.cancelAndWait()
 
     private fun ActivityController<MainActivity>.viewModel(): MarkdownViewModel {
         val container = ApplicationProvider.getApplicationContext<PilcrowApplication>().container

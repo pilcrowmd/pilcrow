@@ -266,8 +266,9 @@ class FencedCodeBlockEntry(
     /**
      * M-70: show a ```mermaid block as its diagram, drawn on the device by [mermaid]'s renderer.
      *
-     * The panel shows empty (the image's minHeight) until the render answers. A picture is shown in
-     * place of the code; no picture (bad syntax, no engine, timeout) shows the [showSource] fallback.
+     * Until the render answers, the panel shows empty: as tall as the picture will be if the diagram was
+     * drawn before (S8-A201), else the image's minHeight. A picture is shown in place of the code; no picture
+     * (bad syntax, no engine, timeout) shows the [showSource] fallback, at once if that was the answer before.
      * The answer lands only if this holder still shows this diagram: the router's reset cancels the
      * job on every rebind, and the key check below refuses whatever outlives that. Preview-only: the
      * export path never calls this.
@@ -277,10 +278,11 @@ class FencedCodeBlockEntry(
         val source = node.literal ?: ""
         // Past Mermaid's own limit it cannot be drawn: no key is hashed over it and no page is loaded.
         if (source.length > CodeBlockSplitter.MERMAID_MAX_CHARS) return showSource(markwon, holder, node)
-        showDiagramPanel(holder)
-        holder.mermaidImage.setImageDrawable(null)
         val style = MermaidStyle.from(colorScheme)
         val width = mermaidWidthPx()
+        val known = mermaid.renderer.known(source, width, style)
+        if (known is KnownPicture.Placeholder) showSource(markwon, holder, node) else showDiagramPanel(holder)
+        holder.mermaidImage.setImageDrawable((known as? KnownPicture.Shown)?.let { roomFor(it) })
         val key = MermaidKey(source, width, style)
         holder.mermaidKey = key
         // UNDISPATCHED: a renderer that already has the answer lands it in this bind, with no empty frame.
@@ -288,7 +290,11 @@ class FencedCodeBlockEntry(
             val bitmap = mermaid.renderer.render(source, width, style)
             // The holder may show another block by now (M-222's stale-result class).
             if (holder.mermaidKey != key) return@launch
-            if (bitmap == null) return@launch showSource(markwon, holder, node)
+            if (bitmap == null) {
+                if (known !is KnownPicture.Placeholder) showSource(markwon, holder, node)
+                return@launch
+            }
+            showDiagramPanel(holder)
             holder.mermaidImage.setImageBitmap(bitmap)
             mermaid.onOpen?.let { holder.openOnTap(MermaidDiagramRequest(source, width), it) }
         }
@@ -490,7 +496,7 @@ private fun TextView.setCodeBreakStrategy(wrapLines: Boolean) {
  * not caught here.
  */
 @Suppress("TooGenericExceptionCaught") // the framework wraps the one failure caught in a RuntimeException
-private fun ClipboardManager.copyPlainText(label: String, text: CharSequence): Boolean = try {
+internal fun ClipboardManager.copyPlainText(label: String, text: CharSequence): Boolean = try {
     setPrimaryClip(ClipData.newPlainText(label, text))
     true
 } catch (e: RuntimeException) {
@@ -500,6 +506,10 @@ private fun ClipboardManager.copyPlainText(label: String, text: CharSequence): B
     Log.w("FencedCodeBlockEntry", "Copy refused: ${text.length} chars is too large for the clipboard", e)
     false
 }
+
+/** Nothing to see, but as large as [picture], so the image view takes the height it will have with it. */
+private fun roomFor(picture: KnownPicture.Shown): Drawable =
+    GradientDrawable().apply { setSize(picture.width, picture.height) }
 
 /** [runs] painted on [view], which shows Markwon's render of [code]. */
 private fun paintCode(view: TextView, code: String, runs: List<CodeRun>, colorScheme: PilcrowColorScheme) {

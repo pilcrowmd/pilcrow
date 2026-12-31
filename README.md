@@ -42,17 +42,21 @@ that looks designed rather than dumped.
   its dominant style), and a renderer that degrades gracefully instead of crashing on syntax it
   doesn't support.
 - **Private.** Files are read through Android's Storage Access Framework and stay on your device.
+  A note that another app lends PilcrowMD only once is kept as a private copy on the device (up to
+  1 MB), so Recent can open it again. You can turn this off in Settings. If your phone's own backup
+  is on, Android can include the app's settings and its lists of recent files, favorites and folders
+  in it, but not these copies or unsaved text.
   No accounts, no ads, no analytics, no telemetry, no crash reporting, and no internet permission:
   the app cannot connect to the internet. Free software under the GPL.
 
 ## Tablets
 
-PilcrowMD 1.1.7 makes room for a tablet screen:
+PilcrowMD makes room for a tablet screen:
 
 - **Files beside the note.** In landscape, the file panel stays next to the open note, so you can
   pick the next file without closing the one you are reading.
-- **Files button in portrait.** In portrait, the note uses the full width, and a toolbar button
-  shows the file panel.
+- **Files button.** In portrait, the note uses the full width, and a toolbar button shows the file
+  panel. In landscape, the same button hides the panel and shows it again.
 - **Reading width.** Settings > Reading width offers Narrow, Medium and Wide (Medium is the
   default). The text column keeps its width when you change Reading text size, so a smaller size
   fits more words on a line. Phones are unchanged.
@@ -102,7 +106,8 @@ PilcrowMD 1.1.7 makes room for a tablet screen:
 - **Export to PDF** – paginated and print-styled, on white pages. A long list, table or code block
   continues on the next page instead of leaving most of a page blank after a heading.
 - **Three themes** – a default dark theme, a true-black AMOLED theme and a warm-cream light theme.
-- **Per-file memory** – reopens your last file at the position you left it; keeps a recents list.
+- **Per-file memory** – reopens your last file at the position you left it; keeps a recents list,
+  with a private copy of notes that other apps lent only once (can be turned off).
 - **Crash recovery** – while you type, a private copy of your edits is kept on the phone; if the app
   is closed or crashes before you save, it offers to put your text back the next time you open the
   file.

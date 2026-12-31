@@ -39,6 +39,8 @@
     <string name="main_banner_not_utf8">This file isn\'t UTF-8, so saving would change it.\nTap to Save a copy…</string>
     <!-- Banner under the toolbar for a file opened from another app with no write permission. Two lines (\n); the second is a tappable call to action. -->
     <string name="main_banner_transient">Read-only: opened from another app.\nTap to allow editing or save a copy…</string>
+    <!-- Over a copy the app kept of a note another app had lent. %1$s is a date: "Dec 28" -->
+    <string name="main_banner_saved_copy">Saved copy, %1$s. The original may be newer.</string>
 
     <!-- Banner under the toolbar: the open file changed on another device just after it was opened, and there are no unsaved edits. One line (S8-A52); the whole banner is tappable. -->
     <string name="main_banner_changed">This file was just changed outside PilcrowMD. Tap to reload.</string>
@@ -135,10 +137,10 @@
 
     <!-- Title of the dialog offering text the app kept from before it was ended. %1$s is the file name, e.g. "notes.md". -->
     <string name="main_draft_title">Unsaved changes in %1$s</string>
-    <!-- Body of that dialog. %1$s is the time the text was kept, e.g. "14:32". Then what Restore does, and that the file itself is untouched. -->
-    <string name="main_draft_text">PilcrowMD kept a copy of what you typed at %1$s. Restore puts it back in the editor. Your file stays as it is until you save.</string>
-    <!-- Body of that dialog when the file was changed after the kept text was typed (for example by another app). %1$s is the time the text was kept, e.g. "14:32". -->
-    <string name="main_draft_text_file_changed">This file changed after these edits were made at %1$s. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.</string>
+    <!-- Body of that dialog. %1$s is when the text was kept: "14:32", or "Dec 5, 14:32" if that was not today. Keep it in brackets: no preposition fits both a time and a date. Then what Restore does, and that the file itself is untouched. -->
+    <string name="main_draft_text">PilcrowMD kept a copy of what you typed (%1$s). Restore puts it back in the editor. Your file stays as it is until you save.</string>
+    <!-- Body of that dialog when the file was changed after the kept text was typed (for example by another app). %1$s as in main_draft_text, in brackets too. -->
+    <string name="main_draft_text_file_changed">This file changed after these edits (%1$s) were made. Restore puts the kept text in the editor; your file stays as it is until you save. Or save the kept text as a copy.</string>
     <!-- Button on that dialog: put the kept text back in the editor. -->
     <string name="main_draft_restore">Restore</string>
 
@@ -271,6 +273,8 @@
     <!-- File panel, My folders tab with nothing in it yet. A statement. -->
     <string name="file_panel_empty_folders">Add the folders you use most. They stay one tap away.</string>
     <!-- S8-A142 T4: the Recent tab's rows, menus and sheets. -->
+    <!-- A date as it stands after "Opened", "Edited" or "Added" in a file panel row, with the preposition or article the language needs. %1$s is the date, worded by Android (for example "December 3"). -->
+    <string name="file_panel_on_date">%1$s</string>
     <!-- File panel row, second line. %1$s is the folder the file is in, %2$s how long ago it was opened, already worded by Android (for example "2 hr. ago"). Keep the middle dot. -->
     <string name="file_panel_recent_line_folder">%1$s · opened %2$s</string>
     <!-- File panel row, second line, when the folder is not known. %1$s is how long ago the file was opened, already worded by Android (for example "2 hr. ago"). -->
@@ -281,8 +285,12 @@
     <string name="file_panel_add_favorite">Add to Favorites</string>
     <!-- Title of the sheet that asks before a file leaves the Recent list. %1$s is the file name. A question. -->
     <string name="file_panel_remove_recent_title">Remove %1$s from Recent?</string>
-    <!-- Body of every remove sheet in the file panel: removing only takes the file off the list. -->
+    <!-- Body of the remove sheet for a file in the file panel: removing only takes the file off the list. -->
     <string name="file_panel_remove_note">This only removes it from the list. The file stays on your device.</string>
+    <!-- S8-A217: the same body for a row in Recent with a saved copy (recent_saved_copy): the copy goes with the row. Two sentences. -->
+    <string name="file_panel_remove_copy_note">This removes it from the list and deletes the saved copy. The original is not touched.</string>
+    <!-- S8-A217: the same body for a row whose file is gone or out of reach, so nobody can say that it stays on the device. -->
+    <string name="file_panel_remove_lost_note">This only removes it from the list. No file is deleted.</string>
     <!-- Button that closes a file panel sheet without doing anything. -->
     <string name="file_panel_cancel">Cancel</string>
     <!-- S8-A142 T5: second line of a file panel row whose file is no longer where it was (deleted, moved or renamed). Not the lost-permission case, which says "needs reopening". -->
@@ -594,7 +602,7 @@
     <string name="settings_credit_prism4j">Prism4j — syntax highlighting (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor — code editor (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath — math rendering (GPL w/ classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (based on Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <!-- Settings > About > Built with: the bullet in front of each line. %1$s is the credit line. -->
     <string name="settings_credit_bullet" translatable="false">• %1$s</string>
     <!-- SettingsScreen: row inside the About card that opens the licenses screen (noun phrase). -->
@@ -638,6 +646,12 @@
     <string name="render_code_copied">Copied</string>
     <!-- Toast shown when Copy on a code block fails because the block is too large for the system clipboard (several MB). Short. -->
     <string name="render_code_too_large_to_copy">Too large to copy</string>
+    <!-- Item in the floating menu over selected text, after Copy and Select all: sends the text to another app. Verb. -->
+    <string name="selection_share">Share</string>
+    <!-- Screen-reader action on a paragraph: copies that one paragraph. -->
+    <string name="selection_copy_paragraph">Copy paragraph</string>
+    <!-- Screen-reader action on a paragraph: copies the text of the whole open note. -->
+    <string name="selection_copy_note">Copy whole note</string>
     <!-- Shown in place of a code block whose text could not be drawn (graceful degradation). The brackets are part of the text. -->
     <string name="render_code_block_failed">[code block could not be rendered]</string>
     <!-- Shown in place of a LaTeX block that could not be drawn. The brackets are part of the text. -->
@@ -715,7 +729,7 @@
         <item quantity="one">%d d</item>
         <item quantity="other">%d d</item>
     </plurals>
-    <!-- TalkBack (M8): the same times in full words. -->
+    <!-- TalkBack (M8): the same times in full words. Used only inside "added %s ago" and "updated, %s ago" below, so give them the case those need (German "vor 2 Tagen", Ukrainian "1 хвилину тому"). -->
     <plurals name="files_minutes_long">
         <item quantity="one">%d minute</item>
         <item quantity="other">%d minutes</item>
@@ -754,6 +768,17 @@
     <string name="settings_confirm_exit">Confirm before exit</string>
     <!-- S8-A120: one-line explanation under the Confirm before exit switch (sentence). -->
     <string name="settings_confirm_exit_summary">On the start screen, press Back twice to leave the app</string>
+    <!-- S8-A211: a switch in Settings, on by default: the app keeps its own copy of a note another app shared, because such a file can often be read only once. -->
+    <string name="settings_keep_copies">Keep copies of notes from other apps</string>
+    <!-- Under the switch settings_keep_copies. "Recent" is the tab file_panel_tab_recent. -->
+    <string name="settings_keep_copies_summary">So they open again from Recent. Copies stay on this device and are not in the phone\'s backup.</string>
+    <!-- Asked when settings_keep_copies is switched off and there are copies. The buttons are settings_delete_copies_confirm and Cancel. -->
+    <string name="settings_delete_copies_title">Delete saved copies?</string>
+    <string name="settings_delete_copies_confirm">Delete</string>
+    <!-- S8-A211: a sheet after a tap on a grey row in Recent, under the file's name: why it does not open. One sentence. The buttons are Remove from Recent and Find again. -->
+    <string name="recent_lost_note">PilcrowMD no longer has access to this file, often because another app shared it only once.</string>
+    <!-- Spoken by TalkBack on a row in Recent that opens the app's own saved copy of a note, not the file itself. -->
+    <string name="recent_saved_copy">Saved copy</string>
     <!-- S8-A177, issue #51: the Statistics item in the document's three-dot menu, and the title of its dialog. Noun. -->
     <string name="statistics_title">Statistics</string>
     <!-- Statistics dialog: row names, each followed by a number. Nouns, plural, as column labels. -->

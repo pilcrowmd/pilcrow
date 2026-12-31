@@ -94,6 +94,12 @@ interface StorageManager {
     /** Remove a single recent entry. */
     suspend fun removeRecent(uri: Uri)
 
+    /**
+     * S8-A197 (#58): what is kept per file goes with each moved file, in one write: its Recent row (same
+     * place, same time), its reading position, its own render mode and the pointer to the last file.
+     */
+    suspend fun moveFiles(moves: List<FileMove>)
+
     /** Clear the entire recents list. */
     suspend fun clearRecents()
 
@@ -200,6 +206,15 @@ interface StorageManager {
     /** Persist the "Start tab" setting. */
     suspend fun setStartTab(tab: StartTab)
 
+    /**
+     * Flow of whether a tablet held sideways shows the file panel beside the open note: the Files button's
+     * last choice there. Default: true (S8-A214).
+     */
+    val landscapePanelShown: Flow<Boolean>
+
+    /** Persist the Files button's choice for a tablet held sideways. */
+    suspend fun setLandscapePanelShown(shown: Boolean)
+
     /** Flow of the tablet reader's "Reading width" setting. Default: Medium (S8-A159). */
     val readingWidth: Flow<ReadingWidth>
 
@@ -240,6 +255,15 @@ interface StorageManager {
 
     /** Persist the night theme; only Dark or AMOLED. */
     suspend fun setNightTheme(mode: ThemeMode)
+
+    /**
+     * S8-A210: whether the app keeps a copy of a note another app lent once, so it opens again from Recent.
+     * Default: true.
+     */
+    val keepCopies: Flow<Boolean>
+
+    /** Persist the setting. Off: no copy is saved from then on; `SavedCopies.setKept` also deletes them (S8-A211). */
+    suspend fun setKeepCopies(enabled: Boolean)
 
     /** S8-A120 (#20): at the root, Back must be pressed twice to exit. Default: true (no change). */
     val confirmExit: Flow<Boolean>

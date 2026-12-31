@@ -1,0 +1,40 @@
+añadida hace 1 min | a.md, nueva, añadida hace 1 minuto
+añadida hace 2 min | a.md, nueva, añadida hace 2 minutos
+añadida hace 5 min | a.md, nueva, añadida hace 5 minutos
+añadida hace 21 min | a.md, nueva, añadida hace 21 minutos
+añadida hace 1 h | a.md, nueva, añadida hace 1 hora
+añadida hace 2 h | a.md, nueva, añadida hace 2 horas
+añadida hace 5 h | a.md, nueva, añadida hace 5 horas
+añadida hace 21 h | a.md, nueva, añadida hace 21 horas
+añadida hace 1 d | a.md, nueva, añadida hace 1 día
+añadida hace 2 d | a.md, nueva, añadida hace 2 días
+añadida hace 5 d | a.md, nueva, añadida hace 5 días
+añadida hace 21 d | a.md, nueva, añadida hace 21 días
+actualizada hace 1 min | a.md, actualizada, hace 1 minuto
+actualizada hace 2 min | a.md, actualizada, hace 2 minutos
+actualizada hace 5 min | a.md, actualizada, hace 5 minutos
+actualizada hace 21 min | a.md, actualizada, hace 21 minutos
+actualizada hace 1 h | a.md, actualizada, hace 1 hora
+actualizada hace 2 h | a.md, actualizada, hace 2 horas
+actualizada hace 5 h | a.md, actualizada, hace 5 horas
+actualizada hace 21 h | a.md, actualizada, hace 21 horas
+actualizada hace 1 d | a.md, actualizada, hace 1 día
+actualizada hace 2 d | a.md, actualizada, hace 2 días
+actualizada hace 5 d | a.md, actualizada, hace 5 días
+actualizada hace 21 d | a.md, actualizada, hace 21 días
+
+Abierto hace 5 min | Work · abierto hace 5 min | Editado hace 5 min | Work · editado hace 5 min | Añadido hace 5 min
+Abierto hace 2 h | Work · abierto hace 2 h | Editado hace 2 h | Work · editado hace 2 h | Añadido hace 2 h
+Abierto ayer | Work · abierto ayer | Editado ayer | Work · editado ayer | Añadido ayer
+Abierto anteayer | Work · abierto anteayer | Editado anteayer | Work · editado anteayer | Añadido anteayer
+Abierto hace 5 d | Work · abierto hace 5 d | Editado hace 5 d | Work · editado hace 5 d | Añadido hace 5 d
+Abierto el 3 de diciembre | Work · abierto el 3 de diciembre | Editado el 3 de diciembre | Work · editado el 3 de diciembre | Añadido el 3 de diciembre
+
+PilcrowMD conservó una copia de lo que escribiste (14:05). Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.
+PilcrowMD conservó una copia de lo que escribiste (1:05). Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.
+PilcrowMD conservó una copia de lo que escribiste (11:05). Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.
+PilcrowMD conservó una copia de lo que escribiste (16 dic, 14:05). Restaurar la devuelve al editor. Tu archivo no cambia hasta que guardes.
+Este archivo cambió después de hacer estos cambios (14:05). Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.
+Este archivo cambió después de hacer estos cambios (1:05). Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.
+Este archivo cambió después de hacer estos cambios (11:05). Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.
+Este archivo cambió después de hacer estos cambios (16 dic, 14:05). Restaurar pone el texto conservado en el editor; tu archivo no cambia hasta que guardes. También puedes guardar el texto conservado como copia.

@@ -53,7 +53,7 @@ import com.pilcrowmd.ui.theme.mdColors
  * the same as ⋮). The ⋮ is a real button labelled with the file's name for TalkBack; long-press is a
  * shortcut for it, never the only way in. The row owns its ⋮ menu, anchored at the ⋮ button and
  * drawn in the token colours; the menu closes before an item's action runs. [onClick] null: the row
- * cannot be opened (a lost grant), so a tap opens the menu instead. S8-A168: while a file is loading,
+ * cannot be opened (a lost folder), so a tap opens the menu instead. S8-A168: while a file is loading,
  * every file row (Recent, Favorites, a note in a folder) passes an [onClick] that does nothing, so a
  * tap then opens no menu and no Remove sheet. S8-A143
  * T8: [menu] null: the row has no ⋮ and no long-press (a subfolder); [marked]: one accent dot after

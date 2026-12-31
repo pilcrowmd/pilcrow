@@ -17,6 +17,7 @@
     <string name="main_toast_export_failed">Не вдалося експортувати</string>
     <string name="main_banner_not_utf8">Цей файл не в UTF-8, тож збереження змінить його.\nТоркніться, щоб зберегти копію…</string>
     <string name="main_banner_transient">Лише для читання: відкрито з іншого застосунку.\nТоркніться, щоб дозволити редагування або зберегти копію…</string>
+    <string name="main_banner_saved_copy">Збережена копія (%1$s). Оригінал може бути новішим.</string>
     <string name="main_banner_changed">Цей файл щойно змінено поза PilcrowMD. Торкніться, щоб перезавантажити.</string>
     <string name="main_banner_changed_edits">Цей файл щойно змінено поза PilcrowMD.</string>
     <string name="main_action_reload">Перезавантажити</string>
@@ -64,8 +65,8 @@
     <string name="main_view_as_markdown">Переглянути як Markdown</string>
     <string name="main_view_as_plain_text">Переглянути як звичайний текст</string>
     <string name="main_draft_title">Незбережені зміни в %1$s</string>
-    <string name="main_draft_text">PilcrowMD зберіг копію того, що ви ввели о %1$s. «Відновити» поверне її в редактор. Ваш файл залишиться без змін, доки ви не збережете.</string>
-    <string name="main_draft_text_file_changed">Цей файл змінився після внесення цих змін о %1$s. «Відновити» поверне збережений текст у редактор; ваш файл залишиться без змін, доки ви не збережете. Або збережіть цей текст як копію.</string>
+    <string name="main_draft_text">PilcrowMD зберіг копію того, що ви ввели (%1$s). «Відновити» поверне її в редактор. Ваш файл залишиться без змін, доки ви не збережете.</string>
+    <string name="main_draft_text_file_changed">Цей файл змінився після внесення цих змін (%1$s). «Відновити» поверне збережений текст у редактор; ваш файл залишиться без змін, доки ви не збережете. Або збережіть цей текст як копію.</string>
     <string name="main_draft_restore">Відновити</string>
     <string name="main_recover_title">Відновлення незбережених файлів</string>
     <string name="main_recover_text">Ці збереження не вдалося записати в початкове розташування. Збережіть копію кожного, щоб не втратити його, або відхиліть.</string>
@@ -227,7 +228,7 @@
     <string name="settings_credit_prism4j">Prism4j: підсвічування синтаксису (Apache-2.0)</string>
     <string name="settings_credit_sora">Sora Editor: редактор коду (LGPL-2.1)</string>
     <string name="settings_credit_jlatexmath">JLatexMath: відображення формул (GPL w/ classpath)</string>
-    <string name="settings_credit_fonts">Source Serif 4, Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
+    <string name="settings_credit_fonts">Pilcrow Serif (на основі Source Serif 4), Merriweather, Atkinson Hyperlegible, Roboto, JetBrains Mono, IBM Plex Mono (OFL)</string>
     <string name="settings_open_source_licenses">Ліцензії відкритого коду</string>
     <string name="licenses_title">Ліцензії відкритого коду</string>
     <string name="licenses_pane_title">Ліцензії відкритого коду</string>
@@ -246,6 +247,9 @@
     <string name="render_code_copy">Копіювати</string>
     <string name="render_code_copied">Скопійовано</string>
     <string name="render_code_too_large_to_copy">Завеликий для копіювання</string>
+    <string name="selection_share">Поділитися</string>
+    <string name="selection_copy_paragraph">Копіювати абзац</string>
+    <string name="selection_copy_note">Копіювати всю нотатку</string>
     <string name="render_code_block_failed">[блок коду не вдалося відобразити]</string>
     <string name="render_latex_failed">[блок LaTeX не вдалося відобразити]</string>
     <string name="render_table_failed">[таблицю не вдалося відобразити]</string>
@@ -308,13 +312,13 @@
         <item quantity="other">%d дн.</item>
     </plurals>
     <plurals name="files_minutes_long">
-        <item quantity="one">%d хвилина</item>
+        <item quantity="one">%d хвилину</item>
         <item quantity="few">%d хвилини</item>
         <item quantity="many">%d хвилин</item>
         <item quantity="other">%d хвилини</item>
     </plurals>
     <plurals name="files_hours_long">
-        <item quantity="one">%d година</item>
+        <item quantity="one">%d годину</item>
         <item quantity="few">%d години</item>
         <item quantity="many">%d годин</item>
         <item quantity="other">%d години</item>
@@ -347,6 +351,12 @@
     <string name="settings_start_tab">Початкова вкладка</string>
     <string name="settings_confirm_exit">Підтверджувати вихід</string>
     <string name="settings_confirm_exit_summary">На початковому екрані натисніть «Назад» двічі, щоб вийти з застосунку</string>
+    <string name="settings_keep_copies">Зберігати копії нотаток з інших застосунків</string>
+    <string name="settings_keep_copies_summary">Щоб їх можна було знову відкрити зі списку «Останні». Копії залишаються на цьому пристрої й не потрапляють до резервної копії телефону.</string>
+    <string name="settings_delete_copies_title">Видалити збережені копії?</string>
+    <string name="settings_delete_copies_confirm">Видалити</string>
+    <string name="recent_lost_note">PilcrowMD більше не має доступу до цього файлу, часто тому, що інший застосунок поділився ним лише один раз.</string>
+    <string name="recent_saved_copy">Збережена копія</string>
 
     <!-- S8-A145 T12: file panel -->
     <string name="file_panel_tab_favorites">Обране</string>
@@ -361,8 +371,11 @@
     <string name="file_panel_add_favorite">Додати до обраного</string>
     <string name="file_panel_remove_recent_title">Вилучити %1$s з останніх?</string>
     <string name="file_panel_remove_note">Файл лише вилучається зі списку. Він залишається на вашому пристрої.</string>
+    <string name="file_panel_remove_copy_note">Файл вилучається зі списку, а збережена копія видаляється. Оригінал залишається без змін.</string>
+    <string name="file_panel_remove_lost_note">Файл лише вилучається зі списку. Жоден файл не видаляється.</string>
     <string name="file_panel_cancel">Скасувати</string>
     <string name="file_panel_file_missing">Файл не знайдено</string>
+    <string name="file_panel_on_date">%1$s</string>
     <string name="file_panel_favorite_line_folder">%1$s · змінено %2$s</string>
     <string name="file_panel_favorite_line">Змінено %1$s</string>
     <string name="file_panel_favorite_added">Додано %1$s</string>

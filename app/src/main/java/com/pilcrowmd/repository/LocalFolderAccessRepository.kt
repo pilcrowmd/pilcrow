@@ -84,7 +84,8 @@ class LocalFolderAccessRepository(private val tree: DocumentTree, private val sd
                 ?.documentId ?: return ImageLookup.Unavailable
         }
         val file = tree.children(treeUri, folders.last()).firstOrNull { !it.isFolder && it.name == segments.last() }
-        return file?.let { ImageLookup.Found(tree.documentUri(treeUri, it.documentId)) } ?: ImageLookup.Unavailable
+        return file?.let { ImageLookup.Found(tree.documentUri(treeUri, it.documentId), it.lastModified, it.size) }
+            ?: ImageLookup.Unavailable
     }
 
     /**

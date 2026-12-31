@@ -5,10 +5,8 @@ package com.pilcrowmd.export
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.pdf.PdfDocument
 import androidx.test.core.app.ApplicationProvider
 import com.pilcrowmd.domain.model.PdfColors
 import com.pilcrowmd.domain.model.PdfMargins
@@ -27,9 +25,6 @@ import kotlin.math.abs
 /**
  * S8-A184: code blocks on the exporter's own pages. The frame starts at the block's indent and ends at the
  * right text margin with all code inside it, and a block that fits on a page is not cut.
- *
- * PdfDocument has no native side here, so its pages are bitmaps of the page's size in points, which is also
- * what a real page canvas reports as its width: the frame used to end there.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,28 +38,7 @@ class PdfCodeBlocksTest {
         margins: PdfMargins = PdfMargins.NORMAL,
         palette: PdfPalette = PdfPalette.PRINT,
         exporter: PdfExporter = this.exporter,
-    ): List<Bitmap> {
-        val pages = mutableListOf<Bitmap>()
-        val document = object : PdfDocument() {
-            override fun startPage(pageInfo: PageInfo): Page {
-                val bitmap = Bitmap.createBitmap(pageInfo.pageWidth, pageInfo.pageHeight, Bitmap.Config.ARGB_8888)
-                pages += bitmap
-                // Page's one constructor is private: (Canvas, PageInfo).
-                val create = Page::class.java.getDeclaredConstructor(Canvas::class.java, PageInfo::class.java)
-                create.isAccessible = true
-                return create.newInstance(Canvas(bitmap), pageInfo)
-            }
-
-            override fun finishPage(page: Page) = Unit
-        }
-        exporter.paginateAndRenderStreaming(
-            markdown,
-            palette = palette,
-            pdfDocument = document,
-            pdfPage = PdfPage.of(margins),
-        )
-        return pages
-    }
+    ): List<Bitmap> = exporter.exportBitmaps(markdown, margins, palette)
 
     /** The box round every pixel [matches] accepts between rows [top] and [bottom], or null when there is none. */
     private fun Bitmap.box(top: Int = 0, bottom: Int = height, matches: (Int) -> Boolean): Rect? {

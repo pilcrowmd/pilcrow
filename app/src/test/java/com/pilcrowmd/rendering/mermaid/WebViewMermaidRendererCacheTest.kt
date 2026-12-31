@@ -38,7 +38,7 @@ class WebViewMermaidRendererCacheTest {
     fun `a cached diagram is answered without suspending`() {
         val renderer = WebViewMermaidRenderer(context)
         val picture = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
-        renderer.cachePictureForTest(source, 400, style, picture)
+        renderer.finishedForTest(source, 400, style, picture)
         val scope = CoroutineScope(StandardTestDispatcher())
         var answer: Bitmap? = null
 
